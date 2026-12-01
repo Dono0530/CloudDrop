@@ -16,12 +16,12 @@ class FileManager {
 
     // ── FICHIERS ──────────────────────────────────────────────────
 
-    public function recordUpload(string $filename, int $userId, int $fileSize, string $originalName, int $folderId = 0, bool $isPublic = false): array {
+    public function recordUpload(string $filename, int $userId, int $fileSize, string $originalName, int $folderId = 0): array {
         $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
         $ip = clouddrop_client_ip();
         $id = $this->db->insert(
-            "INSERT INTO files (filename, original_name, user_id, file_size, file_extension, ip_address, folder_id, is_public, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())",
-            [$filename, $originalName, $userId, $fileSize, $ext, $ip, $folderId, $isPublic ? 1 : 0]
+            "INSERT INTO files (filename, original_name, user_id, file_size, file_extension, ip_address, folder_id, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
+            [$filename, $originalName, $userId, $fileSize, $ext, $ip, $folderId]
         );
         $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'upload', ?, ?, NOW())",
             [$userId, "Upload: $originalName (" . self::formatBytes($fileSize) . ")", $ip]);
@@ -40,12 +40,8 @@ class FileManager {
             $sql .= " AND f.folder_id = ?";
             $params[] = (int)$filters['folder_id'];
         }
-        if (array_key_exists('is_public', $filters)) {
-            $sql .= " AND f.is_public = ?";
-            $params[] = !empty($filters['is_public']) ? 1 : 0;
-        }
         if ($visibleUserId !== null) {
-            $sql .= " AND (f.is_public = 1 OR f.user_id = ? OR f.folder_id IN (SELECT id FROM shared_folders))";
+            $sql .= " AND (f.user_id = ? OR f.folder_id IN (SELECT id FROM shared_folders))";
             $params[] = $visibleUserId;
         }
         if (!empty($filters['search'])) {
@@ -96,12 +92,8 @@ class FileManager {
             $sql .= " AND folder_id = ?";
             $params[] = (int)$filters['folder_id'];
         }
-        if (array_key_exists('is_public', $filters)) {
-            $sql .= " AND is_public = ?";
-            $params[] = !empty($filters['is_public']) ? 1 : 0;
-        }
         if ($visibleUserId !== null) {
-            $sql .= " AND (is_public = 1 OR user_id = ? OR folder_id IN (SELECT id FROM shared_folders))";
+            $sql .= " AND (user_id = ? OR folder_id IN (SELECT id FROM shared_folders))";
             $params[] = $visibleUserId;
         }
         if (!empty($filters['search'])) {
@@ -139,7 +131,7 @@ class FileManager {
     }
 
     public function canAccessFile(array $file, ?int $userId = null, bool $isAdmin = false): bool {
-        if ($isAdmin || !empty($file['is_public'])) return true;
+        if ($isAdmin) return true;
         if ($userId === null) return false;
         if ((int)$file['user_id'] === $userId) return true;
         $folderId = (int)($file['folder_id'] ?? 0);
@@ -195,16 +187,6 @@ class FileManager {
         }
         return $removed;
     }
-
-    public function setFileVisibility(int $fileId, bool $isPublic, int $userId, bool $isAdmin = false): bool {
-        $file = $this->getFileById($fileId);
-        if (!$file) throw new Exception('Fichier introuvable');
-        if ((int)$file['user_id'] !== $userId && !$isAdmin) throw new Exception('Permission refusée');
-
-        $this->db->execute("UPDATE files SET is_public = ? WHERE id = ?", [$isPublic ? 1 : 0, $fileId]);
-        return true;
-    }
-
     public function deleteFile(int $fileId, int $userId, bool $isAdmin = false): bool {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
@@ -286,7 +268,8 @@ class FileManager {
     public function createFolder(string $name, int $userId, int $parentId = 0, bool $isAdmin = false): int {
         $name = trim($name);
         $length = function_exists('mb_strlen') ? mb_strlen($name, 'UTF-8') : strlen($name);
-        if ($name === '' || $length > 255 || preg_match('/[\\x00-\\x1F\\x7F]/u', $name)) {
+        if ($name === '' || $name === '.' || $name === '..' || $length > 255
+            || preg_match('/[\\x00-\\x1F\\x7F\\/\\\\]/u', $name)) {
             throw new Exception('Nom de dossier invalide');
         }
         if ($parentId < 0) throw new Exception('Dossier parent invalide');
@@ -454,6 +437,62 @@ class FileManager {
              WHERE fs.owner_id = ? OR fs.recipient_id = ?
              ORDER BY fs.updated_at DESC, f.name ASC",
             [$userId, $userId]
+        );
+    }
+
+    /** @param list<string> $recipientPseudos */
+    public function createFolderShares(int $folderId, int $actorId, array $recipientPseudos, string $permission, bool $isAdmin = false): int {
+        $pseudos = [];
+        foreach ($recipientPseudos as $pseudo) {
+            if (!is_string($pseudo)) continue;
+            $pseudo = trim($pseudo);
+            if ($pseudo === '') continue;
+            $key = function_exists('mb_strtolower') ? mb_strtolower($pseudo, 'UTF-8') : strtolower($pseudo);
+            $pseudos[$key] = $pseudo;
+        }
+        if ($pseudos === [] || count($pseudos) > 10) throw new Exception('Sélectionnez entre 1 et 10 comptes.');
+
+        $pdo = $this->db->getPdo();
+        $pdo->beginTransaction();
+        try {
+            foreach ($pseudos as $pseudo) $this->createFolderShare($folderId, $actorId, $pseudo, $permission, $isAdmin);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            if ($e instanceof PDOException) {
+                error_log('CloudDrop folder share write failed: ' . $e->getMessage());
+                throw new Exception('Le partage n’a pas pu être enregistré.');
+            }
+            throw $e;
+        }
+        return count($pseudos);
+    }
+
+    public function searchFolderShareCandidates(int $folderId, int $actorId, string $prefix, bool $isAdmin = false): array {
+        $folder = $this->getFolderById($folderId);
+        if (!$folder || ((int)$folder['user_id'] !== $actorId && !$isAdmin)) throw new Exception('Dossier introuvable.');
+        $prefix = trim($prefix);
+        $length = function_exists('mb_strlen') ? mb_strlen($prefix, 'UTF-8') : strlen($prefix);
+        if ($length < 2) return [];
+        $ownerId = (int)$folder['user_id'];
+        return $this->db->fetchAll(
+            "SELECT u.id, u.pseudo FROM users u
+             WHERE u.id NOT IN (?, ?)
+               AND LOWER(LEFT(u.pseudo, CHAR_LENGTH(?))) = LOWER(?)
+               AND NOT EXISTS (SELECT 1 FROM folder_shares fs WHERE fs.folder_id = ? AND fs.recipient_id = u.id)
+             ORDER BY u.pseudo ASC LIMIT 10",
+            [$ownerId, $actorId, $prefix, $prefix, $folderId]
+        );
+    }
+
+    public function getFolderSharesForFolder(int $folderId, int $actorId, bool $isAdmin = false): array {
+        $folder = $this->getFolderById($folderId);
+        if (!$folder || ((int)$folder['user_id'] !== $actorId && !$isAdmin)) throw new Exception('Dossier introuvable.');
+        return $this->db->fetchAll(
+            "SELECT fs.id, fs.recipient_id, fs.permission, fs.created_at, fs.updated_at, recipient.pseudo AS recipient_name
+             FROM folder_shares fs JOIN users recipient ON recipient.id = fs.recipient_id
+             WHERE fs.folder_id = ? ORDER BY recipient.pseudo ASC",
+            [$folderId]
         );
     }
 
@@ -708,7 +747,7 @@ class FileManager {
                 SELECT child.id FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
             ) ";
             $params[] = $userId;
-            $sql .= " AND (is_public = 1 OR user_id = ? OR folder_id IN (SELECT id FROM shared_folders))";
+            $sql .= " AND (user_id = ? OR folder_id IN (SELECT id FROM shared_folders))";
             $params[] = $userId;
         }
         $sql .= " GROUP BY file_extension ORDER BY count DESC";

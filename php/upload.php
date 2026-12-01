@@ -6,7 +6,34 @@ Auth::requireLogin();
 require_once __DIR__ . '/../includes/FileManager.php';
 $fm = new FileManager();
 $folders = $fm->getFoldersForUpload((int)$_SESSION['user_id'], Auth::isAdmin());
+$folderIds = array_fill_keys(array_map(static fn(array $folder): int => (int)$folder['id'], $folders), true);
+$folderChildren = [];
+foreach ($folders as $folder) {
+    $parentId = (int)($folder['parent_id'] ?? 0);
+    if ($parentId > 0 && !isset($folderIds[$parentId])) $parentId = 0;
+    $folderChildren[$parentId][] = $folder;
+}
+foreach ($folderChildren as &$children) {
+    usort($children, static fn(array $a, array $b): int => strcasecmp((string)$a['name'], (string)$b['name']));
+}
+unset($children);
+$folderOptions = [];
+$seenFolderIds = [];
+$appendFolderOptions = function (int $parentId, int $depth = 0) use (&$appendFolderOptions, &$folderOptions, &$seenFolderIds, $folderChildren): void {
+    foreach ($folderChildren[$parentId] ?? [] as $folder) {
+        $id = (int)$folder['id'];
+        if (isset($seenFolderIds[$id])) continue;
+        $seenFolderIds[$id] = true;
+        $prefix = $depth > 0 ? str_repeat('　', min($depth, 8)) . '↳ ' : '';
+        $count = (int)($folder['file_count'] ?? 0);
+        $folderOptions[] = ['id' => $id, 'parent_id' => $parentId, 'depth' => $depth,
+            'label' => $prefix . (string)$folder['name'] . ' (' . $count . ' fichier' . ($count > 1 ? 's' : '') . ')'];
+        $appendFolderOptions($id, $depth + 1);
+    }
+};
+$appendFolderOptions(0);
 $selectedFolder = (int)($_GET['folder'] ?? 0);
+if ($selectedFolder > 0 && !isset($folderIds[$selectedFolder])) $selectedFolder = 0;
 $storageQuota = max(1, (int)USER_STORAGE_QUOTA);
 $storageUsed = $fm->getUserStorageUsage((int)$_SESSION['user_id']);
 $storagePercent = min(100, (int)floor(($storageUsed / $storageQuota) * 100));
@@ -27,8 +54,8 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     <script type="application/json" id="fileIconConfig"><?= json_encode(FileManager::getFileIconClasses(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <title>Upload - CloudDrop</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
-    <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
 </head>
 <body>
 
@@ -60,28 +87,41 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
 
     <div class="card-modern fade-in fade-in-delay-1" data-uploads-disabled="<?= $uploadsDisabled ? '1' : '0' ?>">
         <div class="card-body-modern">
-            <!-- Sélecteur de dossier -->
-            <?php if (!empty($folders)): ?>
-            <div class="form-group-modern mb-3">
-                <label><i class="bi bi-folder"></i> Destination</label>
-                <select id="folderSelect" class="form-control-modern">
-                    <option value="0">— Racine (aucun dossier) —</option>
-                    <?php foreach ($folders as $f): ?>
-                        <option value="<?= $f['id'] ?>" <?= $selectedFolder === (int)$f['id'] ? 'selected' : '' ?>>
-                            <?= Ui::escape($f['name']) ?> (<?= $f['file_count'] ?> fichier<?= $f['file_count'] > 1 ? 's' : '' ?>)
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <?php endif; ?>
-
-            <div class="form-group-modern mb-3">
-                <label for="visibilitySelect"><i class="bi bi-shield-lock"></i> Visibilité des fichiers sélectionnés</label>
-                <select id="visibilitySelect" class="form-control-modern">
-                    <option value="0" selected>Privé — visible uniquement par vous et les administrateurs</option>
-                    <option value="1">Public — visible sur l’accueil et téléchargeable sans compte</option>
-                </select>
-                <small style="color:var(--text-muted);">Les fichiers publics apparaissent aussi sur la page d’accueil.</small>
+            <!-- Destination de l’upload -->
+            <div class="form-group-modern mb-3 upload-destination">
+                <label for="folderSelect"><i class="bi bi-folder" aria-hidden="true"></i> Destination</label>
+                <div class="upload-destination-controls">
+                    <select id="folderSelect" class="form-control-modern">
+                        <option value="0" data-depth="0" data-parent-id="0">Racine — fichiers sans dossier</option>
+                        <?php foreach ($folderOptions as $option): ?>
+                            <option value="<?= (int)$option['id'] ?>" data-depth="<?= (int)$option['depth'] ?>" data-parent-id="<?= (int)$option['parent_id'] ?>" <?= $selectedFolder === (int)$option['id'] ? 'selected' : '' ?>><?= Ui::escape($option['label']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="button" class="btn-modern btn-outline-modern" id="toggleInlineFolderForm" aria-expanded="false" aria-controls="inlineFolderForm">
+                        <i class="bi bi-folder-plus" aria-hidden="true"></i> Nouveau dossier
+                    </button>
+                </div>
+                <small class="text-muted d-block mt-2">Les fichiers restent privés. Vous pourrez les partager ensuite à une personne ou par lien sécurisé.</small>
+                <form id="inlineFolderForm" class="upload-folder-create" hidden>
+                    <div class="form-group-modern">
+                        <label for="inlineFolderName">Nom du dossier</label>
+                        <input id="inlineFolderName" class="form-control-modern" type="text" maxlength="255" required autocomplete="off" placeholder="Ex. Documents">
+                    </div>
+                    <div class="form-group-modern">
+                        <label for="inlineFolderParent">Créer dans</label>
+                        <select id="inlineFolderParent" class="form-control-modern">
+                            <option value="0" data-depth="0">Racine</option>
+                            <?php foreach ($folderOptions as $option): ?>
+                                <option value="<?= (int)$option['id'] ?>" data-depth="<?= (int)$option['depth'] ?>"><?= Ui::escape($option['label']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap align-items-center">
+                        <button type="submit" class="btn-modern btn-primary-modern" id="createInlineFolderBtn"><i class="bi bi-check-lg" aria-hidden="true"></i> Créer et sélectionner</button>
+                        <button type="button" class="btn-modern btn-ghost" id="cancelInlineFolder">Annuler</button>
+                        <span id="inlineFolderStatus" class="text-muted small" role="status" aria-live="polite"></span>
+                    </div>
+                </form>
             </div>
 
             <!-- Drop Zone -->
@@ -143,8 +183,8 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
-<script src="/js/theme.js?v=20261125-1"></script>
-<script src="/js/upload.js?v=20261201-1"></script>
+<script src="<?= Ui::asset('/js/theme.js') ?>"></script>
+<script src="<?= Ui::asset('/js/upload.js') ?>"></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>
 </html>

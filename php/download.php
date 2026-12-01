@@ -53,10 +53,11 @@ $sortLabels = [
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= Ui::escape($_SESSION[CSRF_TOKEN_NAME]) ?>">
     <title>Fichiers - CloudDrop</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
-    <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
 </head>
 <body>
 
@@ -189,7 +190,7 @@ $sortLabels = [
                 <div style="overflow-x:auto;">
                     <table class="table-modern">
                         <thead>
-                            <tr><th>Fichier</th><th>Visibilité</th><th>Taille</th><th>Uploadé par</th><th>Date</th><th>Actions</th></tr>
+                            <tr><th>Fichier</th><th>Taille</th><th>Uploadé par</th><th>Date</th><th>Actions</th></tr>
                         </thead>
                         <tbody>
                             <?php foreach ($files as $file): ?>
@@ -199,11 +200,6 @@ $sortLabels = [
                                         <span class="icon"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
                                         <span><?= Ui::escape($file['original_name']) ?></span>
                                     </div>
-                                </td>
-                                <td>
-                                    <span class="badge-modern <?= !empty($file['is_public']) ? 'badge-success' : 'badge-primary' ?>">
-                                        <?= !empty($file['is_public']) ? 'Public' : 'Privé' ?>
-                                    </span>
                                 </td>
                                 <td><?= FileManager::formatBytes($file['file_size']) ?></td>
                                 <td>
@@ -224,15 +220,6 @@ $sortLabels = [
                                         <?php endif; ?>
                                         <a href="/php/download_file.php?id=<?= (int)$file['id'] ?>" class="btn-modern btn-primary-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
                                         <?php if ($canManageFile): ?>
-                                            <form method="POST" action="/php/actions.php">
-                                                <?= Auth::csrfField() ?>
-                                                <input type="hidden" name="action" value="set_file_visibility">
-                                                <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
-                                                <input type="hidden" name="is_public" value="<?= !empty($file['is_public']) ? '0' : '1' ?>">
-                                                <button type="submit" class="btn-modern btn-outline-modern btn-sm" title="<?= !empty($file['is_public']) ? 'Rendre privé' : 'Rendre public' ?>">
-                                                    <i class="bi <?= !empty($file['is_public']) ? 'bi-lock-fill' : 'bi-globe2' ?>"></i>
-                                                </button>
-                                            </form>
                                             <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Créer un lien de partage"
                                                 onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
                                                 <i class="bi bi-share"></i>
@@ -258,7 +245,6 @@ $sortLabels = [
                                         <?php endif; ?>
                                     </div>
                                 </td>
-                            </tr>                                </td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -317,22 +303,26 @@ $sortLabels = [
 </div>
 
 <!-- Modal Partage de dossier nominatif -->
-<div class="modal fade" id="folderShareModal" tabindex="-1" aria-labelledby="folderShareTitle" aria-hidden="true">
-    <div class="modal-dialog modal-modern">
+<div class="modal fade" id="folderShareModal" tabindex="-1" aria-labelledby="folderShareTitle" aria-hidden="true"
+     data-csrf-name="<?= Ui::escape(CSRF_TOKEN_NAME) ?>" data-csrf-token="<?= Ui::escape($_SESSION[CSRF_TOKEN_NAME]) ?>">
+    <div class="modal-dialog modal-modern modal-dialog-scrollable">
         <div class="modal-content">
-            <form method="POST" action="/php/actions.php">
-                <?= Auth::csrfField() ?>
-                <input type="hidden" name="action" value="create_folder_share">
-                <input type="hidden" name="folder_id" id="folderShareId">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="folderShareTitle"><i class="bi bi-person-plus"></i> Partager un dossier</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
-                </div>
-                <div class="modal-body">
-                    <p id="folderShareName" class="fw-semibold"></p>
-                    <div class="form-group-modern">
-                        <label for="folderShareRecipient">Pseudo du compte destinataire</label>
-                        <input type="text" id="folderShareRecipient" name="recipient_pseudo" class="form-control-modern" required minlength="3" maxlength="30" autocomplete="off">
+            <div class="modal-header">
+                <h5 class="modal-title" id="folderShareTitle"><i class="bi bi-person-plus"></i> Partager un dossier</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <p id="folderShareName" class="fw-semibold"></p>
+                <form id="folderShareForm" method="POST" action="/php/actions.php">
+                    <?= Auth::csrfField() ?>
+                    <input type="hidden" name="action" value="create_folder_share">
+                    <input type="hidden" name="folder_id" id="folderShareId">
+                    <div class="form-group-modern position-relative">
+                        <label for="folderShareRecipient">Rechercher un compte par pseudo</label>
+                        <input type="text" id="folderShareRecipient" class="form-control-modern" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="folderShareSuggestions" aria-expanded="false" placeholder="Saisir au moins 2 caractères">
+                        <div id="folderShareSuggestions" class="folder-share-suggestions" role="listbox" hidden></div>
+                        <div id="folderShareChips" class="folder-share-chips" aria-live="polite"></div>
+                        <small class="text-muted">Jusqu’à 10 comptes. La recherche porte sur les pseudos.</small>
                     </div>
                     <div class="form-group-modern">
                         <label for="folderSharePermission">Droits accordés</label>
@@ -340,14 +330,21 @@ $sortLabels = [
                             <option value="read">Lecture seule</option>
                             <option value="write">Lecture et écriture</option>
                         </select>
-                        <small class="text-muted">Le destinataire verra ce dossier dans ses fichiers. Le partage s’applique aussi aux sous-dossiers.</small>
+                        <small class="text-muted">Le partage couvre aussi les sous-dossiers.</small>
                     </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn-modern btn-ghost" data-bs-dismiss="modal">Annuler</button>
-                    <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-share"></i> Enregistrer le partage</button>
-                </div>
-            </form>
+                </form>
+                <hr>
+                <section aria-labelledby="folderShareExistingTitle">
+                    <h6 id="folderShareExistingTitle">Personnes ayant déjà accès</h6>
+                    <div id="folderShareExisting" class="folder-share-existing" aria-live="polite">
+                        <p class="text-muted small">Chargement des accès…</p>
+                    </div>
+                </section>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-modern btn-ghost" data-bs-dismiss="modal">Fermer</button>
+                <button type="submit" form="folderShareForm" class="btn-modern btn-primary-modern"><i class="bi bi-share"></i> Enregistrer le partage</button>
+            </div>
         </div>
     </div>
 </div>
@@ -468,14 +465,124 @@ $sortLabels = [
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
-<script src="/js/theme.js?v=20261125-1"></script>
+<script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script>
-document.getElementById('folderShareModal').addEventListener('show.bs.modal', (event) => {
+const folderShareModal = document.getElementById('folderShareModal');
+const folderShareRecipient = document.getElementById('folderShareRecipient');
+const folderShareSuggestions = document.getElementById('folderShareSuggestions');
+const folderShareChips = document.getElementById('folderShareChips');
+const folderShareExisting = document.getElementById('folderShareExisting');
+const selectedFolderRecipients = new Map();
+let folderLookupTimer = 0;
+let folderLookupController = null;
+let folderSuggestionIndex = -1;
+
+function folderShareCsrfField() {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = folderShareModal.dataset.csrfName;
+    input.value = folderShareModal.dataset.csrfToken;
+    return input;
+}
+function renderFolderShareChips() {
+    folderShareChips.replaceChildren();
+    const form = document.getElementById('folderShareForm');
+    form.querySelectorAll('input[name="recipient_pseudos[]"]').forEach(input => input.remove());
+    for (const [pseudo] of selectedFolderRecipients) {
+        const chip = document.createElement('span');
+        chip.className = 'folder-share-chip';
+        const label = document.createElement('span');
+        label.textContent = pseudo;
+        const remove = document.createElement('button');
+        remove.type = 'button'; remove.className = 'folder-share-chip-remove'; remove.setAttribute('aria-label', 'Retirer ' + pseudo); remove.textContent = '×';
+        remove.addEventListener('click', () => { selectedFolderRecipients.delete(pseudo); renderFolderShareChips(); folderShareRecipient.focus(); });
+        chip.append(label, remove); folderShareChips.append(chip);
+        const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = 'recipient_pseudos[]'; hidden.value = pseudo; form.append(hidden);
+    }
+}
+function addFolderRecipient(user) {
+    if (selectedFolderRecipients.size >= 10 || !user?.pseudo) return;
+    selectedFolderRecipients.set(user.pseudo, Number(user.id) || 0);
+    folderShareRecipient.value = '';
+    folderShareSuggestions.hidden = true;
+    folderShareRecipient.setAttribute('aria-expanded', 'false');
+    folderShareRecipient.removeAttribute('aria-activedescendant');
+    renderFolderShareChips();
+    folderShareRecipient.focus();
+}
+function appendShareField(form, name, value) {
+    const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = String(value); form.append(input);
+}
+function renderExistingFolderShares(shares) {
+    folderShareExisting.replaceChildren();
+    if (!shares.length) { const empty = document.createElement('p'); empty.className = 'text-muted small'; empty.textContent = 'Aucun autre compte n’a accès à ce dossier.'; folderShareExisting.append(empty); return; }
+    for (const share of shares) {
+        const row = document.createElement('div'); row.className = 'folder-share-row';
+        const name = document.createElement('strong'); name.textContent = share.recipient_name;
+        const permissions = document.createElement('form'); permissions.method = 'POST'; permissions.action = '/php/actions.php'; permissions.className = 'folder-share-permission-form';
+        permissions.append(folderShareCsrfField()); appendShareField(permissions, 'action', 'update_folder_share'); appendShareField(permissions, 'share_id', share.id);
+        const select = document.createElement('select'); select.name = 'permission'; select.className = 'form-control-modern'; select.setAttribute('aria-label', 'Droits pour ' + share.recipient_name);
+        for (const [value, label] of [['read', 'Lecture seule'], ['write', 'Lecture et écriture']]) { const option = new Option(label, value); option.selected = share.permission === value; select.add(option); }
+        const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-modern btn-outline-modern btn-sm'; save.textContent = 'Enregistrer'; permissions.append(select, save);
+        const removeForm = document.createElement('form'); removeForm.method = 'POST'; removeForm.action = '/php/actions.php';
+        removeForm.addEventListener('submit', event => { if (!confirm('Révoquer l’accès de ' + share.recipient_name + ' ?')) event.preventDefault(); });
+        removeForm.append(folderShareCsrfField()); appendShareField(removeForm, 'action', 'delete_folder_share'); appendShareField(removeForm, 'share_id', share.id);
+        const remove = document.createElement('button'); remove.type = 'submit'; remove.className = 'btn-modern btn-ghost btn-sm'; remove.setAttribute('aria-label', 'Révoquer l’accès de ' + share.recipient_name); remove.innerHTML = '<i class="bi bi-trash3 text-danger" aria-hidden="true"></i>'; removeForm.append(remove);
+        row.append(name, permissions, removeForm); folderShareExisting.append(row);
+    }
+}
+async function lookupFolderShareUsers(query = '') {
+    if (folderLookupController) folderLookupController.abort();
+    folderLookupController = new AbortController();
+    const response = await fetch('/php/folder_share_lookup.php', {
+        method: 'POST', credentials: 'same-origin', signal: folderLookupController.signal,
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': folderShareModal.dataset.csrfToken },
+        body: JSON.stringify({ folder_id: Number(document.getElementById('folderShareId').value), q: query }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'Recherche impossible.');
+    renderExistingFolderShares(data.shares || []);
+    return data.results || [];
+}
+function renderFolderSuggestions(users) {
+    folderShareSuggestions.replaceChildren();
+    const available = users.filter(user => !selectedFolderRecipients.has(user.pseudo));
+    available.forEach((user, index) => {
+        const button = document.createElement('button'); button.type = 'button'; button.id = 'folderShareSuggestion' + index; button.className = 'folder-share-suggestion'; button.setAttribute('role', 'option'); button.setAttribute('aria-selected', index === folderSuggestionIndex ? 'true' : 'false');
+        button.textContent = user.pseudo;
+        button.addEventListener('mousedown', event => event.preventDefault());
+        button.addEventListener('click', () => addFolderRecipient(user));
+        folderShareSuggestions.append(button);
+    });
+    folderShareSuggestions.hidden = available.length === 0;
+    folderShareRecipient.setAttribute('aria-expanded', available.length ? 'true' : 'false');
+}
+folderShareModal.addEventListener('show.bs.modal', async event => {
     const trigger = event.relatedTarget;
+    if (!trigger) return;
     document.getElementById('folderShareId').value = trigger.dataset.folderId;
     document.getElementById('folderShareName').textContent = 'Dossier : ' + trigger.dataset.folderName;
-    document.getElementById('folderShareRecipient').value = '';
+    folderShareRecipient.value = '';
     document.getElementById('folderSharePermission').value = 'read';
+    selectedFolderRecipients.clear(); renderFolderShareChips();
+    folderShareExisting.textContent = 'Chargement des accès…';
+    try { await lookupFolderShareUsers(''); } catch (error) { folderShareExisting.textContent = error.message; }
+});
+folderShareRecipient.addEventListener('input', () => {
+    window.clearTimeout(folderLookupTimer);
+    const query = folderShareRecipient.value.trim();
+    folderSuggestionIndex = -1;
+    if (query.length < 2) { folderShareSuggestions.hidden = true; folderShareRecipient.setAttribute('aria-expanded', 'false'); return; }
+    folderLookupTimer = window.setTimeout(async () => {
+        try { renderFolderSuggestions(await lookupFolderShareUsers(query)); }
+        catch (error) { if (error.name !== 'AbortError') { folderShareSuggestions.textContent = error.message; folderShareSuggestions.hidden = false; } }
+    }, 250);
+});
+folderShareRecipient.addEventListener('keydown', event => {
+    const options = Array.from(folderShareSuggestions.querySelectorAll('[role="option"]'));
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && options.length) { event.preventDefault(); const direction = event.key === 'ArrowDown' ? 1 : -1; folderSuggestionIndex = (folderSuggestionIndex + direction + options.length) % options.length; renderFolderSuggestions(options.map(option => ({ pseudo: option.textContent, id: 0 }))); }
+    else if (event.key === 'Enter' && folderSuggestionIndex >= 0 && options[folderSuggestionIndex]) { event.preventDefault(); const pseudo = options[folderSuggestionIndex].textContent; addFolderRecipient({ pseudo, id: 0 }); }
+    else if (event.key === 'Escape') { folderShareSuggestions.hidden = true; folderShareRecipient.setAttribute('aria-expanded', 'false'); }
 });
 
 function openRenameModal(fileId, fileName) {

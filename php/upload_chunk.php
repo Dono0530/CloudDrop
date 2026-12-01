@@ -29,7 +29,6 @@ $totalChunks = filter_var($_SERVER['HTTP_X_TOTAL_CHUNKS'] ?? null, FILTER_VALIDA
 $fileSize = filter_var($_SERVER['HTTP_X_FILE_SIZE'] ?? null, FILTER_VALIDATE_INT);
 $fileId = strtolower((string)($_SERVER['HTTP_X_FILE_ID'] ?? ''));
 $folderId = filter_var($_SERVER['HTTP_X_FOLDER_ID'] ?? '0', FILTER_VALIDATE_INT);
-$isPublicHeader = (string)($_SERVER['HTTP_X_FILE_PUBLIC'] ?? '0');
 $encodedName = (string)($_SERVER['HTTP_X_FILE_NAME'] ?? '');
 $originalName = basename(str_replace('\\', '/', rawurldecode($encodedName)));
 $originalName = trim(preg_replace('/[\\x00-\\x1F\\x7F]/u', '', $originalName) ?? '');
@@ -38,7 +37,7 @@ if ($chunkIndex === false || $totalChunks === false || $fileSize === false || $f
     || !preg_match('/^[a-f0-9]{32}$/D', $fileId)
     || $originalName === '' || !preg_match('//u', $originalName)
     || strlen($originalName) > 1020
-    || !in_array($isPublicHeader, ['0', '1'], true)) {
+) {
     upload_response(400, ['success' => false, 'error' => 'Données de fichier invalides']);
 }
 if ($fileSize < 1 || $fileSize > MAX_FILE_SIZE || $totalChunks < 1
@@ -115,7 +114,6 @@ $transferData = [
     'file_size' => $fileSize,
     'total_chunks' => $totalChunks,
     'folder_id' => $folderId,
-    'is_public' => $isPublicHeader === '1',
     'original_name' => $originalName,
 ];
 if (is_file($donePath)) {
@@ -238,7 +236,7 @@ if (!UploadPolicy::mimeAllowed($finalPath, $extension)) {
 }
 
 try {
-    $record = $fm->recordUpload($storageName, $userId, $written, $originalName, $folderId, $isPublicHeader === '1');
+    $record = $fm->recordUpload($storageName, $userId, $written, $originalName, $folderId);
 } catch (Throwable $e) {
     @unlink($finalPath);
     error_log('CloudDrop upload record failed: ' . $e->getMessage());

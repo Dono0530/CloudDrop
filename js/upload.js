@@ -54,7 +54,6 @@ class UploadItem {
         this.file = file;
         this.index = index;
         this.folderId = folderId || 0;
-        this.isPublic = false;
         this.id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
         this.totalChunks = Math.ceil(file.size / CHUNK_SIZE);
         this.uploaded = 0;
@@ -126,7 +125,6 @@ class UploadItem {
             'X-File-Id': this.id,
             'X-Folder-Id': this.folderId,
             'X-File-Size': this.file.size,
-            'X-File-Public': this.isPublic ? '1' : '0',
             'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
             'Content-Type': 'application/octet-stream',
         };
@@ -264,7 +262,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const dropZone       = document.getElementById('dropZone');
     const fileInput      = document.getElementById('fileInput');
     const chooseFilesBtn = document.getElementById('chooseFilesBtn');
-    const visibilitySelect = document.getElementById('visibilitySelect');
+    const folderSelect = document.getElementById('folderSelect');
+    const inlineFolderForm = document.getElementById('inlineFolderForm');
+    const inlineFolderName = document.getElementById('inlineFolderName');
+    const inlineFolderParent = document.getElementById('inlineFolderParent');
+    const inlineFolderStatus = document.getElementById('inlineFolderStatus');
+    const createInlineFolderBtn = document.getElementById('createInlineFolderBtn');
+    const toggleInlineFolderForm = document.getElementById('toggleInlineFolderForm');
     const fileQueue      = document.getElementById('fileQueue');
     const uploadBtn      = document.getElementById('uploadBtn');
     const cancelBtn      = document.getElementById('cancelBtn');
@@ -327,6 +331,60 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!uploadsDisabled) fileInput.click();
     });
     fileInput.addEventListener('change', () => { addFiles(Array.from(fileInput.files)); fileInput.value = ''; });
+
+    toggleInlineFolderForm?.addEventListener('click', () => {
+        const opening = inlineFolderForm.hidden;
+        inlineFolderForm.hidden = !opening;
+        toggleInlineFolderForm.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        if (opening) {
+            inlineFolderParent.value = folderSelect?.value || '0';
+            inlineFolderName.focus();
+        }
+    });
+    document.getElementById('cancelInlineFolder')?.addEventListener('click', () => {
+        inlineFolderForm.hidden = true;
+        toggleInlineFolderForm?.setAttribute('aria-expanded', 'false');
+        inlineFolderStatus.textContent = '';
+    });
+    inlineFolderForm?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const name = inlineFolderName.value.trim();
+        if (!name) { inlineFolderName.focus(); return; }
+        createInlineFolderBtn.disabled = true;
+        inlineFolderStatus.textContent = 'Création du dossier…';
+        try {
+            const response = await fetch('/php/create_folder.php', {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' },
+                body: JSON.stringify({ name, parent_id: Number(inlineFolderParent.value) || 0 }),
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success || !result.folder) throw new Error(result.error || 'Création impossible.');
+            const folder = result.folder;
+            const parentOption = Array.from(folderSelect.options).find(option => option.value === String(folder.parent_id)) || folderSelect.options[0];
+            const depth = folder.parent_id > 0 ? (Number(parentOption.dataset.depth) || 0) + 1 : 0;
+            const label = (depth ? String.fromCharCode(0x3000).repeat(Math.min(depth, 8)) + '↳ ' : '') + folder.name;
+            for (const select of [folderSelect, inlineFolderParent]) {
+                if (!Array.from(select.options).some(option => option.value === String(folder.id))) {
+                    const option = new Option(label, String(folder.id));
+                    option.dataset.depth = String(depth);
+                    option.dataset.parentId = String(folder.parent_id);
+                    select.add(option);
+                }
+            }
+            folderSelect.value = String(folder.id);
+            inlineFolderParent.value = String(folder.id);
+            inlineFolderName.value = '';
+            inlineFolderForm.hidden = true;
+            toggleInlineFolderForm.setAttribute('aria-expanded', 'false');
+            inlineFolderStatus.textContent = 'Dossier créé et sélectionné.';
+            showToast('Dossier créé. Les fichiers en attente sont conservés.', 'success');
+        } catch (error) {
+            inlineFolderStatus.textContent = error.message || 'Création impossible.';
+        } finally {
+            createInlineFolderBtn.disabled = false;
+        }
+    });
 
     function addFiles(files) {
         if (uploadsDisabled) {
@@ -402,12 +460,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const folderEl = document.getElementById('folderSelect');
         const folderId = folderEl ? parseInt(folderEl.value) || 0 : 0;
-        const isPublic = visibilitySelect ? visibilitySelect.value === '1' : false;
-        queue.items.forEach(item => {
-            item.folderId = folderId;
-            item.isPublic = isPublic;
-        });
-        if (visibilitySelect) visibilitySelect.disabled = true;
+        queue.items.forEach(item => { item.folderId = folderId; });
+        if (folderSelect) folderSelect.disabled = true;
+        if (toggleInlineFolderForm) toggleInlineFolderForm.disabled = true;
 
         isUploading = true;
         uploadBtn.style.display = 'none';
@@ -429,7 +484,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const g = queue.globalProgress;
         isUploading = false;
-        if (visibilitySelect) visibilitySelect.disabled = false;
+        if (folderSelect) folderSelect.disabled = false;
+        if (toggleInlineFolderForm) toggleInlineFolderForm.disabled = false;
         cancelBtn.style.display = 'none';
         uploadBtn.style.display = '';
         uploadBtn.disabled = uploadsDisabled || queue.items.length === 0;
@@ -461,7 +517,8 @@ document.addEventListener('DOMContentLoaded', () => {
     cancelBtn.addEventListener('click', () => {
         queue.cancelAll();
         isUploading = false;
-        if (visibilitySelect) visibilitySelect.disabled = false;
+        if (folderSelect) folderSelect.disabled = false;
+        if (toggleInlineFolderForm) toggleInlineFolderForm.disabled = false;
         cancelBtn.style.display = 'none';
         uploadBtn.style.display = '';
         globalLabel.textContent = 'Annulé';

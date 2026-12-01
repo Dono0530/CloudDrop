@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const source = relative => fs.readFileSync(path.join(root, relative), 'utf8');
+
+test('les fichiers ne peuvent plus être rendus publics par l’application', () => {
+  const fileManager = source('includes/FileManager.php');
+  const upload = source('js/upload.js');
+  const uploadPage = source('php/upload.php');
+  const schema = source('config/schema.sql');
+  assert.doesNotMatch(fileManager, /is_public|setFileVisibility/);
+  assert.doesNotMatch(upload, /X-File-Public|isPublic/);
+  assert.doesNotMatch(uploadPage, /visibilitySelect|Public — visible/);
+  assert.doesNotMatch(schema, /is_public|idx_is_public/);
+  assert.match(fileManager, /if \(\$userId === null\) return false;/);
+});
+
+test('la migration idempotente privatise les anciennes entrées avant de retirer la colonne', () => {
+  const migration = source('config/migrations/20261201_private_file_sharing.sql');
+  assert.match(migration, /UPDATE files SET is_public = 0/);
+  assert.match(migration, /DROP INDEX idx_is_public/);
+  assert.match(migration, /DROP COLUMN is_public/);
+  assert.match(migration, /information_schema/);
+  assert.match(source('config/migrate_all.sql'), /DROP COLUMN is_public/);
+});
+
+test('les deux nouveaux endpoints sont POST-only et protégés par CSRF', () => {
+  for (const file of ['php/create_folder.php', 'php/folder_share_lookup.php']) {
+    const php = source(file);
+    assert.match(php, /REQUEST_METHOD[^\n]*POST/);
+    assert.match(php, /Auth::validateCsrf/);
+    assert.match(php, /Auth::isLoggedIn/);
+  }
+  assert.match(source('php/create_folder.php'), /->createFolder\(/);
+  assert.match(source('php/folder_share_lookup.php'), /searchFolderShareCandidates/);
+  assert.match(source('php/folder_share_lookup.php'), /\['count'\] >= 60/);
+});
+
+test('l’autocomplétion ne renvoie que les champs nécessaires au partage', () => {
+  const fileManager = source('includes/FileManager.php');
+  const lookup = fileManager.slice(fileManager.indexOf('public function searchFolderShareCandidates'), fileManager.indexOf('public function getFolderSharesForFolder'));
+  assert.match(lookup, /SELECT u\.id, u\.pseudo/);
+  assert.doesNotMatch(lookup, /email|password|ip_address/i);
+  assert.match(lookup, /LIMIT 10/);
+  assert.match(source('php/download.php'), /aria-autocomplete="list"/);
+});
+
+test('un lien de partage valide reste la seule voie anonyme vers les fichiers', () => {
+  const fileManager = source('includes/FileManager.php');
+  const download = source('php/download_file.php');
+  const tokenPage = source('php/share.php');
+  assert.match(fileManager, /public function canAccessFile/);
+  assert.match(download, /Auth::isLoggedIn\(\) \? \(int\)\$_SESSION\['user_id'\] : null/);
+  assert.match(download, /\$fm->canAccessFile/);
+  assert.match(tokenPage, /getShareByToken/);
+  assert.match(tokenPage, /token/);
+});
+
+test('les menus mobiles utilisent les mêmes points de rupture et des contrôles accessibles', () => {
+  const css = source('css/modern.css');
+  const header = source('includes/SiteHeader.php');
+  const admin = source('includes/AdminNavigation.php');
+  const script = source('js/theme.js');
+  assert.match(css, /max-width:\s*991\.98px/);
+  assert.match(header, /aria-expanded="false"/);
+  assert.match(admin, /aria-controls="adminSectionLinks"/);
+  assert.match(script, /event\.key === 'Escape'/);
+});
+
+test('les bibliothèques Bootstrap chargées depuis le CDN ont une empreinte SRI', () => {
+  const files = ['index.php', 'legal.php', 'auth/login.php', 'auth/register.php', 'admin/index.php',
+    'php/dashboard.php', 'php/download.php', 'php/upload.php', 'php/preview.php', 'php/profile.php',
+    'php/share.php', 'php/shares.php', 'includes/ErrorPage.php', 'includes/SiteControl.php'];
+  for (const file of files) {
+    const text = source(file);
+    const tags = text.match(/<(?:link|script)\b[^>]*cdn\.jsdelivr\.net[^>]*>/g) || [];
+    for (const tag of tags.filter(item => /bootstrap(?:-icons)?@|bootstrap-icons@/.test(item))) {
+      assert.match(tag, /integrity="sha384-/i, `${file} : balise CDN sans SRI`);
+    }
+  }
+});

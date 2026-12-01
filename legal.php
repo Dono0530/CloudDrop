@@ -8,9 +8,9 @@ require_once __DIR__ . '/config/init.php';
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Informations légales, conditions d'utilisation et politique de confidentialité de CloudDrop.">
     <title>Informations légales — CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link href="/css/modern.css?v=20261125-2" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link href="<?= Ui::asset('/css/modern.css') ?>" rel="stylesheet">
     <style>
         .legal-wrap { max-width:900px; }
         .legal-card { margin-bottom:1.25rem; }
@@ -43,7 +43,7 @@ require_once __DIR__ . '/config/init.php';
         <p>CloudDrop permet aux titulaires d’un compte de stocker, organiser et partager des fichiers. L’utilisateur reste responsable des contenus qu’il dépose et partage, ainsi que des droits nécessaires pour les utiliser.</p>
         <ul>
             <li>Ne déposez et ne partagez aucun contenu illicite, malveillant ou portant atteinte aux droits d’autrui.</li>
-            <li>Un fichier marqué « public » peut être visible par les visiteurs. Un lien de partage doit être traité comme un secret transmissible à toute personne qui le possède.</li>
+            <li>Les fichiers et dossiers sont privés par défaut. Un dossier peut être partagé avec des comptes CloudDrop, et un lien de partage temporaire donne accès uniquement au fichier associé. Toute personne disposant de ce lien peut l’utiliser jusqu’à son expiration ou sa révocation.</li>
             <li>Protégez votre compte et révoquez les liens qui ne doivent plus fonctionner.</li>
             <li>L’éditeur peut suspendre un compte ou un contenu en cas d’abus, de risque de sécurité ou d’obligation légale.</li>
         </ul>
@@ -56,7 +56,7 @@ require_once __DIR__ . '/config/init.php';
         <h3>Données utilisées et finalités</h3>
         <ul>
             <li>Compte : pseudo et empreinte du mot de passe, pour créer et sécuriser l’accès.</li>
-            <li>Fichiers : contenu, nom, taille, type, dossier et visibilité, pour fournir le stockage et le partage demandés.</li>
+            <li>Fichiers : contenu, nom, taille, type et dossier, pour fournir le stockage et le partage demandés.</li>
             <li>Sécurité et activité : adresse IP, date et action. Pour les téléchargements via lien partagé, l’adresse IP du visiteur et son navigateur sont enregistrés pour montrer l’historique au propriétaire du lien et prévenir les abus.</li>
         </ul>
         <p>Les adresses IP sont résolues à partir de l’en-tête Cloudflare uniquement lorsque la connexion réseau directe provient d’une plage proxy Cloudflare configurée par le site. Cloudflare et l’hébergeur peuvent traiter des données techniques pour transmettre et sécuriser les requêtes, selon leurs propres rôles et conditions.</p>
@@ -75,7 +75,7 @@ require_once __DIR__ . '/config/init.php';
     </div></section>
     <p style="font-size:.85rem;color:var(--text-muted);">Pour les informations officielles sur les mentions légales et la protection des données, consultez la <a href="https://www.cnil.fr/fr/cnil-direct/question/les-mentions-legales-sur-un-site-web-est-ce-obligatoire" rel="noopener noreferrer">CNIL</a>.</p>
 </main>
-<script src="/js/theme.js?v=20261125-1"></script>
+<script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <?php require __DIR__ . '/includes/SiteFooter.php'; ?>
 </body>
 </html>

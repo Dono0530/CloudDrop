@@ -24,8 +24,8 @@ if ($search) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard - CloudDrop</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
-    <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
 </head>
 <body>
 
@@ -97,7 +97,7 @@ if ($search) {
                         <div style="overflow-x:auto;">
                             <table class="table-modern">
                                 <thead>
-                                    <tr><th>Fichier</th><th>Visibilité</th><th>Taille</th><th>Date</th><th>Actions</th></tr>
+                                    <tr><th>Fichier</th><th>Taille</th><th>Date</th><th>Actions</th></tr>
                                 </thead>
                                 <tbody>
                                     <?php foreach ($myFiles as $file): ?>
@@ -108,11 +108,6 @@ if ($search) {
                                                 <?= Ui::escape($file['original_name']) ?>
                                             </div>
                                         </td>
-                                        <td>
-                                            <span class="badge-modern <?= !empty($file['is_public']) ? 'badge-success' : 'badge-primary' ?>">
-                                                <?= !empty($file['is_public']) ? 'Public' : 'Privé' ?>
-                                            </span>
-                                        </td>
                                         <td><?= FileManager::formatBytes($file['file_size']) ?></td>
                                         <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                         <td>
@@ -121,15 +116,6 @@ if ($search) {
                                                 <a href="/php/preview.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
                                                 <?php endif; ?>
                                                 <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
-                                                <form method="POST" action="/php/actions.php" style="display:inline;">
-                                                    <?= Auth::csrfField() ?>
-                                                    <input type="hidden" name="action" value="set_file_visibility">
-                                                    <input type="hidden" name="file_id" value="<?= $file['id'] ?>">
-                                                    <input type="hidden" name="is_public" value="<?= !empty($file['is_public']) ? '0' : '1' ?>">
-                                                    <button type="submit" class="btn-modern btn-outline-modern btn-sm" title="<?= !empty($file['is_public']) ? 'Rendre privé' : 'Rendre public' ?>">
-                                                        <i class="bi <?= !empty($file['is_public']) ? 'bi-lock-fill' : 'bi-globe2' ?>"></i>
-                                                    </button>
-                                                </form>
                                                 <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><i class="bi bi-share"></i></button>
                                                 <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');" style="display:inline;">
                                                     <?= Auth::csrfField() ?>
@@ -236,7 +222,7 @@ if ($search) {
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
-<script src="/js/theme.js?v=20261125-1"></script>
+<script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script>
 let shareFileId = 0;
 function shareFile(id, name) {

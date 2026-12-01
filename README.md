@@ -6,13 +6,13 @@ CloudDrop est une application auto-hébergée de dépôt, d’organisation et de
 
 - Comptes avec inscription ouverte, profil et connexion protégée contre les tentatives répétées.
 - Téléversement découpé en morceaux de 10 Mo, jusqu’à 100 Go par fichier et 100 Go cumulés par compte, extensions autorisées avec contrôle MIME et deux transferts simultanés par compte.
-- Fichiers privés ou publics. Un fichier privé reste visible à son propriétaire, aux administrateurs et aux personnes qui ont reçu l’accès à son dossier.
+- Les fichiers restent privés. Leur propriétaire, les administrateurs et les personnes auxquelles le dossier a été partagé peuvent y accéder. Un partage explicite par lien est temporaire et révocable.
 - Dossiers personnels et partages nominatifs entre comptes CloudDrop. Un partage donne accès en lecture seule ou en lecture et écriture ; il s’étend aux sous-dossiers.
 - Gestion de ses liens de partage de fichiers : durée, mot de passe, nombre maximal de téléchargements, aperçu, historique et révocation.
 - Aperçu des images, PDF, vidéos, fichiers audio et formats texte pris en charge.
 - Administration : utilisateurs, rôles, bannissements, journal d’activité, maintenance et blocages séparés des téléversements et téléchargements.
 
-Un dossier n’est jamais public. Le caractère public ou privé s’applique à chaque fichier. Le superadmin `Dono0530` peut gérer les autres administrateurs ; aucun compte ne peut le bannir ou le supprimer depuis le panneau.
+Les fichiers ne sont pas publiés sur l’accueil et ne sont pas accessibles sans connexion, partage de dossier ou jeton de lien valide. Le superadmin `Dono0530` peut gérer les autres administrateurs ; aucun compte ne peut le bannir ou le supprimer depuis le panneau.
 
 ## Prérequis
 
@@ -100,6 +100,8 @@ mysql -u UTILISATEUR -p NOM_BASE < config/migrate_all.sql
 
 La migration est relançable. Elle couvre les changements de schéma historiques, les bannissements, les contrôles du site, le rôle superadmin et la table de partages nominatifs de dossiers. Avec phpMyAdmin, sélectionnez la base puis importez ce même fichier. Ne lancez pas en parallèle les anciennes migrations individuelles.
 
+La migration unifiée rend également privés tous les anciens fichiers publics puis retire le champ de visibilité. Pour une base qui a déjà reçu `migrate_all.sql`, vous pouvez exécuter uniquement `config/migrations/20261201_private_file_sharing.sql`. Sauvegardez la base avant l’exécution ; aucun fichier n’est supprimé.
+
 Le script ciblé `config/migrations/20261201_folder_shares_superadmin.sql` ne met à jour que le rôle superadmin et les partages de dossiers. Utilisez `migrate_all.sql` pour une installation existante qui n’a pas déjà reçu toutes les migrations. Après la migration, `Dono0530` est superadmin si ce compte existe déjà ; utilisez le script de création initiale seulement si le compte n’existe pas.
 
 Une installation neuve importe `config/schema.sql` et n’exécute pas de migration.
@@ -108,18 +110,18 @@ Une installation neuve importe `config/schema.sql` et n’exécute pas de migrat
 
 ### Fichiers
 
-1. Dans Upload, choisissez les fichiers, leur dossier de destination et leur visibilité.
+1. Dans Upload, choisissez les fichiers et leur dossier de destination. La création d’un dossier est disponible depuis cet écran.
 2. Un fichier privé est consultable par son propriétaire, l’administration et les comptes disposant d’un accès au dossier qui le contient.
-3. Un fichier public est visible sur l’accueil et téléchargeable sans compte.
+3. Les fichiers restent privés. Partagez un dossier à un pseudo en lecture ou écriture, ou créez un lien temporaire depuis Fichiers.
 4. Dans Fichiers, ouvrez un dossier pour voir son contenu et ses sous-dossiers. Vous pouvez prévisualiser, télécharger, renommer, déplacer ou supprimer un fichier lorsque vos droits le permettent.
 
 ### Partager un dossier avec une personne
 
 1. Dans Fichiers, cliquez sur l’icône de partage du dossier qui vous appartient.
-2. Entrez le pseudo exact d’un compte CloudDrop.
+2. Recherchez un compte par pseudo ; sélectionnez jusqu’à 10 destinataires.
 3. Choisissez `Lecture seule` ou `Lecture et écriture`, puis enregistrez.
 
-Le destinataire voit le dossier dans Fichiers et dans la page Mes liens. Le partage couvre aussi les sous-dossiers et les fichiers privés qui s’y trouvent. En lecture seule, il peut consulter et télécharger. En écriture, il peut téléverser, créer des sous-dossiers, renommer, déplacer et supprimer les fichiers du dossier. Il ne peut pas modifier la visibilité publique d’un fichier qui appartient à quelqu’un d’autre ni gérer le partage du dossier d’origine. Le propriétaire peut changer les droits ou révoquer l’accès depuis Mes liens ; le destinataire peut quitter le partage.
+Le destinataire voit le dossier dans Fichiers et dans la page Mes liens. Le partage couvre aussi les sous-dossiers et les fichiers privés qui s’y trouvent. En lecture seule, il peut consulter et télécharger. En écriture, il peut téléverser, créer des sous-dossiers, renommer, déplacer et supprimer les fichiers du dossier. Il ne peut pas gérer le partage du dossier d’origine. Le propriétaire peut changer les droits ou révoquer l’accès depuis Mes liens ; le destinataire peut quitter le partage.
 
 ### Liens de partage de fichiers
 
@@ -151,14 +153,25 @@ Pour réellement masquer l’adresse IP de l’origine, configurez le pare-feu d
 - Le cookie de session est HttpOnly, SameSite=Lax et Secure sous HTTPS. Les sessions expirent après leur durée configurée.
 - Les contrôles d’accès sont vérifiés sur le serveur. Les formulaires qui changent l’état utilisent CSRF et les requêtes SQL utilisent PDO préparé.
 - En production, `APP_DEBUG` est désactivé : PHP n’affiche pas les erreurs au visiteur et les écrit dans le journal configuré par l’hébergement.
-- Le quota cumulé par compte est de 100 Go par défaut (`USER_STORAGE_QUOTA`) ; l’écran d’envoi affiche l’espace consommé et restant. Les transferts actifs réservent leur taille dans ce quota. Pour supprimer aussi les morceaux abandonnés des comptes inactifs, planifiez l’exécution quotidienne de `php/maintenance/purge_uploads.php` dans une tâche système (CLI uniquement). Les fichiers stockés ne sont pas servis directement. Les aperçus et les téléchargements authentifiés utilisent des types contrôlés, diffusent les gros fichiers en flux et prennent en charge Range. Les téléchargements directs depuis un lien public diffusent aussi le fichier en flux avec prise en charge des requêtes Range.
+- Le quota cumulé par compte est de 100 Go par défaut (`USER_STORAGE_QUOTA`) ; l’écran d’envoi affiche l’espace consommé et restant. Les transferts actifs réservent leur taille dans ce quota. Pour supprimer aussi les morceaux abandonnés des comptes inactifs, planifiez l’exécution quotidienne de `php/maintenance/purge_uploads.php` dans une tâche système (CLI uniquement). Les fichiers stockés ne sont pas servis directement. Les aperçus et les téléchargements authentifiés utilisent des types contrôlés, diffusent les gros fichiers en flux et prennent en charge Range. Les liens de partage utilisant un jeton diffusent le fichier en flux avec prise en charge des requêtes Range.
 - Bootstrap et Bootstrap Icons sont épinglés à une version et vérifiés par SRI. La CSP autorise encore les scripts inline hérités du projet ; une politique avec nonce nécessitera une harmonisation ultérieure du JavaScript.
 - Stockez les sauvegardes hors du webroot et testez leur restauration. Les fichiers uploadés et les journaux peuvent contenir des données privées.
 
-## Vérification manuelle avant mise en production
+## Vérification avant mise en production
 
-- [ ] Téléphone 360 px et 390 px : navigation, upload, menus admin, tableaux, fenêtres de dialogue et clavier virtuel.
-- [ ] Tablette 768 px et écran 1024 px : vérifier qu’aucune table ou fenêtre ne déborde.
+Les contrôles statiques sans dépendance s’exécutent avec :
+
+~~~bash
+node --test tests/static-contracts.test.mjs
+~~~
+
+Les tests visuels doivent être effectués sur une instance PHP de test, en clair et en sombre :
+
+- [ ] Bureau 1440 × 900 : navigation centrée, menus admin, fichiers, partages et fenêtres de dialogue.
+- [ ] Tablette 768 × 1024 : menu replié, sections admin, formulaires et tableaux sans débordement de page.
+- [ ] Téléphone 390 × 844 (et 360 px) : menu, sélecteur de dossier, création inline, upload, clavier virtuel et modales.
+- [ ] Répéter ces parcours avec les thèmes clair et sombre.
+- [ ] Vérifier qu’aucune table ou fenêtre ne déborde à 1024 px.
 - [ ] Créer un compte ordinaire ; vérifier qu’il ne peut pas ouvrir l’administration ni changer de rôle.
 - [ ] Connecter `Dono0530` ; attribuer le rôle admin puis le retirer. Vérifier qu’un admin ordinaire ne peut pas modifier les rôles.
 - [ ] Essayer de bannir ou supprimer `Dono0530` par l’interface et par une requête forgée ; vérifier que le serveur refuse.

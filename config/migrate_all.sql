@@ -2,20 +2,6 @@
 -- Sauvegardez la base avant exécution. Sélectionnez d'abord la base cible.
 SET @db_name = DATABASE();
 SET @sql = IF(
-    (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'files' AND COLUMN_NAME = 'is_public') = 0,
-    'ALTER TABLE files ADD COLUMN is_public TINYINT(1) NOT NULL DEFAULT 0 AFTER folder_id',
-    'SELECT 1'
-);
-PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
-
-SET @sql = IF(
-    (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'files' AND INDEX_NAME = 'idx_is_public') = 0,
-    'ALTER TABLE files ADD INDEX idx_is_public (is_public)',
-    'SELECT 1'
-);
-PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
-
-SET @sql = IF(
     (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'shares' AND COLUMN_NAME = 'password_hash') = 0,
     'ALTER TABLE shares ADD COLUMN password_hash VARCHAR(255) DEFAULT NULL AFTER expires_at',
     'SELECT 1'
@@ -146,3 +132,26 @@ PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clo
 UPDATE users
 SET role = 'superadmin', is_banned = 0, banned_until = NULL, ban_reason = NULL
 WHERE LOWER(pseudo) = 'dono0530';
+
+
+-- Les anciens fichiers publics deviennent privés. Le mode public est ensuite supprimé.
+SET @sql = IF(
+    (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'files' AND COLUMN_NAME = 'is_public') > 0,
+    'UPDATE files SET is_public = 0',
+    'SELECT 1'
+);
+PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
+
+SET @sql = IF(
+    (SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'files' AND INDEX_NAME = 'idx_is_public') > 0,
+    'ALTER TABLE files DROP INDEX idx_is_public',
+    'SELECT 1'
+);
+PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
+
+SET @sql = IF(
+    (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'files' AND COLUMN_NAME = 'is_public') > 0,
+    'ALTER TABLE files DROP COLUMN is_public',
+    'SELECT 1'
+);
+PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;

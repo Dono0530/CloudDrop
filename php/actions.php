@@ -174,24 +174,6 @@ switch ($action) {
             Ui::setFlash('success', 'Fichier supprimé.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
-
-    case 'set_file_visibility':
-        try {
-            $visibility = $_POST['is_public'] ?? null;
-            if (!in_array($visibility, ['0', '1'], true)) {
-                throw new Exception('Visibilité invalide');
-            }
-            $isPublic = $visibility === '1';
-            $fm->setFileVisibility(
-                (int)($_POST['file_id'] ?? 0),
-                $isPublic,
-                (int)$_SESSION['user_id'],
-                Auth::isAdmin()
-            );
-            Ui::setFlash('success', $isPublic ? 'Fichier rendu public.' : 'Fichier rendu privé.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
-        header('Location: ' . $redirect); exit;
-
     case 'rename_file':
         try {
             $fm->renameFile((int)($_POST['file_id'] ?? 0), $_POST['new_name'] ?? '', (int)$_SESSION['user_id'], Auth::isAdmin());
@@ -259,14 +241,17 @@ switch ($action) {
 
     case 'create_folder_share':
         try {
-            $fm->createFolderShare(
+            $recipients = $_POST['recipient_pseudos'] ?? [];
+            if (!is_array($recipients)) $recipients = [];
+            if ($recipients === [] && isset($_POST['recipient_pseudo'])) $recipients[] = (string)$_POST['recipient_pseudo'];
+            $sharedCount = $fm->createFolderShares(
                 (int)($_POST['folder_id'] ?? 0),
                 (int)$_SESSION['user_id'],
-                (string)($_POST['recipient_pseudo'] ?? ''),
+                $recipients,
                 (string)($_POST['permission'] ?? ''),
                 Auth::isAdmin()
             );
-            Ui::setFlash('success', 'Dossier partagé avec ce compte.');
+            Ui::setFlash('success', $sharedCount . ' compte(s) ajouté(s) au partage.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
 
@@ -280,14 +265,14 @@ switch ($action) {
             );
             Ui::setFlash('success', 'Droits du dossier mis à jour.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
-        header('Location: /php/shares.php'); exit;
+        header('Location: ' . $redirect); exit;
 
     case 'delete_folder_share':
         try {
             $fm->deleteFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id'], Auth::isAdmin());
             Ui::setFlash('success', 'Accès au dossier révoqué.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
-        header('Location: /php/shares.php'); exit;
+        header('Location: ' . $redirect); exit;
 
     case 'leave_folder_share':
         try {

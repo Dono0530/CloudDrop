@@ -1,13 +1,13 @@
 # Revue de sécurité CloudDrop
 
 Date : 1 décembre 2026  
-Périmètre : 53 fichiers PHP, JavaScript, CSS, SQL, Apache et documentation de la branche `dev`.
+Périmètre : code PHP, JavaScript, CSS, SQL, règles Apache et documentation de la branche locale `fix/ui-retours`. Revue ciblée sur les changements de navigation, de partage nominatif, de sélection de dossiers et de confidentialité des fichiers.
 
 ## Résultat
 
 Les contrôles d’accès aux fichiers et dossiers, les droits de partage lecture/écriture, la protection du superadmin, les sessions, les formulaires CSRF, les téléversements par morceaux, les aperçus et les liens de partage ont été relus. Aucun accès public direct au stockage n’est prévu : les règles Apache bloquent `uploads/`, et les contrôleurs vérifient les droits et les chemins avant de servir un fichier.
 
-Les corrections ci-dessous sont incluses dans cette branche. L’exécution de l’application et les tests PHP en environnement MySQL restent à effectuer sur l’hébergement : PHP CLI et une base de test ne sont pas disponibles ici.
+Les contrôles d’accès anonymes aux fichiers ont été retirés : seuls un compte autorisé, un partage de dossier ou un jeton de lien valide permettent l’accès. La migration transforme les valeurs publiques existantes en valeurs privées avant de supprimer la colonne. Elle n’a pas été exécutée sur la base de production. L’exécution PHP/MySQL et les tests visuels post-correction restent à faire dans un environnement de test : PHP CLI, MySQL et un serveur local ne sont pas disponibles ici.
 
 ## Points repérés et corrections
 
@@ -20,7 +20,11 @@ Les corrections ci-dessous sont incluses dans cette branche. L’exécution de l
 | Faible — corrigé | `includes/Auth.php` | Un champ CSRF ou Turnstile envoyé sous forme de tableau pouvait provoquer une erreur PHP au lieu d’un refus propre. | Les fonctions rejettent les types inattendus sans erreur fatale ; les jetons Turnstile trop longs sont refusés. |
 | Moyenne — corrigé | `admin/index.php:53-70` | Supprimer le propriétaire d’un dossier partagé pouvait laisser les fichiers des collaborateurs attachés à un dossier supprimé, donc invisibles dans la liste. | Les fichiers appartenant aux collaborateurs sont replacés à la racine avant la suppression des dossiers du compte. |
 | Moyenne — corrigé | `php/maintenance/purge_uploads.php`, `php/upload_chunk.php:178-184` | Les morceaux abandonnés pouvaient rester sur disque pour les comptes inactifs et immobiliser leur quota. | Chaque morceau renouvelle son délai ; une commande CLI supprime les transferts inactifs de tous les comptes après le délai configuré. |
-| Élevée — corrigé | `php/upload_chunk.php:138-170`, `includes/FileManager.php`, `config/config.example.php` | Avec une inscription ouverte, des transferts répétés pouvaient remplir le disque malgré la limite de deux envois simultanés. | Quota cumulé de 100 Go par compte ; la taille de chaque transfert actif est réservée sous verrou par compte. L’écran d’upload affiche l’usage et l’espace restant. |
+| Élevée — corrigé | `php/upload_chunk.php`, `includes/FileManager.php`, `config/config.example.php` | Avec une inscription ouverte, des transferts répétés pouvaient remplir le disque malgré la limite de deux envois simultanés. | Quota cumulé de 100 Go par compte ; la taille de chaque transfert actif est réservée sous verrou par compte. L’écran d’upload affiche l’usage et l’espace restant. |
+| Élevée — corrigé | `includes/FileManager.php`, `php/download_file.php`, `php/preview.php`, `config/migrations/20261201_private_file_sharing.sql` | Le mode public permettait l’accès anonyme d’un fichier par son identifiant lorsque sa visibilité était publique. | Le mode public est supprimé ; les anciens fichiers deviennent privés. Le téléchargement anonyme par identifiant échoue et les liens restent accessibles avec leur jeton aléatoire, leur expiration et leurs limites. |
+| Moyenne — corrigé | `php/folder_share_lookup.php`, `includes/FileManager.php` | L’autocomplétion peut révéler l’existence d’un pseudo à toute personne autorisée à gérer un partage. | Recherche limitée au préfixe du pseudo, à 10 résultats et 60 requêtes par session et par minute ; aucun email ni autre profil n’est renvoyé. |
+| Moyenne — corrigé | `php/create_folder.php`, `includes/FileManager.php` | Le nouveau formulaire de création de dossier nécessitait une validation de droits et une protection contre les noms de chemin. | Endpoint POST avec CSRF, vérification des droits sur le dossier parent, refus des séparateurs et des noms `.`/`..`, réponses JSON sans détails PDO. |
+| Faible — corrigé | `includes/SiteHeader.php`, `includes/AdminNavigation.php`, `includes/Ui.php`, `css/modern.css`, `js/theme.js` | La navigation mobile dépendait d’un `<details>` fermé sur desktop ; la version CSS ancienne pouvait rester en cache. | Boutons menu accessibles au clavier, mise en page mobile sous 992 px, lien d’administration commun et cache versionné selon `filemtime`.
 
 ## Risques résiduels et limites
 
@@ -40,11 +44,14 @@ Les corrections ci-dessous sont incluses dans cette branche. L’exécution de l
 | Accès aux dossiers | Pas de partage nominatif lecture/écriture homogène. | Une table et des contrôles serveur dédiés ; les droits s’étendent aux sous-dossiers. |
 | Messages et sorties | Échappement et réponses JSON définis localement. | Échappement et flash centralisés par `Ui`, réponses JSON par `JsonResponse`. |
 | Validation des uploads | Règles d’extensions et MIME dispersées. | Politique centralisée dans `UploadPolicy`, contrôle MIME après assemblage. |
-| Téléchargements et aperçus | Vérifications de chemins et de plages différentes. | Chemins confinés à `uploads/`, réponses en flux, types risqués en pièce jointe et réponses Range bornées pour les fichiers privés et les liens publics. |
+| Téléchargements et aperçus | Vérifications de chemins et de plages différentes. | Chemins confinés à `uploads/`, réponses en flux, types risqués en pièce jointe et réponses Range bornées pour les fichiers authentifiés et les liens à jeton. |
 
 ## Vérifications effectuées
 
-- Les deux fichiers JavaScript ont passé l’analyse syntaxique.
+- node --test tests/static-contracts.test.mjs : 7 tests statiques passés, couvrant confidentialité, migration, CSRF, autocomplétion, jetons de partage, navigation et SRI.
+- node --check : js/theme.js et js/upload.js ont passé l’analyse syntaxique.
+- Les parcours navigateur post-correction n’ont pas été exécutés : aucun serveur PHP/MySQL local n’est disponible, et les changements ne sont pas déployés sur la production.
+- Les deux fichiers JavaScript avaient également passé l’analyse syntaxique dans la revue précédente.
 - Vérification statique des délimiteurs PHP : aucune accolade, parenthèse ou paire de crochets non équilibrée dans les 39 fichiers PHP.
 - Vérification statique des règles CSS : accolades équilibrées et présence de styles mobiles pour les menus/tableaux d’administration.
 - Les 12 pages HTML identifiées possèdent une balise viewport.

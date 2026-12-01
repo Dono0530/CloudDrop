@@ -14,10 +14,8 @@ $stats = $fm->getGlobalStats();
 $recentFilters = ['limit' => 5, 'sort' => 'date_desc'];
 if ($loggedIn && !$isAdmin) {
     $recentFilters['visible_to_user_id'] = (int)$_SESSION['user_id'];
-} elseif (!$loggedIn) {
-    $recentFilters['is_public'] = true;
 }
-$recentFiles = $fm->getFiles($recentFilters);
+$recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -25,9 +23,9 @@ $recentFiles = $fm->getFiles($recentFilters);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="/css/modern.css?v=20261125-2">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
 </head>
 <body>
 
@@ -127,8 +125,8 @@ $recentFiles = $fm->getFiles($recentFilters);
     <?php endif; ?>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script src="/js/theme.js?v=20261125-1"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+<script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <?php require __DIR__ . '/includes/SiteFooter.php'; ?>
 </body>
 </html>
