@@ -32,8 +32,9 @@ if ($search) {
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 
 <main class="container-fluid px-4 py-4">
+    <?= Ui::renderFlashMessages() ?>
     <div class="page-header fade-in">
-        <h1>Bonjour, <?= htmlspecialchars($_SESSION['username']) ?></h1>
+        <h1>Bonjour, <?= Ui::escape($_SESSION['username']) ?></h1>
         <p>Voici un aperçu de votre activité</p>
     </div>
 
@@ -78,7 +79,7 @@ if ($search) {
                             <div class="search-bar">
                                 <span class="search-icon"><i class="bi bi-search"></i></span>
                                 <input type="text" name="q" class="form-control-modern" style="padding-left:2.5rem;width:200px;"
-                                       placeholder="Rechercher..." value="<?= htmlspecialchars($search) ?>">
+                                       placeholder="Rechercher..." value="<?= Ui::escape($search) ?>">
                             </div>
                         </form>
                         <a href="/php/upload.php" class="btn-modern btn-primary-modern btn-sm"><i class="bi bi-plus-lg"></i> Upload</a>
@@ -104,7 +105,7 @@ if ($search) {
                                         <td>
                                             <div class="file-name">
                                                 <span class="icon"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
-                                                <?= htmlspecialchars($file['original_name']) ?>
+                                                <?= Ui::escape($file['original_name']) ?>
                                             </div>
                                         </td>
                                         <td>
@@ -113,7 +114,7 @@ if ($search) {
                                             </span>
                                         </td>
                                         <td><?= FileManager::formatBytes($file['file_size']) ?></td>
-                                        <td><?= date('d/m/Y H:i', strtotime($file['uploaded_at'])) ?></td>
+                                        <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                         <td>
                                             <div class="d-flex gap-1">
                                                 <?php if ($fm->isPreviewable($file['file_extension'])): ?>
@@ -159,7 +160,7 @@ if ($search) {
                         <div class="d-flex align-items-center gap-3 mb-3">
                             <div class="avatar"><?= strtoupper(substr($uploader['pseudo'], 0, 1)) ?></div>
                             <div class="flex-grow-1">
-                                <div style="font-weight:500;font-size:0.9rem;"><?= htmlspecialchars($uploader['pseudo']) ?></div>
+                                <div style="font-weight:500;font-size:0.9rem;"><?= Ui::escape($uploader['pseudo']) ?></div>
                                 <div style="font-size:0.8rem;color:var(--text-muted);">
                                     <?= $uploader['file_count'] ?> fichier(s) · <?= FileManager::formatBytes($uploader['total_size']) ?>
                                 </div>
@@ -186,9 +187,9 @@ if ($search) {
                                     <?php $labels = ['upload' => 'a uploadé', 'delete' => 'a supprimé', 'login' => 's\'est connecté', 'logout' => 's\'est déconnecté']; echo $labels[$act['action']] ?? $act['action']; ?>
                                 </div>
                                 <?php if ($act['details']): ?>
-                                    <div style="font-size:0.78rem;color:var(--text-muted);"><?= htmlspecialchars($act['details']) ?></div>
+                                    <div style="font-size:0.78rem;color:var(--text-muted);"><?= Ui::escape($act['details']) ?></div>
                                 <?php endif; ?>
-                                <div style="font-size:0.75rem;color:var(--text-muted);"><?= date('d/m H:i', strtotime($act['created_at'])) ?></div>
+                                <div style="font-size:0.75rem;color:var(--text-muted);"><?= Ui::formatDate($act['created_at'], 'd/m H:i') ?></div>
                             </div>
                         </div>
                         <?php endforeach; ?>

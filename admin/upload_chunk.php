@@ -10,9 +10,7 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 
 function upload_response(int $status, array $payload): void {
-    http_response_code($status);
-    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-    exit;
+    JsonResponse::send($payload, $status);
 }
 
 if (!Auth::isLoggedIn()) {

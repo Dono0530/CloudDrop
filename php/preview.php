@@ -37,7 +37,7 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Aperçu - <?= htmlspecialchars($file['original_name']) ?></title>
+    <title>Aperçu - <?= Ui::escape($file['original_name']) ?></title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
@@ -58,8 +58,8 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
 <main class="container-fluid px-4 py-4" style="max-width:1000px;">
     <div class="page-header fade-in d-flex justify-content-between align-items-start">
         <div>
-            <h1 style="font-size:1.3rem;"><?= FileManager::getFileIcon($ext) ?> <?= htmlspecialchars($file['original_name']) ?></h1>
-            <p><?= FileManager::formatBytes($file['file_size']) ?> · Uploadé par <?= htmlspecialchars($file['uploader_name']) ?> · <?= date('d/m/Y H:i', strtotime($file['uploaded_at'])) ?></p>
+            <h1 style="font-size:1.3rem;"><?= FileManager::getFileIcon($ext) ?> <?= Ui::escape($file['original_name']) ?></h1>
+            <p><?= FileManager::formatBytes($file['file_size']) ?> · Uploadé par <?= Ui::escape($file['uploader_name']) ?> · <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></p>
         </div>
         <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-primary-modern"><i class="bi bi-download"></i> Télécharger</a>
     </div>
@@ -68,7 +68,7 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
         <div class="card-body-modern">
             <div class="preview-container">
                 <?php if ($type === 'image'): ?>
-                    <img src="<?= $fileUrl ?>" alt="<?= htmlspecialchars($file['original_name']) ?>">
+                    <img src="<?= $fileUrl ?>" alt="<?= Ui::escape($file['original_name']) ?>">
 
                 <?php elseif ($type === 'video'): ?>
                     <video controls preload="metadata" src="<?= $fileUrl ?>">

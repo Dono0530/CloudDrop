@@ -3,18 +3,26 @@
 // Les métadonnées passent dans les headers HTTP → zéro surcharge
 // ═══════════════════════════════════════════════════════════════
 
-const CHUNK_SIZE   = 10 * 1024 * 1024; // 10 Mo
-const MAX_FILE     = 100 * 1024 * 1024 * 1024; // 100 Go
-const CONCURRENT   = 2;
-const MAX_RETRIES  = 3;
-const ENDPOINT     = '/admin/upload_chunk.php';
-const BLOCKED_EXT  = ['php','phtml','php3','php4','php5','php7','phar','exe','bat','cmd','sh','bash','com','msi','scr','vbs','wsf','ps1'];
+function readJsonConfig(id, fallback = {}) {
+    const element = document.getElementById(id);
+    if (!element) return fallback;
+    try { return JSON.parse(element.textContent || ''); } catch { return fallback; }
+}
+const uploadConfig = readJsonConfig('uploadConfig');
+const CHUNK_SIZE = Number(uploadConfig.chunk_size) || 10 * 1024 * 1024;
+const MAX_FILE = Number(uploadConfig.max_file_size) || 100 * 1024 * 1024 * 1024;
+const CONCURRENT = Math.max(1, Number(uploadConfig.concurrent_limit) || 2);
+const ALLOWED_EXTENSIONS = new Set((uploadConfig.allowed_extensions || []).map(ext => String(ext).toLowerCase()));
+const FILE_ICON_CLASSES = readJsonConfig('fileIconConfig');
+const MAX_RETRIES = 3;
+const ENDPOINT = '/admin/upload_chunk.php';
 
 function fmtBytes(b) {
     if (b === 0) return '0 o';
-    const u = ['o','Ko','Mo','Go','To'];
-    const i = Math.floor(Math.log(b) / Math.log(1024));
-    return (b / Math.pow(1024, i)).toFixed(1) + ' ' + u[i];
+    const units = ['o','Ko','Mo','Go','To'];
+    const power = Math.min(Math.floor(Math.log(b) / Math.log(1024)), units.length - 1);
+    const value = Math.round((b / Math.pow(1024, power)) * 100) / 100;
+    return value + ' ' + units[power];
 }
 
 function fmtSpeed(bps) {
@@ -35,22 +43,7 @@ function fileExt(name) {
 }
 
 function fileIcon(ext) {
-    const map = {
-        pdf:'bi-file-earmark-pdf-fill', doc:'bi-file-earmark-word-fill', docx:'bi-file-earmark-word-fill',
-        xls:'bi-file-earmark-excel-fill', xlsx:'bi-file-earmark-excel-fill',
-        ppt:'bi-file-earmark-ppt-fill', pptx:'bi-file-earmark-ppt-fill',
-        txt:'bi-file-earmark-text-fill', csv:'bi-file-earmark-text-fill',
-        jpg:'bi-file-earmark-image-fill', jpeg:'bi-file-earmark-image-fill',
-        png:'bi-file-earmark-image-fill', gif:'bi-file-earmark-image-fill',
-        svg:'bi-file-earmark-image-fill', webp:'bi-file-earmark-image-fill',
-        mp3:'bi-file-earmark-music-fill', wav:'bi-file-earmark-music-fill', flac:'bi-file-earmark-music-fill',
-        mp4:'bi-file-earmark-play-fill', avi:'bi-file-earmark-play-fill', mkv:'bi-file-earmark-play-fill',
-        zip:'bi-file-earmark-zip-fill', rar:'bi-file-earmark-zip-fill', '7z':'bi-file-earmark-zip-fill',
-        json:'bi-file-earmark-code-fill', xml:'bi-file-earmark-code-fill',
-        html:'bi-file-earmark-code-fill', css:'bi-file-earmark-code-fill', js:'bi-file-earmark-code-fill',
-        py:'bi-file-earmark-code-fill', java:'bi-file-earmark-code-fill',
-    };
-    return map[ext] || 'bi-file-earmark-fill';
+    return FILE_ICON_CLASSES[ext] || 'bi bi-file-earmark-fill';
 }
 
 function escapeHtml(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
@@ -194,7 +187,7 @@ class UploadQueue {
             return null;
         }
         const ext = fileExt(file.name);
-        if (BLOCKED_EXT.includes(ext)) {
+        if (ext && ALLOWED_EXTENSIONS.size > 0 && !ALLOWED_EXTENSIONS.has(ext)) {
             showToast(file.name + ' : type .' + ext + ' non autorisé', 'error');
             return null;
         }
@@ -375,7 +368,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             return `
                 <div class="upload-queue-item status-${item.status}">
-                    <div class="upload-queue-icon"><i class="bi ${icon}"></i></div>
+                    <div class="upload-queue-icon"><i class="${icon}"></i></div>
                     <div class="upload-queue-info">
                         <div class="upload-queue-name">${escapeHtml(item.file.name)}</div>
                         <div class="upload-queue-meta">${meta}${progressBar}</div>

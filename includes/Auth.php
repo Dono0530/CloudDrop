@@ -29,10 +29,7 @@ class Auth {
     public static function requireLogin(): void {
         if (!self::isLoggedIn()) {
             if (self::isAjax()) {
-                header('Content-Type: application/json');
-                http_response_code(401);
-                echo json_encode(['success' => false, 'error' => 'Connexion requise']);
-                exit;
+                JsonResponse::error('Connexion requise', 401);
             }
             header('Location: /auth/login.php');
             exit;

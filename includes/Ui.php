@@ -1,0 +1,51 @@
+<?php
+declare(strict_types=1);
+
+/** Petits utilitaires HTML partagés par les pages CloudDrop. */
+final class Ui
+{
+    public static function escape(mixed $value): string
+    {
+        return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    public static function formatDate(?string $value, string $format = 'd/m/Y H:i'): string
+    {
+        if ($value === null || trim($value) === '') return '—';
+        $timestamp = strtotime($value);
+        return $timestamp === false ? '—' : date($format, $timestamp);
+    }
+
+    public static function setFlash(string $type, string $message): void
+    {
+        if (!in_array($type, ['success', 'error'], true)) {
+            throw new InvalidArgumentException('Type de message temporaire invalide.');
+        }
+        $_SESSION['flash_' . $type] = $message;
+    }
+
+    /** @return array{success:string,error:string} */
+    public static function consumeFlash(): array
+    {
+        $messages = [
+            'success' => (string)($_SESSION['flash_success'] ?? ''),
+            'error' => (string)($_SESSION['flash_error'] ?? ''),
+        ];
+        unset($_SESSION['flash_success'], $_SESSION['flash_error']);
+        return $messages;
+    }
+
+    public static function renderFlashMessages(): string
+    {
+        $messages = self::consumeFlash();
+        $html = '';
+        foreach (['success' => 'success', 'error' => 'danger'] as $key => $style) {
+            if ($messages[$key] === '') continue;
+            $icon = $key === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill';
+            $role = $key === 'success' ? 'status' : 'alert';
+            $html .= '<div class="alert-modern alert-' . $style . '-modern fade-in" role="' . $role . '"><i class="bi ' . $icon . '" aria-hidden="true"></i> '
+                . self::escape($messages[$key]) . '</div>';
+        }
+        return $html;
+    }
+}

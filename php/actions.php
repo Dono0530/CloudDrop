@@ -59,7 +59,7 @@ Auth::requireLogin();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: /php/dashboard.php'); exit; }
 if (!Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? '')) {
-    if (isset($_POST['ajax'])) { header('Content-Type: application/json'); echo json_encode(['success' => false, 'error' => 'CSRF invalide']); exit; }
+    if (isset($_POST['ajax'])) JsonResponse::error('CSRF invalide', 403);
     render_error_page(403);
 }
 
@@ -81,8 +81,8 @@ switch ($action) {
     case 'delete_file':
         try {
             $fm->deleteFile((int)($_POST['file_id'] ?? 0), $_SESSION['user_id'], Auth::isAdmin());
-            $_SESSION['flash_success'] = 'Fichier supprimé.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', 'Fichier supprimé.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
 
     case 'set_file_visibility':
@@ -98,15 +98,15 @@ switch ($action) {
                 (int)$_SESSION['user_id'],
                 Auth::isAdmin()
             );
-            $_SESSION['flash_success'] = $isPublic ? 'Fichier rendu public.' : 'Fichier rendu privé.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', $isPublic ? 'Fichier rendu public.' : 'Fichier rendu privé.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
 
     case 'rename_file':
         try {
             $fm->renameFile((int)($_POST['file_id'] ?? 0), $_POST['new_name'] ?? '', $_SESSION['user_id']);
-            $_SESSION['flash_success'] = 'Fichier renommé.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', 'Fichier renommé.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
 
     case 'create_share':
@@ -123,9 +123,8 @@ switch ($action) {
                 $downloadLimit
             );
             $url = '/php/share.php?token=' . rawurlencode($share['token']);
-            echo json_encode(['success' => true, 'url' => $url, 'token' => $share['token'], 'expires_at' => $share['expires_at']]);
-        } catch (Exception $e) { echo json_encode(['success' => false, 'error' => $e->getMessage()]); }
-        exit;
+            JsonResponse::success(['url' => $url, 'token' => $share['token'], 'expires_at' => $share['expires_at']]);
+        } catch (Exception $e) { JsonResponse::error($e->getMessage()); }
 
     case 'update_share_settings':
         try {
@@ -138,8 +137,8 @@ switch ($action) {
                 ($_POST['remove_password'] ?? '') === '1',
                 $downloadLimit
             );
-            $_SESSION['flash_success'] = 'Protection du lien mise à jour.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', 'Protection du lien mise à jour.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: /php/shares.php'); exit;
 
     case 'update_share_expiry':
@@ -149,29 +148,29 @@ switch ($action) {
                 (int)$_SESSION['user_id'],
                 (int)($_POST['expiry_hours'] ?? 0)
             );
-            $_SESSION['flash_success'] = 'Durée du lien mise à jour.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', 'Durée du lien mise à jour.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: /php/shares.php'); exit;
 
     case 'delete_share':
         try {
             $fm->deleteShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id']);
-            $_SESSION['flash_success'] = 'Lien de partage supprimé.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', 'Lien de partage supprimé.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: /php/shares.php'); exit;
 
     case 'create_folder':
         try {
             $fm->createFolder(trim($_POST['folder_name'] ?? ''), $_SESSION['user_id']);
-            $_SESSION['flash_success'] = 'Dossier créé.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', 'Dossier créé.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: /php/download.php'); exit;
 
     case 'delete_folder':
         try {
             $fm->deleteFolder((int)($_POST['folder_id'] ?? 0), $_SESSION['user_id']);
-            $_SESSION['flash_success'] = 'Dossier supprimé.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', 'Dossier supprimé.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: /php/download.php'); exit;
 
     case 'move_file':
@@ -182,11 +181,11 @@ switch ($action) {
                 $_SESSION['user_id'],
                 Auth::isAdmin()
             );
-            $_SESSION['flash_success'] = 'Fichier déplacé.';
-        } catch (Exception $e) { $_SESSION['flash_error'] = $e->getMessage(); }
+            Ui::setFlash('success', 'Fichier déplacé.');
+        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
 
     default:
-        $_SESSION['flash_error'] = 'Action inconnue.';
+        Ui::setFlash('error', 'Action inconnue.');
         header('Location: ' . $redirect); exit;
 }

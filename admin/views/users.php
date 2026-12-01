@@ -8,13 +8,13 @@
                 <?php foreach ($users as $u): ?>
                     <?php $userBanned = $u['role'] === 'user' && !empty($u['is_banned']) && (empty($u['banned_until']) || (int)($u['ban_seconds_remaining'] ?? 0) > 0); ?>
                     <tr>
-                        <td data-label="Utilisateur"><strong><?= htmlspecialchars($u['pseudo'], ENT_QUOTES, 'UTF-8') ?></strong><small class="d-block text-muted">ID : <?= (int)$u['id'] ?></small></td>
-                        <td data-label="Rôle"><span class="badge-modern <?= $u['role'] === 'admin' ? 'badge-danger' : 'badge-primary' ?>"><?= htmlspecialchars($u['role'], ENT_QUOTES, 'UTF-8') ?></span></td>
+                        <td data-label="Utilisateur"><strong><?= Ui::escape($u['pseudo']) ?></strong><small class="d-block text-muted">ID : <?= (int)$u['id'] ?></small></td>
+                        <td data-label="Rôle"><span class="badge-modern <?= $u['role'] === 'admin' ? 'badge-danger' : 'badge-primary' ?>"><?= Ui::escape($u['role']) ?></span></td>
                         <td data-label="État">
                             <?php if ($userBanned): ?>
                                 <span class="badge-modern badge-danger"><?= empty($u['banned_until']) ? 'Banni définitivement' : 'Banni temporairement' ?></span>
                                 <small class="d-block text-muted"><?= htmlspecialchars(SiteControl::banTimeRemaining($u['banned_until'] ?? null, isset($u['ban_seconds_remaining']) ? (int)$u['ban_seconds_remaining'] : null, $u['ban_until_display'] ?? null), ENT_QUOTES, 'UTF-8') ?></small>
-                                <?php if (!empty($u['ban_reason'])): ?><small class="d-block text-muted">Motif : <?= htmlspecialchars($u['ban_reason'], ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?>
+                                <?php if (!empty($u['ban_reason'])): ?><small class="d-block text-muted">Motif : <?= Ui::escape($u['ban_reason']) ?></small><?php endif; ?>
                             <?php else: ?><span class="badge-modern badge-success">Actif</span><?php endif; ?>
                         </td>
                         <td data-label="Fichiers"><?= (int)$u['file_count'] ?></td>

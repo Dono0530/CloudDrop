@@ -73,7 +73,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     <h2 class="share-filename">Lien protégé</h2>
                     <p>Entrez le mot de passe communiqué par la personne qui a partagé ce fichier.</p>
                 </div>
-                <?php if ($unlockError): ?><div class="alert-modern alert-danger-modern"><?= htmlspecialchars($unlockError) ?></div><?php endif; ?>
+                <?php if ($unlockError): ?><div class="alert-modern alert-danger-modern"><?= Ui::escape($unlockError) ?></div><?php endif; ?>
                 <form method="POST" action="/php/share.php?token=<?= rawurlencode($token) ?>">
                     <?= Auth::csrfField() ?>
                     <input type="hidden" name="action" value="unlock_share">
@@ -86,17 +86,17 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
             <?php else: ?>
                 <div class="share-file-info">
                     <div class="share-file-icon"><?= FileManager::getFileIcon($share['file_extension']) ?></div>
-                    <h2 class="share-filename"><?= htmlspecialchars($share['original_name']) ?></h2>
+                    <h2 class="share-filename"><?= Ui::escape($share['original_name']) ?></h2>
                     <div class="share-file-meta">
                         <span><i class="bi bi-hdd-fill"></i> <?= FileManager::formatBytes($share['file_size']) ?></span>
-                        <span><i class="bi bi-person-fill"></i> Partagé par <strong><?= htmlspecialchars($share['owner_name']) ?></strong></span>
+                        <span><i class="bi bi-person-fill"></i> Partagé par <strong><?= Ui::escape($share['owner_name']) ?></strong></span>
                     </div>
                 </div>
 
                 <div class="share-expiry-badge">
                     <i class="bi bi-hourglass-split"></i>
-                    <span>Expire le <?= date('d/m/Y à H:i', strtotime($share['expires_at'])) ?></span>
-                    <span class="countdown" data-expires="<?= htmlspecialchars($share['expires_at'], ENT_QUOTES, 'UTF-8') ?>"></span>
+                    <span>Expire le <?= Ui::formatDate($share['expires_at'], 'd/m/Y à H:i') ?></span>
+                    <span class="countdown" data-expires="<?= Ui::escape($share['expires_at']) ?>"></span>
                 </div>
 
                 <?php if ($downloadLimitReached): ?>

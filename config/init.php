@@ -10,6 +10,11 @@ date_default_timezone_set('Europe/Paris');
 // Charger la config
 require_once __DIR__ . '/config.php';
 
+// Valeurs par défaut compatibles avec les anciens fichiers config.php ignorés par Git.
+defined('UPLOAD_CONCURRENT_LIMIT') || define('UPLOAD_CONCURRENT_LIMIT', 2);
+defined('SHARE_DURATIONS') || define('SHARE_DURATIONS', [1, 24, 168, 720]);
+defined('SHARE_DOWNLOAD_LIMITS') || define('SHARE_DOWNLOAD_LIMITS', [1, 5, 10, 25, 50, 100]);
+
 // ── SESSION SÉCURISÉE ────────────────────────────────────────────
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.name', SESSION_NAME);

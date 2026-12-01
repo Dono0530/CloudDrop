@@ -312,14 +312,11 @@ class FileManager {
 
     // ── PARTAGES ──────────────────────────────────────────────────
 
-    private const SHARE_DURATIONS = [1, 24, 168, 720];
-    private const SHARE_DOWNLOAD_LIMITS = [1, 5, 10, 25, 50, 100];
-
     public function createShare(int $fileId, int $userId, int $hours = 24, bool $isAdmin = false, string $password = '', ?int $downloadLimit = null): array {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
         if ((int)$file['user_id'] !== $userId && !$isAdmin) throw new Exception('Permission refusée');
-        if (!in_array($hours, self::SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
+        if (!in_array($hours, SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
         $this->validateShareSettings($password, $downloadLimit);
 
         $token = bin2hex(random_bytes(32));
@@ -336,7 +333,7 @@ class FileManager {
         if ($password !== '' && (strlen($password) < 8 || strlen($password) > 128)) {
             throw new Exception('Le mot de passe du lien doit faire entre 8 et 128 caractères');
         }
-        if ($downloadLimit !== null && !in_array($downloadLimit, self::SHARE_DOWNLOAD_LIMITS, true)) {
+        if ($downloadLimit !== null && !in_array($downloadLimit, SHARE_DOWNLOAD_LIMITS, true)) {
             throw new Exception('Limite de téléchargements invalide');
         }
     }
@@ -436,7 +433,7 @@ class FileManager {
     }
 
     public function updateShareExpiry(int $shareId, int $userId, int $hours): bool {
-        if (!in_array($hours, self::SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
+        if (!in_array($hours, SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
         $share = $this->db->fetchOne(
             "SELECT s.id FROM shares s
              JOIN files f ON f.id = s.file_id AND f.deleted_at IS NULL
@@ -533,51 +530,67 @@ class FileManager {
         return round($bytes / pow(1024, $pow), 2) . ' ' . $units[$pow];
     }
 
-    public static function getFileIcon(string $extension): string {
-        $icons = [
-            'pdf' => '<i class="bi bi-file-earmark-pdf-fill" style="color:#ef4444"></i>',
-            'doc' => '<i class="bi bi-file-earmark-word-fill" style="color:#2563eb"></i>',
-            'docx' => '<i class="bi bi-file-earmark-word-fill" style="color:#2563eb"></i>',
-            'txt' => '<i class="bi bi-file-earmark-text-fill" style="color:#64748b"></i>',
-            'rtf' => '<i class="bi bi-file-earmark-text-fill" style="color:#64748b"></i>',
-            'odt' => '<i class="bi bi-file-earmark-word-fill" style="color:#2563eb"></i>',
-            'xls' => '<i class="bi bi-file-earmark-excel-fill" style="color:#16a34a"></i>',
-            'xlsx' => '<i class="bi bi-file-earmark-excel-fill" style="color:#16a34a"></i>',
-            'csv' => '<i class="bi bi-file-earmark-spreadsheet-fill" style="color:#16a34a"></i>',
-            'ods' => '<i class="bi bi-file-earmark-excel-fill" style="color:#16a34a"></i>',
-            'ppt' => '<i class="bi bi-file-earmark-ppt-fill" style="color:#ea580c"></i>',
-            'pptx' => '<i class="bi bi-file-earmark-ppt-fill" style="color:#ea580c"></i>',
-            'jpg' => '<i class="bi bi-file-earmark-image-fill" style="color:#8b5cf6"></i>',
-            'jpeg' => '<i class="bi bi-file-earmark-image-fill" style="color:#8b5cf6"></i>',
-            'png' => '<i class="bi bi-file-earmark-image-fill" style="color:#8b5cf6"></i>',
-            'gif' => '<i class="bi bi-file-earmark-image-fill" style="color:#8b5cf6"></i>',
-            'bmp' => '<i class="bi bi-file-earmark-image-fill" style="color:#8b5cf6"></i>',
-            'svg' => '<i class="bi bi-file-earmark-image-fill" style="color:#8b5cf6"></i>',
-            'webp' => '<i class="bi bi-file-earmark-image-fill" style="color:#8b5cf6"></i>',
-            'mp3' => '<i class="bi bi-file-earmark-music-fill" style="color:#ec4899"></i>',
-            'wav' => '<i class="bi bi-file-earmark-music-fill" style="color:#ec4899"></i>',
-            'flac' => '<i class="bi bi-file-earmark-music-fill" style="color:#ec4899"></i>',
-            'mp4' => '<i class="bi bi-file-earmark-play-fill" style="color:#0ea5e9"></i>',
-            'avi' => '<i class="bi bi-file-earmark-play-fill" style="color:#0ea5e9"></i>',
-            'mkv' => '<i class="bi bi-file-earmark-play-fill" style="color:#0ea5e9"></i>',
-            'mov' => '<i class="bi bi-file-earmark-play-fill" style="color:#0ea5e9"></i>',
-            'webm' => '<i class="bi bi-file-earmark-play-fill" style="color:#0ea5e9"></i>',
-            'zip' => '<i class="bi bi-file-earmark-zip-fill" style="color:#d97706"></i>',
-            'rar' => '<i class="bi bi-file-earmark-zip-fill" style="color:#d97706"></i>',
-            '7z' => '<i class="bi bi-file-earmark-zip-fill" style="color:#d97706"></i>',
-            'tar' => '<i class="bi bi-file-earmark-zip-fill" style="color:#d97706"></i>',
-            'gz' => '<i class="bi bi-file-earmark-zip-fill" style="color:#d97706"></i>',
-            'json' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'xml' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'html' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'css' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'js' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'py' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'java' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'c' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'cpp' => '<i class="bi bi-file-earmark-code-fill" style="color:#059669"></i>',
-            'md' => '<i class="bi bi-file-earmark-text-fill" style="color:#64748b"></i>',
+
+    /** @return array<string,array{class:string,color:string}> */
+    public static function getFileIconMap(): array
+    {
+        return [
+        'pdf' => ['class' => 'bi bi-file-earmark-pdf-fill', 'color' => '#ef4444'],
+        'doc' => ['class' => 'bi bi-file-earmark-word-fill', 'color' => '#2563eb'],
+        'docx' => ['class' => 'bi bi-file-earmark-word-fill', 'color' => '#2563eb'],
+        'txt' => ['class' => 'bi bi-file-earmark-text-fill', 'color' => '#64748b'],
+        'rtf' => ['class' => 'bi bi-file-earmark-text-fill', 'color' => '#64748b'],
+        'odt' => ['class' => 'bi bi-file-earmark-word-fill', 'color' => '#2563eb'],
+        'xls' => ['class' => 'bi bi-file-earmark-excel-fill', 'color' => '#16a34a'],
+        'xlsx' => ['class' => 'bi bi-file-earmark-excel-fill', 'color' => '#16a34a'],
+        'csv' => ['class' => 'bi bi-file-earmark-spreadsheet-fill', 'color' => '#16a34a'],
+        'ods' => ['class' => 'bi bi-file-earmark-excel-fill', 'color' => '#16a34a'],
+        'ppt' => ['class' => 'bi bi-file-earmark-ppt-fill', 'color' => '#ea580c'],
+        'pptx' => ['class' => 'bi bi-file-earmark-ppt-fill', 'color' => '#ea580c'],
+        'jpg' => ['class' => 'bi bi-file-earmark-image-fill', 'color' => '#8b5cf6'],
+        'jpeg' => ['class' => 'bi bi-file-earmark-image-fill', 'color' => '#8b5cf6'],
+        'png' => ['class' => 'bi bi-file-earmark-image-fill', 'color' => '#8b5cf6'],
+        'gif' => ['class' => 'bi bi-file-earmark-image-fill', 'color' => '#8b5cf6'],
+        'bmp' => ['class' => 'bi bi-file-earmark-image-fill', 'color' => '#8b5cf6'],
+        'svg' => ['class' => 'bi bi-file-earmark-image-fill', 'color' => '#8b5cf6'],
+        'webp' => ['class' => 'bi bi-file-earmark-image-fill', 'color' => '#8b5cf6'],
+        'mp3' => ['class' => 'bi bi-file-earmark-music-fill', 'color' => '#ec4899'],
+        'wav' => ['class' => 'bi bi-file-earmark-music-fill', 'color' => '#ec4899'],
+        'flac' => ['class' => 'bi bi-file-earmark-music-fill', 'color' => '#ec4899'],
+        'mp4' => ['class' => 'bi bi-file-earmark-play-fill', 'color' => '#0ea5e9'],
+        'avi' => ['class' => 'bi bi-file-earmark-play-fill', 'color' => '#0ea5e9'],
+        'mkv' => ['class' => 'bi bi-file-earmark-play-fill', 'color' => '#0ea5e9'],
+        'mov' => ['class' => 'bi bi-file-earmark-play-fill', 'color' => '#0ea5e9'],
+        'webm' => ['class' => 'bi bi-file-earmark-play-fill', 'color' => '#0ea5e9'],
+        'zip' => ['class' => 'bi bi-file-earmark-zip-fill', 'color' => '#d97706'],
+        'rar' => ['class' => 'bi bi-file-earmark-zip-fill', 'color' => '#d97706'],
+        '7z' => ['class' => 'bi bi-file-earmark-zip-fill', 'color' => '#d97706'],
+        'tar' => ['class' => 'bi bi-file-earmark-zip-fill', 'color' => '#d97706'],
+        'gz' => ['class' => 'bi bi-file-earmark-zip-fill', 'color' => '#d97706'],
+        'json' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'xml' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'html' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'css' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'js' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'py' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'java' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'c' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'cpp' => ['class' => 'bi bi-file-earmark-code-fill', 'color' => '#059669'],
+        'md' => ['class' => 'bi bi-file-earmark-text-fill', 'color' => '#64748b'],
         ];
-        return $icons[$extension] ?? '<i class="bi bi-file-earmark-fill" style="color:#64748b"></i>';
     }
+
+    /** @return array<string,string> */
+    public static function getFileIconClasses(): array
+    {
+        return array_map(static fn(array $icon): string => $icon['class'], self::getFileIconMap());
+    }
+
+    public static function getFileIcon(string $extension): string
+    {
+        $icons = self::getFileIconMap();
+        $icon = $icons[strtolower($extension)] ?? ['class' => 'bi bi-file-earmark-fill', 'color' => '#64748b'];
+        return '<i class="' . $icon['class'] . '" style="color:' . $icon['color'] . '"></i>';
+    }
+
 }

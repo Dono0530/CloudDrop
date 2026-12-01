@@ -21,7 +21,7 @@ function render_error_page(int $statusCode): void {
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="robots" content="noindex, nofollow">
-        <title><?= $statusCode ?> · <?= htmlspecialchars($page['title'], ENT_QUOTES, 'UTF-8') ?> — CloudDrop</title>
+        <title><?= $statusCode ?> · <?= Ui::escape($page['title']) ?> — CloudDrop</title>
         <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
         <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
         <link href="/css/modern.css?v=20261201-1" rel="stylesheet">
@@ -47,8 +47,8 @@ function render_error_page(int $statusCode): void {
         <main class="error-card">
             <div class="error-mark" aria-hidden="true"><i class="bi bi-cloud-slash"></i></div>
             <p class="error-code"><?= $statusCode ?></p>
-            <h1><?= htmlspecialchars($page['title'], ENT_QUOTES, 'UTF-8') ?></h1>
-            <p><?= htmlspecialchars($page['message'], ENT_QUOTES, 'UTF-8') ?></p>
+            <h1><?= Ui::escape($page['title']) ?></h1>
+            <p><?= Ui::escape($page['message']) ?></p>
             <div class="error-actions">
                 <a class="error-primary" href="/index.php"><i class="bi bi-house"></i> Retour à l’accueil</a>
                 <?php if ($showLogin): ?><a class="error-secondary" href="/auth/login.php"><i class="bi bi-box-arrow-in-right"></i> Se connecter</a><?php endif; ?>

@@ -25,7 +25,7 @@
                         <div class="text-muted small">Bloque téléchargements, aperçus privés et liens partagés.</div>
                     </div>
                     <label class="form-label" for="maintenance_message">Message affiché pendant la maintenance</label>
-                    <textarea class="form-control-modern w-100 mb-3" id="maintenance_message" name="maintenance_message" rows="3" maxlength="300"><?= htmlspecialchars($controls['maintenance_message'], ENT_QUOTES, 'UTF-8') ?></textarea>
+                    <textarea class="form-control-modern w-100 mb-3" id="maintenance_message" name="maintenance_message" rows="3" maxlength="300"><?= Ui::escape($controls['maintenance_message']) ?></textarea>
                     <button class="btn-modern btn-primary-modern" type="submit"><i class="bi bi-check-lg"></i> Enregistrer</button>
                 </form>
             </div>

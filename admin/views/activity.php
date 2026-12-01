@@ -15,7 +15,7 @@
                             <td data-label="Action"><?= htmlspecialchars($actionLabels[$act['action']] ?? $act['action'], ENT_QUOTES, 'UTF-8') ?></td>
                             <td data-label="Détails"><?= htmlspecialchars($act['details'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
                             <td data-label="Adresse IP" class="d-none d-md-table-cell"><code><?= htmlspecialchars($act['ip_address'] ?? '', ENT_QUOTES, 'UTF-8') ?></code></td>
-                            <td data-label="Date"><?= date('d/m/Y H:i:s', strtotime($act['created_at'])) ?></td>
+                            <td data-label="Date"><?= Ui::formatDate($act['created_at'], 'd/m/Y H:i:s') ?></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>

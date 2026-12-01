@@ -160,12 +160,11 @@ class SiteControl {
         http_response_code($status);
         header('Retry-After: 300');
         if ($json || str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')) {
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['success' => false, 'error' => $message], JSON_UNESCAPED_UNICODE);
+            JsonResponse::error($message, $status);
         } else {
             header('Content-Type: text/html; charset=utf-8');
             header('Cache-Control: no-store, no-cache, must-revalidate');
-            $safeMessage = htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $safeMessage = Ui::escape($message);
             $isBan = $status === 403;
             $isDownloadsDisabled = $status === 503 && stripos($message, 'télécharg') !== false;
             $isUploadsDisabled = $status === 503 && stripos($message, 'envoi') !== false;
@@ -182,12 +181,12 @@ class SiteControl {
                 $title = 'Maintenance en cours';
                 $icon = 'bi-tools';
             }
-            $safeTitle = htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $safeTitle = Ui::escape($title);
             $target = $isBan ? '/auth/login.php' : ($isDownloadsDisabled ? '/php/download.php' : '/index.php');
             $linkLabel = $isBan ? 'Retour à la connexion' : ($isDownloadsDisabled ? 'Retour aux fichiers' : 'Retour à l’accueil');
-            $safeTarget = htmlspecialchars($target, ENT_QUOTES, 'UTF-8');
-            $safeLinkLabel = htmlspecialchars($linkLabel, ENT_QUOTES, 'UTF-8');
-            $safeIcon = htmlspecialchars($icon, ENT_QUOTES, 'UTF-8');
+            $safeTarget = Ui::escape($target);
+            $safeLinkLabel = Ui::escape($linkLabel);
+            $safeIcon = Ui::escape($icon);
             ob_start();
             require __DIR__ . '/SiteHeader.php';
             $sharedHeader = ob_get_clean();

@@ -14,7 +14,7 @@
                             <option value="">Choisir un compte</option>
                             <?php foreach ($banCandidates as $candidate): ?>
                                 <option value="<?= (int)$candidate['id'] ?>" <?= (int)($_GET['user_id'] ?? 0) === (int)$candidate['id'] ? 'selected' : '' ?>>
-                                    <?= htmlspecialchars($candidate['pseudo'], ENT_QUOTES, 'UTF-8') ?>
+                                    <?= Ui::escape($candidate['pseudo']) ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -54,7 +54,7 @@
                         <tbody>
                         <?php foreach ($activeBans as $u): ?>
                             <tr>
-                                <td data-label="Utilisateur"><strong><?= htmlspecialchars($u['pseudo'], ENT_QUOTES, 'UTF-8') ?></strong><small class="d-block"><?= empty($u['banned_until']) ? 'Permanent' : 'Temporaire' ?></small></td>
+                                <td data-label="Utilisateur"><strong><?= Ui::escape($u['pseudo']) ?></strong><small class="d-block"><?= empty($u['banned_until']) ? 'Permanent' : 'Temporaire' ?></small></td>
                                 <td data-label="Fin du bannissement">
                                     <?php if (empty($u['banned_until'])): ?>
                                         <span class="badge-modern badge-danger">Aucune date de fin</span>
@@ -69,14 +69,14 @@
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="change_ban">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                                        <label class="visually-hidden" for="duration-<?= (int)$u['id'] ?>">Nouvelle durée pour <?= htmlspecialchars($u['pseudo'], ENT_QUOTES, 'UTF-8') ?></label>
+                                        <label class="visually-hidden" for="duration-<?= (int)$u['id'] ?>">Nouvelle durée pour <?= Ui::escape($u['pseudo']) ?></label>
                                         <select id="duration-<?= (int)$u['id'] ?>" name="duration" class="form-control-modern" required>
                                             <option value="" selected disabled>Nouvelle durée</option>
                                             <option value="3600">1 heure</option><option value="86400">24 heures</option>
                                             <option value="604800">7 jours</option><option value="2592000">30 jours</option>
                                             <option value="permanent">Permanent</option>
                                         </select>
-                                        <input type="text" name="ban_reason" class="form-control-modern" maxlength="255" value="<?= htmlspecialchars($u['ban_reason'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Motif pour <?= htmlspecialchars($u['pseudo'], ENT_QUOTES, 'UTF-8') ?>" placeholder="Motif (facultatif)">
+                                        <input type="text" name="ban_reason" class="form-control-modern" maxlength="255" value="<?= htmlspecialchars($u['ban_reason'] ?? '', ENT_QUOTES, 'UTF-8') ?>" aria-label="Motif pour <?= Ui::escape($u['pseudo']) ?>" placeholder="Motif (facultatif)">
                                         <div class="d-flex flex-wrap gap-2">
                                             <button type="submit" class="btn-modern btn-outline-modern btn-sm" onclick="return confirm('Modifier ce bannissement ?');"><i class="bi bi-pencil-square"></i> Modifier</button>
                                             <button type="submit" class="btn-modern btn-ghost btn-sm" name="action" value="unban_user"><i class="bi bi-unlock"></i> Lever</button>

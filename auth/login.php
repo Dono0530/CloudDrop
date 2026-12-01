@@ -53,19 +53,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <?php if ($banNotice): ?>
                 <div class="alert-modern alert-danger-modern">
-                    <i class="bi bi-person-slash"></i> <?= htmlspecialchars($banNotice, ENT_QUOTES, 'UTF-8') ?>
+                    <i class="bi bi-person-slash"></i> <?= Ui::escape($banNotice) ?>
                 </div>
             <?php endif; ?>
 
             <?php if ($error): ?>
                 <div class="alert-modern alert-danger-modern">
-                    <i class="bi bi-exclamation-triangle-fill"></i> <?= htmlspecialchars($error) ?>
+                    <i class="bi bi-exclamation-triangle-fill"></i> <?= Ui::escape($error) ?>
                 </div>
             <?php endif; ?>
 
             <?php if ($success): ?>
                 <div class="alert-modern alert-success-modern">
-                    <i class="bi bi-check-circle-fill"></i> <?= htmlspecialchars($success) ?>
+                    <i class="bi bi-check-circle-fill"></i> <?= Ui::escape($success) ?>
                 </div>
             <?php endif; ?>
 

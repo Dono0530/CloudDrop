@@ -88,16 +88,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flashError = $e->getMessage();
         }
     }
-    if ($flashSuccess !== '') $_SESSION['flash_success'] = $flashSuccess;
-    if ($flashError !== '') $_SESSION['flash_error'] = $flashError;
+    if ($flashSuccess !== '') Ui::setFlash('success', $flashSuccess);
+    if ($flashError !== '') Ui::setFlash('error', $flashError);
     $query = http_build_query(['tab' => $tab]);
     header('Location: /admin/index.php?' . $query);
     exit;
 }
 
-$flashSuccess = (string)($_SESSION['flash_success'] ?? '');
-$flashError = (string)($_SESSION['flash_error'] ?? '');
-unset($_SESSION['flash_success'], $_SESSION['flash_error']);
+$flashMarkup = Ui::renderFlashMessages();
 
 $files = $fm->getFiles(['limit' => 100]);
 $globalStats = $fm->getGlobalStats();
@@ -124,7 +122,7 @@ $controls = $siteControl->settings();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= htmlspecialchars($tabLabels[$tab], ENT_QUOTES, 'UTF-8') ?> — Administration CloudDrop</title>
+    <title><?= Ui::escape($tabLabels[$tab]) ?> — Administration CloudDrop</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
@@ -137,12 +135,7 @@ $controls = $siteControl->settings();
         <p>Gérez le service depuis des sections séparées et adaptées à votre écran.</p>
     </div>
 
-    <?php if ($flashSuccess !== ''): ?>
-        <div class="alert-modern alert-success-modern fade-in" role="status"><i class="bi bi-check-circle-fill"></i> <?= htmlspecialchars($flashSuccess, ENT_QUOTES, 'UTF-8') ?></div>
-    <?php endif; ?>
-    <?php if ($flashError !== ''): ?>
-        <div class="alert-modern alert-danger-modern fade-in" role="alert"><i class="bi bi-exclamation-triangle-fill"></i> <?= htmlspecialchars($flashError, ENT_QUOTES, 'UTF-8') ?></div>
-    <?php endif; ?>
+    <?= $flashMarkup ?>
 
     <?php require __DIR__ . '/../includes/AdminNavigation.php'; ?>
     <?php require __DIR__ . '/views/' . $tab . '.php'; ?>

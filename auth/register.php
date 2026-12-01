@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <?php if ($error): ?>
                 <div class="alert-modern alert-danger-modern">
-                    <i class="bi bi-exclamation-triangle-fill"></i> <?= htmlspecialchars($error) ?>
+                    <i class="bi bi-exclamation-triangle-fill"></i> <?= Ui::escape($error) ?>
                 </div>
             <?php endif; ?>
 

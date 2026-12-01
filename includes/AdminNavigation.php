@@ -15,8 +15,8 @@ $adminNavigation = [
             <?php foreach ($adminNavigation as $key => [$icon, $label]): ?>
                 <a href="/admin/index.php?tab=<?= rawurlencode($key) ?>"
                    class="admin-section-link<?= $tab === $key ? ' active' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>>
-                    <i class="bi <?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true"></i>
-                    <span><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></span>
+                    <i class="bi <?= Ui::escape($icon) ?>" aria-hidden="true"></i>
+                    <span><?= Ui::escape($label) ?></span>
                     <?php if ($key === 'bans'): ?><span class="badge-modern <?= count($activeBans) ? 'badge-danger' : 'badge-success' ?>"><?= count($activeBans) ?></span><?php endif; ?>
                 </a>
             <?php endforeach; ?>

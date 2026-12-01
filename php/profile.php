@@ -73,10 +73,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </div>
 
     <?php if ($success): ?>
-        <div class="alert-modern alert-success-modern fade-in"><i class="bi bi-check-circle-fill"></i> <?= htmlspecialchars($success) ?></div>
+        <div class="alert-modern alert-success-modern fade-in"><i class="bi bi-check-circle-fill"></i> <?= Ui::escape($success) ?></div>
     <?php endif; ?>
     <?php if ($error): ?>
-        <div class="alert-modern alert-danger-modern fade-in"><i class="bi bi-exclamation-triangle-fill"></i> <?= htmlspecialchars($error) ?></div>
+        <div class="alert-modern alert-danger-modern fade-in"><i class="bi bi-exclamation-triangle-fill"></i> <?= Ui::escape($error) ?></div>
     <?php endif; ?>
 
     <div class="row g-4 mb-4 fade-in fade-in-delay-1">
@@ -87,18 +87,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <div class="d-flex align-items-center gap-3 mb-3">
                         <div class="avatar avatar-lg"><?= strtoupper(substr($user['pseudo'], 0, 1)) ?></div>
                         <div>
-                            <div style="font-size:1.1rem;font-weight:600;"><?= htmlspecialchars($user['pseudo']) ?></div>
-                            <span class="badge-modern badge-primary"><?= htmlspecialchars($user['role']) ?></span>
+                            <div style="font-size:1.1rem;font-weight:600;"><?= Ui::escape($user['pseudo']) ?></div>
+                            <span class="badge-modern badge-primary"><?= Ui::escape($user['role']) ?></span>
                         </div>
                     </div>
                     <div style="font-size:0.9rem;color:var(--text-muted);">
                         <div class="mb-2"><i class="bi bi-file-earmark"></i> <strong><?= $userStats['total_uploads'] ?></strong> fichiers uploadés</div>
                         <div class="mb-2"><i class="bi bi-hdd"></i> <strong><?= FileManager::formatBytes($userStats['total_size']) ?></strong> utilisés</div>
                         <?php if ($user['created_at']): ?>
-                        <div class="mb-2"><i class="bi bi-calendar3"></i> Membre depuis le <strong><?= date('d/m/Y', strtotime($user['created_at'])) ?></strong></div>
+                        <div class="mb-2"><i class="bi bi-calendar3"></i> Membre depuis le <strong><?= Ui::formatDate($user['created_at'], 'd/m/Y') ?></strong></div>
                         <?php endif; ?>
                         <?php if ($userStats['last_upload']): ?>
-                        <div><i class="bi bi-clock"></i> Dernier upload : <strong><?= date('d/m/Y H:i', strtotime($userStats['last_upload'])) ?></strong></div>
+                        <div><i class="bi bi-clock"></i> Dernier upload : <strong><?= Ui::formatDate($userStats['last_upload'], 'd/m/Y H:i') ?></strong></div>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -113,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <?php else: ?>
                         <?php foreach ($userStats['by_extension'] as $ext): ?>
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span style="font-size:0.9rem;"><?= FileManager::getFileIcon($ext['file_extension']) ?> .<?= htmlspecialchars($ext['file_extension']) ?></span>
+                            <span style="font-size:0.9rem;"><?= FileManager::getFileIcon($ext['file_extension']) ?> .<?= Ui::escape($ext['file_extension']) ?></span>
                             <span class="badge-modern badge-primary"><?= $ext['count'] ?></span>
                         </div>
                         <?php endforeach; ?>
@@ -132,7 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="row g-3 align-items-end">
                     <div class="col-md-8">
                         <label class="form-label" style="font-size:0.9rem;">Nouveau pseudo</label>
-                        <input type="text" name="new_pseudo" class="form-control-modern" value="<?= htmlspecialchars($user['pseudo']) ?>" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_-]+">
+                        <input type="text" name="new_pseudo" class="form-control-modern" value="<?= Ui::escape($user['pseudo']) ?>" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_-]+">
                     </div>
                     <div class="col-md-4">
                         <button type="submit" class="btn-modern btn-primary-modern w-100"><i class="bi bi-check-lg"></i> Enregistrer</button>

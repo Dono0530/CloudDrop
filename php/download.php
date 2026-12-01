@@ -69,8 +69,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 
 <main class="container-fluid px-4 py-4">
+    <?= Ui::renderFlashMessages() ?>
     <div class="page-header fade-in">
-        <h1><i class="bi bi-folder2-open"></i> <?php if ($currentFolder): ?><?= htmlspecialchars($currentFolder['name']) ?><?php else: ?>Tous les fichiers<?php endif; ?></h1>
+        <h1><i class="bi bi-folder2-open"></i> <?php if ($currentFolder): ?><?= Ui::escape($currentFolder['name']) ?><?php else: ?>Tous les fichiers<?php endif; ?></h1>
         <p><?= $totalFiles ?> fichier(s) <?php if ($currentFolder): ?>dans ce dossier<?php endif; ?></p>
     </div>
 
@@ -87,10 +88,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                     <a href="?folder=<?= $folder['id'] ?>" style="text-decoration:none;color:var(--text);display:flex;align-items:center;gap:0.5rem;flex:1;">
                         <i class="bi bi-folder-fill" style="color:var(--warning);font-size:1.5rem;"></i>
                         <div>
-                            <div style="font-weight:500;font-size:0.9rem;"><?= htmlspecialchars($folder['name']) ?></div>
+                            <div style="font-weight:500;font-size:0.9rem;"><?= Ui::escape($folder['name']) ?></div>
                             <div style="font-size:0.75rem;color:var(--text-muted);"><?= $folder['file_count'] ?> fichier(s)
                                             <?php if (!empty($folder['owner_name'])): ?>
-                                                <div style="font-size:0.75rem;color:var(--text-muted);">Créé par <?= htmlspecialchars($folder['owner_name']) ?></div>
+                                                <div style="font-size:0.75rem;color:var(--text-muted);">Créé par <?= Ui::escape($folder['owner_name']) ?></div>
                                             <?php endif; ?></div>
                         </div>
                     </a>
@@ -127,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                     <div class="search-bar">
                         <span class="search-icon"><i class="bi bi-search"></i></span>
                         <input type="text" name="q" class="form-control-modern" placeholder="Rechercher un fichier..."
-                               value="<?= htmlspecialchars($search) ?>" style="padding-left:2.5rem;">
+                               value="<?= Ui::escape($search) ?>" style="padding-left:2.5rem;">
                     </div>
                 </div>
                 <div class="col-md-3">
@@ -141,8 +142,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                     <select name="ext" class="form-control-modern">
                         <option value="">Tous les types</option>
                         <?php foreach ($extensions as $e): ?>
-                            <option value="<?= htmlspecialchars($e['file_extension']) ?>" <?= $ext === $e['file_extension'] ? 'selected' : '' ?>>
-                                .<?= htmlspecialchars($e['file_extension']) ?> (<?= $e['count'] ?>)
+                            <option value="<?= Ui::escape($e['file_extension']) ?>" <?= $ext === $e['file_extension'] ? 'selected' : '' ?>>
+                                .<?= Ui::escape($e['file_extension']) ?> (<?= $e['count'] ?>)
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -175,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                                 <td>
                                     <div class="file-name">
                                         <span class="icon"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
-                                        <span><?= htmlspecialchars($file['original_name']) ?></span>
+                                        <span><?= Ui::escape($file['original_name']) ?></span>
                                     </div>
                                 </td>
                                 <td>
@@ -190,7 +191,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                                         <span><?= htmlspecialchars($file['uploader_name'] ?? 'Inconnu') ?></span>
                                     </div>
                                 </td>
-                                <td><?= date('d/m/Y H:i', strtotime($file['uploaded_at'])) ?></td>
+                                <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                 <td>
                                     <div class="d-flex gap-1">
                                         <?php if ($fm->isPreviewable($file['file_extension'])): ?>
@@ -304,9 +305,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                             <option value="0">Racine (aucun dossier)</option>
                             <?php foreach ($allFolders as $f): ?>
                                 <option value="<?= $f['id'] ?>">
-                                    <?= htmlspecialchars($f['name']) ?>
+                                    <?= Ui::escape($f['name']) ?>
                                     <?php if (Auth::isAdmin() && isset($f['owner_name'])): ?>
-                                        — <?= htmlspecialchars($f['owner_name']) ?>
+                                        — <?= Ui::escape($f['owner_name']) ?>
                                     <?php endif; ?>
                                 </option>
                             <?php endforeach; ?>

@@ -7,9 +7,7 @@ require_once __DIR__ . '/../includes/FileManager.php';
 $fm = new FileManager();
 $userId = (int)$_SESSION['user_id'];
 $shares = $fm->getUserShares($userId);
-$success = $_SESSION['flash_success'] ?? '';
-$error = $_SESSION['flash_error'] ?? '';
-unset($_SESSION['flash_success'], $_SESSION['flash_error']);
+$flashMarkup = Ui::renderFlashMessages();
 $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jours'];
 ?>
 <!DOCTYPE html>
@@ -36,8 +34,7 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
         <h1><i class="bi bi-link-45deg"></i> Mes liens de partage</h1>
         <p>Consultez, prolongez ou révoquez les liens que vous avez créés.</p>
     </div>
-    <?php if ($success): ?><div class="alert-modern alert-success-modern"><i class="bi bi-check-circle-fill"></i> <?= htmlspecialchars($success) ?></div><?php endif; ?>
-    <?php if ($error): ?><div class="alert-modern alert-danger-modern"><i class="bi bi-exclamation-triangle-fill"></i> <?= htmlspecialchars($error) ?></div><?php endif; ?>
+    <?= $flashMarkup ?>
 
     <div class="card-modern">
         <div class="card-body-modern p-0">
@@ -66,14 +63,14 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
                                 <td class="share-link-row">
                                     <?php if (!$fileDeleted): ?>
                                         <a href="/php/share.php?token=<?= rawurlencode($share['token']) ?>" target="_blank" rel="noopener noreferrer">Ouvrir le lien</a>
-                                        <button type="button" class="btn-modern btn-outline-modern btn-sm ms-1" data-token="<?= htmlspecialchars($share['token'], ENT_QUOTES, 'UTF-8') ?>" onclick="copyShareLink(this)" title="Copier le lien"><i class="bi bi-clipboard"></i></button>
+                                        <button type="button" class="btn-modern btn-outline-modern btn-sm ms-1" data-token="<?= Ui::escape($share['token']) ?>" onclick="copyShareLink(this)" title="Copier le lien"><i class="bi bi-clipboard"></i></button>
                                     <?php else: ?><span style="color:var(--text-muted);">Lien indisponible</span><?php endif; ?>
                                 </td>
                                 <td>
                                     <span class="share-countdown" data-expires="<?= (int)strtotime($share['expires_at']) ?>">
                                         <?= strtotime($share['expires_at']) > time() ? 'Calcul…' : 'Expiré' ?>
                                     </span>
-                                    <div><small style="color:var(--text-muted);">Échéance : <?= date('d/m/Y H:i', strtotime($share['expires_at'])) ?></small></div>
+                                    <div><small style="color:var(--text-muted);">Échéance : <?= Ui::formatDate($share['expires_at'], 'd/m/Y H:i') ?></small></div>
                                 </td>
                                 <td>
                                     <?php if (!$fileDeleted): ?>
@@ -110,9 +107,9 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
                                             <ul style="padding-left:1.2rem;margin:.5rem 0;font-size:.8rem;">
                                                 <?php foreach ($accessLogs as $access): ?>
                                                     <li title="<?= htmlspecialchars($access['user_agent'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                                                        <?= date('d/m/Y H:i:s', strtotime($access['accessed_at'])) ?>
+                                                        <?= Ui::formatDate($access['accessed_at'], 'd/m/Y H:i:s') ?>
                                                         · <?= ($access['access_type'] ?? 'download') === 'preview' ? 'Aperçu' : 'Téléchargement' ?>
-                                                        · <?= htmlspecialchars($access['ip_address']) ?>
+                                                        · <?= Ui::escape($access['ip_address']) ?>
                                                     </li>
                                                 <?php endforeach; ?>
                                             </ul>
@@ -127,7 +124,7 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
                                         <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
                                         <select name="expiry_hours" class="form-control-modern" aria-label="Nouvelle durée">
                                             <?php foreach ($durations as $hours => $label): ?>
-                                                <option value="<?= $hours ?>"><?= htmlspecialchars($label) ?></option>
+                                                <option value="<?= $hours ?>"><?= Ui::escape($label) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                         <button class="btn-modern btn-outline-modern btn-sm" type="submit" title="Appliquer la durée">Prolonger</button>

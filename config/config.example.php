@@ -29,6 +29,9 @@ define('UPLOAD_DIR', ABSPATH . 'uploads/');
 define('TEMP_DIR', ABSPATH . 'uploads/temp/');
 define('MAX_FILE_SIZE', 100 * 1024 * 1024 * 1024); // 100 Go
 define('CHUNK_SIZE', 10 * 1024 * 1024); // 10 Mo
+define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
+define('SHARE_DURATIONS', [1, 24, 168, 720]); // heures
+define('SHARE_DOWNLOAD_LIMITS', [1, 5, 10, 25, 50, 100]);
 
 // ── SÉCURITÉ ─────────────────────────────────────────────────────
 define('CSRF_TOKEN_NAME', '_csrf_token');

@@ -14,7 +14,14 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="csrf-token" content="<?= htmlspecialchars($_SESSION[CSRF_TOKEN_NAME], ENT_QUOTES, 'UTF-8') ?>">
+    <meta name="csrf-token" content="<?= Ui::escape($_SESSION[CSRF_TOKEN_NAME]) ?>">
+    <script type="application/json" id="uploadConfig"><?= json_encode([
+        'chunk_size' => CHUNK_SIZE,
+        'max_file_size' => MAX_FILE_SIZE,
+        'concurrent_limit' => UPLOAD_CONCURRENT_LIMIT,
+        'allowed_extensions' => ALLOWED_EXTENSIONS,
+    ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+    <script type="application/json" id="fileIconConfig"><?= json_encode(FileManager::getFileIconClasses(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <title>Upload - CloudDrop</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
@@ -45,7 +52,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                     <option value="0">— Racine (aucun dossier) —</option>
                     <?php foreach ($folders as $f): ?>
                         <option value="<?= $f['id'] ?>" <?= $selectedFolder === (int)$f['id'] ? 'selected' : '' ?>>
-                            <?= htmlspecialchars($f['name']) ?> (<?= $f['file_count'] ?> fichier<?= $f['file_count'] > 1 ? 's' : '' ?>)
+                            <?= Ui::escape($f['name']) ?> (<?= $f['file_count'] ?> fichier<?= $f['file_count'] > 1 ? 's' : '' ?>)
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -111,7 +118,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <i class="bi bi-info-circle-fill"></i>
                 <div>
                     <strong>Bon à savoir :</strong>
-                    L'upload se fait par morceaux de 10 Mo. Les fichiers sont uploadés en parallèle (2 simultanés).
+                    L'upload se fait par morceaux de 10 Mo. Les fichiers sont uploadés en parallèle (<?= (int)UPLOAD_CONCURRENT_LIMIT ?> simultanés).
                     La progression est mise à jour en temps réel avec le débit et le temps restant estimé.
                 </div>
             </div>
