@@ -9,9 +9,16 @@ $adminNavigation = [
 ];
 ?>
 <nav class="admin-section-nav" aria-label="Sections d’administration">
-    <details class="admin-section-menu">
-        <summary class="admin-section-toggle"><i class="bi bi-list" aria-hidden="true"></i> Sections d’administration</summary>
-        <div class="admin-section-links">
+    <div class="admin-breadcrumb" aria-label="Fil d’Ariane">
+        <a href="/admin/index.php?tab=overview"><i class="bi bi-shield-lock" aria-hidden="true"></i> Administration</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page"><?= Ui::escape($adminNavigation[$tab][1] ?? 'Vue d’ensemble') ?></span>
+    </div>
+    <div class="admin-section-menu">
+        <button type="button" class="admin-section-toggle" aria-expanded="false" aria-controls="adminSectionLinks">
+            <i class="bi bi-list" aria-hidden="true"></i> Sections d’administration
+        </button>
+        <div id="adminSectionLinks" class="admin-section-links">
             <?php foreach ($adminNavigation as $key => [$icon, $label]): ?>
                 <a href="/admin/index.php?tab=<?= rawurlencode($key) ?>"
                    class="admin-section-link<?= $tab === $key ? ' active' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>>
@@ -21,5 +28,5 @@ $adminNavigation = [
                 </a>
             <?php endforeach; ?>
         </div>
-    </details>
+    </div>
 </nav>
