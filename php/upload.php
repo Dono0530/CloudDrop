@@ -5,8 +5,11 @@ Auth::requireLogin();
 
 require_once __DIR__ . '/../includes/FileManager.php';
 $fm = new FileManager();
-$folders = $fm->getFolders($_SESSION['user_id']);
+$folders = $fm->getFoldersForUpload((int)$_SESSION['user_id'], Auth::isAdmin());
 $selectedFolder = (int)($_GET['folder'] ?? 0);
+$storageQuota = max(1, (int)USER_STORAGE_QUOTA);
+$storageUsed = $fm->getUserStorageUsage((int)$_SESSION['user_id']);
+$storagePercent = min(100, (int)floor(($storageUsed / $storageQuota) * 100));
 $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled'] === '1';
 ?>
 <!DOCTYPE html>
@@ -19,12 +22,12 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
         'chunk_size' => CHUNK_SIZE,
         'max_file_size' => MAX_FILE_SIZE,
         'concurrent_limit' => UPLOAD_CONCURRENT_LIMIT,
-        'allowed_extensions' => ALLOWED_EXTENSIONS,
+        'allowed_extensions' => UploadPolicy::allowedExtensions(),
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <script type="application/json" id="fileIconConfig"><?= json_encode(FileManager::getFileIconClasses(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <title>Upload - CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
 </head>
 <body>
@@ -35,6 +38,19 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     <div class="page-header fade-in">
         <h1><i class="bi bi-cloud-arrow-up"></i> Uploader des fichiers</h1>
         <p>Glissez-déposez vos fichiers ou cliquez pour les sélectionner</p>
+    </div>
+
+    <div class="card-modern mb-3 fade-in" aria-label="Utilisation du stockage">
+        <div class="card-body-modern">
+            <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-2">
+                <strong><i class="bi bi-hdd" aria-hidden="true"></i> Stockage de votre compte</strong>
+                <span><?= FileManager::formatBytes($storageUsed) ?> utilisés sur <?= FileManager::formatBytes($storageQuota) ?></span>
+            </div>
+            <div class="progress-modern" role="progressbar" aria-label="Espace utilisé" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $storagePercent ?>">
+                <div class="progress-bar-modern" style="width:<?= $storagePercent ?>%"></div>
+            </div>
+            <small class="d-block mt-2 text-muted">Espace restant : <?= FileManager::formatBytes(max(0, $storageQuota - $storageUsed)) ?></small>
+        </div>
     </div>
 
     <div id="uploadDisabledNotice" class="alert-modern alert-warning-modern mb-4" role="status" <?= $uploadsDisabled ? '' : 'hidden' ?>>
@@ -126,7 +142,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     </div>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
 <script src="/js/theme.js?v=20261125-1"></script>
 <script src="/js/upload.js?v=20261201-1"></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>

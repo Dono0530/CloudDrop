@@ -15,7 +15,7 @@ const CONCURRENT = Math.max(1, Number(uploadConfig.concurrent_limit) || 2);
 const ALLOWED_EXTENSIONS = new Set((uploadConfig.allowed_extensions || []).map(ext => String(ext).toLowerCase()));
 const FILE_ICON_CLASSES = readJsonConfig('fileIconConfig');
 const MAX_RETRIES = 3;
-const ENDPOINT = '/admin/upload_chunk.php';
+const ENDPOINT = '/php/upload_chunk.php';
 
 function fmtBytes(b) {
     if (b === 0) return '0 o';
@@ -147,7 +147,7 @@ class UploadItem {
                     const errData = await res.json();
                     if (errData.error) msg = errData.error;
                 } catch {}
-                return { ok: false, error: msg, fatal: [400, 403, 503].includes(res.status) };
+                return { ok: false, error: msg, fatal: [400, 403, 413, 429, 503].includes(res.status) };
             }
 
             const data = await res.json();

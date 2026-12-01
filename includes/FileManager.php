@@ -29,6 +29,7 @@ class FileManager {
     }
 
     public function getFiles(array $filters = []): array {
+        $visibleUserId = array_key_exists('visible_to_user_id', $filters) ? (int)$filters['visible_to_user_id'] : null;
         $sql = "SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.deleted_at IS NULL";
         $params = [];
         if (!empty($filters['user_id'])) {
@@ -43,15 +44,15 @@ class FileManager {
             $sql .= " AND f.is_public = ?";
             $params[] = !empty($filters['is_public']) ? 1 : 0;
         }
-        if (array_key_exists('visible_to_user_id', $filters)) {
-            $sql .= " AND (f.is_public = 1 OR f.user_id = ?)";
-            $params[] = (int)$filters['visible_to_user_id'];
+        if ($visibleUserId !== null) {
+            $sql .= " AND (f.is_public = 1 OR f.user_id = ? OR f.folder_id IN (SELECT id FROM shared_folders))";
+            $params[] = $visibleUserId;
         }
         if (!empty($filters['search'])) {
             $sql .= " AND (f.original_name LIKE ? OR f.filename LIKE ?)";
-            $s = '%' . $filters['search'] . '%';
-            $params[] = $s;
-            $params[] = $s;
+            $search = '%' . $filters['search'] . '%';
+            $params[] = $search;
+            $params[] = $search;
         }
         if (!empty($filters['extension'])) {
             $sql .= " AND f.file_extension = ?";
@@ -70,10 +71,21 @@ class FileManager {
             $params[] = (int)$filters['limit'];
             $params[] = (int)($filters['offset'] ?? 0);
         }
+        if ($visibleUserId !== null) {
+            $sql = "WITH RECURSIVE shared_folders(id) AS (
+                        SELECT folder_id FROM folder_shares WHERE recipient_id = ?
+                        UNION
+                        SELECT child.id FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+                    ) " . $sql;
+            array_unshift($params, $visibleUserId);
+        }
         return $this->db->fetchAll($sql, $params);
     }
 
+    
+
     public function countFiles(array $filters = []): int {
+        $visibleUserId = array_key_exists('visible_to_user_id', $filters) ? (int)$filters['visible_to_user_id'] : null;
         $sql = "SELECT COUNT(*) as total FROM files WHERE deleted_at IS NULL";
         $params = [];
         if (!empty($filters['user_id'])) {
@@ -88,22 +100,32 @@ class FileManager {
             $sql .= " AND is_public = ?";
             $params[] = !empty($filters['is_public']) ? 1 : 0;
         }
-        if (array_key_exists('visible_to_user_id', $filters)) {
-            $sql .= " AND (is_public = 1 OR user_id = ?)";
-            $params[] = (int)$filters['visible_to_user_id'];
+        if ($visibleUserId !== null) {
+            $sql .= " AND (is_public = 1 OR user_id = ? OR folder_id IN (SELECT id FROM shared_folders))";
+            $params[] = $visibleUserId;
         }
         if (!empty($filters['search'])) {
             $sql .= " AND (original_name LIKE ? OR filename LIKE ?)";
-            $s = '%' . $filters['search'] . '%';
-            $params[] = $s;
-            $params[] = $s;
+            $search = '%' . $filters['search'] . '%';
+            $params[] = $search;
+            $params[] = $search;
         }
         if (!empty($filters['extension'])) {
             $sql .= " AND file_extension = ?";
             $params[] = $filters['extension'];
         }
+        if ($visibleUserId !== null) {
+            $sql = "WITH RECURSIVE shared_folders(id) AS (
+                        SELECT folder_id FROM folder_shares WHERE recipient_id = ?
+                        UNION
+                        SELECT child.id FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+                    ) " . $sql;
+            array_unshift($params, $visibleUserId);
+        }
         return (int)($this->db->fetchOne($sql, $params)['total'] ?? 0);
     }
+
+    
 
     public function getFileById(int $id): ?array {
         return $this->db->fetchOne("SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.id = ? AND f.deleted_at IS NULL", [$id]);
@@ -117,39 +139,60 @@ class FileManager {
     }
 
     public function canAccessFile(array $file, ?int $userId = null, bool $isAdmin = false): bool {
-        return $isAdmin
-            || !empty($file['is_public'])
-            || ($userId !== null && (int)$file['user_id'] === $userId);
+        if ($isAdmin || !empty($file['is_public'])) return true;
+        if ($userId === null) return false;
+        if ((int)$file['user_id'] === $userId) return true;
+        $folderId = (int)($file['folder_id'] ?? 0);
+        $folder = $folderId > 0 ? $this->getFolderById($folderId) : null;
+        return $folder !== null && $this->canAccessFolder($folder, $userId);
     }
+
+    public function canWriteFile(array $file, int $userId, bool $isAdmin = false): bool {
+        if ($isAdmin || (int)$file['user_id'] === $userId) return true;
+        $folderId = (int)($file['folder_id'] ?? 0);
+        return $folderId > 0 && $this->canWriteFolder($folderId, $userId);
+    }
+
+    
 
     public function removeUserFilesFromDisk(int $userId): int {
         if ($userId <= 0) throw new Exception('Utilisateur invalide');
 
-        $files = $this->db->fetchAll("SELECT filename FROM files WHERE user_id = ?", [$userId]);
-        if (empty($files)) return 0;
-
-        if (!is_dir(UPLOAD_DIR)) return 0;
-        $uploadDirectory = realpath(UPLOAD_DIR);
-        if ($uploadDirectory === false) throw new Exception('Dossier de stockage inaccessible');
-
+        $files = $this->db->fetchAll(
+            "SELECT filename FROM files WHERE user_id = ?",
+            [$userId]
+        );
         $removed = 0;
-        foreach ($files as $file) {
-            $filename = basename((string)($file['filename'] ?? ''));
-            if ($filename === '' || $filename === '.' || $filename === '..') {
-                throw new Exception('Nom de fichier invalide dans le stockage');
-            }
+        if (!empty($files)) {
+            if (!is_dir(UPLOAD_DIR)) throw new Exception('Dossier de stockage inaccessible');
+            $uploadDirectory = realpath(UPLOAD_DIR);
+            if ($uploadDirectory === false) throw new Exception('Dossier de stockage inaccessible');
 
-            $path = $uploadDirectory . DIRECTORY_SEPARATOR . $filename;
-            if (is_link($path) || is_file($path)) {
-                if (!unlink($path)) {
-                    throw new Exception('Impossible de supprimer un fichier du stockage');
+            foreach ($files as $file) {
+                $filename = basename((string)($file['filename'] ?? ''));
+                if ($filename === '' || $filename === '.' || $filename === '..') {
+                    throw new Exception('Nom de fichier invalide dans le stockage');
                 }
-                $removed++;
-            } elseif (file_exists($path)) {
-                throw new Exception('Un élément inattendu bloque le nettoyage du stockage');
+
+                $path = $uploadDirectory . DIRECTORY_SEPARATOR . $filename;
+                if (is_link($path) || is_file($path)) {
+                    if (!unlink($path)) throw new Exception('Impossible de supprimer un fichier du stockage');
+                    $removed++;
+                } elseif (file_exists($path)) {
+                    throw new Exception('Un élément inattendu bloque le nettoyage du stockage');
+                }
             }
         }
 
+        $tempDirectory = realpath(TEMP_DIR);
+        if ($tempDirectory !== false) {
+            $tempPrefix = $tempDirectory . DIRECTORY_SEPARATOR . $userId . '_';
+            foreach (glob($tempPrefix . '*') ?: [] as $temporaryPath) {
+                if (is_file($temporaryPath) && !is_link($temporaryPath) && !unlink($temporaryPath)) {
+                    throw new Exception('Impossible de nettoyer les transferts temporaires du compte');
+                }
+            }
+        }
         return $removed;
     }
 
@@ -165,7 +208,7 @@ class FileManager {
     public function deleteFile(int $fileId, int $userId, bool $isAdmin = false): bool {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
-        if ((int)$file['user_id'] !== $userId && !$isAdmin) throw new Exception('Permission refusée');
+        if (!$this->canWriteFile($file, $userId, $isAdmin)) throw new Exception('Permission refusée');
         $uploadDirectory = realpath(UPLOAD_DIR);
         $realPath = false;
         if ($uploadDirectory !== false) {
@@ -193,12 +236,12 @@ class FileManager {
         return true;
     }
 
-    public function renameFile(int $fileId, string $newName, int $userId): bool {
+    public function renameFile(int $fileId, string $newName, int $userId, bool $isAdmin = false): bool {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
-        if ((int)$file['user_id'] !== $userId) throw new Exception('Permission refusée');
+        if (!$this->canWriteFile($file, $userId, $isAdmin)) throw new Exception('Permission refusée');
         $newName = basename(trim($newName));
-        if (empty($newName)) throw new Exception('Nom invalide');
+        if ($newName === '' || preg_match('/[\\x00-\\x1F\\x7F]/u', $newName)) throw new Exception('Nom invalide');
         $this->db->execute("UPDATE files SET original_name = ? WHERE id = ?", [$newName, $fileId]);
         return true;
     }
@@ -206,22 +249,23 @@ class FileManager {
     public function moveFile(int $fileId, int $folderId, int $userId, bool $isAdmin = false): bool {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
-        if ((int)$file['user_id'] !== $userId && !$isAdmin) throw new Exception('Permission refusée');
+        if (!$this->canWriteFile($file, $userId, $isAdmin)) throw new Exception('Permission refusée');
+        if ($folderId < 0) throw new Exception('Dossier cible invalide');
 
-        // Vérifier que le dossier existe (si pas racine)
-        if ($folderId > 0) {
-            $folder = $this->getFolderById($folderId);
-            if (!$folder) throw new Exception('Dossier introuvable');
-            if ((int)$folder['user_id'] !== $userId && !$isAdmin) throw new Exception('Pas votre dossier');
+        if ($folderId > 0 && !$this->canWriteFolder($folderId, $userId, $isAdmin)) {
+            throw new Exception('Pas les droits d’écriture dans ce dossier');
         }
 
         $this->db->execute("UPDATE files SET folder_id = ? WHERE id = ?", [$folderId, $fileId]);
-
-        $destName = $folderId > 0 ? $this->getFolderById($folderId)['name'] : 'Racine';
-        $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'move', ?, ?, NOW())",
-            [$userId, "Déplacé: {$file['original_name']} → $destName", clouddrop_client_ip()]);
+        $destination = $folderId > 0 ? ($this->getFolderById($folderId)['name'] ?? 'Dossier') : 'Racine';
+        $this->db->insert(
+            "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'move', ?, ?, NOW())",
+            [$userId, "Déplacement du fichier #{$fileId} vers " . substr((string)$destination, 0, 200), clouddrop_client_ip()]
+        );
         return true;
     }
+
+    
 
     public function isPreviewable(string $ext): bool { return in_array(strtolower($ext), self::PREVIEWABLE); }
 
@@ -239,57 +283,115 @@ class FileManager {
 
     // ── DOSSIERS ──────────────────────────────────────────────────
 
-    public function createFolder(string $name, int $userId, int $parentId = 0): int {
+    public function createFolder(string $name, int $userId, int $parentId = 0, bool $isAdmin = false): int {
         $name = trim($name);
-        if (empty($name)) throw new Exception('Nom de dossier requis');
+        $length = function_exists('mb_strlen') ? mb_strlen($name, 'UTF-8') : strlen($name);
+        if ($name === '' || $length > 255 || preg_match('/[\\x00-\\x1F\\x7F]/u', $name)) {
+            throw new Exception('Nom de dossier invalide');
+        }
+        if ($parentId < 0) throw new Exception('Dossier parent invalide');
+        if ($parentId > 0) {
+            if (!$this->getFolderById($parentId)) throw new Exception('Dossier parent introuvable');
+            if (!$this->canWriteFolder($parentId, $userId, $isAdmin)) {
+                throw new Exception('Pas les droits d’écriture dans le dossier parent');
+            }
+        }
         return (int)$this->db->insert("INSERT INTO folders (name, user_id, parent_id) VALUES (?, ?, ?)", [$name, $userId, $parentId]);
     }
 
     public function getFolders(int $userId): array {
         return $this->db->fetchAll(
-            "SELECT f.*, (SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) as file_count
+            "SELECT f.*, (SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS file_count
              FROM folders f WHERE f.user_id = ? ORDER BY f.name ASC",
             [$userId]
         );
     }
 
+    public function getFoldersForUpload(int $userId, bool $isAdmin = false): array {
+        $folders = $this->getFoldersVisibleToUser($userId, $isAdmin);
+        return array_values(array_filter($folders, static fn(array $folder): bool =>
+            $isAdmin || in_array($folder['shared_permission'] ?? '', ['owner', 'write'], true)
+        ));
+    }
+
     public function getFoldersVisibleToUser(int $userId, bool $isAdmin = false): array {
-        $visibility = $isAdmin
-            ? ''
-            : 'WHERE f.user_id = ? OR EXISTS (
-                    SELECT 1 FROM files public_file
-                    WHERE public_file.folder_id = f.id
-                      AND public_file.deleted_at IS NULL
-                      AND public_file.is_public = 1
-                )';
-        $params = $isAdmin ? [] : [$userId];
-        $countVisibility = $isAdmin
-            ? 'folder_file.deleted_at IS NULL'
-            : '(folder_file.deleted_at IS NULL AND (f.user_id = ? OR folder_file.is_public = 1))';
-        if (!$isAdmin) $params[] = $userId;
+        if ($isAdmin) {
+            return $this->db->fetchAll(
+                "SELECT f.*, u.pseudo AS owner_name,
+                        (SELECT COUNT(*) FROM files folder_file WHERE folder_file.folder_id = f.id AND folder_file.deleted_at IS NULL) AS file_count,
+                        'owner' AS shared_permission, 1 AS can_manage_share
+                 FROM folders f LEFT JOIN users u ON u.id = f.user_id
+                 ORDER BY f.name ASC"
+            );
+        }
 
         return $this->db->fetchAll(
-            "SELECT f.*, u.pseudo AS owner_name,
+            "WITH RECURSIVE shared_folders(id, permission) AS (
+                SELECT folder_id, permission FROM folder_shares WHERE recipient_id = ?
+                UNION
+                SELECT child.id, parent.permission
+                FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+             )
+             SELECT f.*, u.pseudo AS owner_name,
                     (SELECT COUNT(*) FROM files folder_file
-                     WHERE folder_file.folder_id = f.id AND $countVisibility) AS file_count
-             FROM folders f
-             LEFT JOIN users u ON u.id = f.user_id
-             $visibility
+                     WHERE folder_file.folder_id = f.id AND folder_file.deleted_at IS NULL) AS file_count,
+                    CASE WHEN f.user_id = ? THEN 'owner'
+                         ELSE (SELECT CASE WHEN SUM(sf.permission = 'read') > 0 THEN 'read' ELSE 'write' END
+                               FROM shared_folders sf WHERE sf.id = f.id)
+                    END AS shared_permission,
+                    CASE WHEN f.user_id = ? THEN 1 ELSE 0 END AS can_manage_share
+             FROM folders f LEFT JOIN users u ON u.id = f.user_id
+             WHERE f.user_id = ? OR EXISTS (SELECT 1 FROM shared_folders sf WHERE sf.id = f.id)
              ORDER BY f.name ASC",
-            $params
+            [$userId, $userId, $userId, $userId]
         );
+    }
+
+    public function getFolderPermission(int $folderId, int $userId): ?string {
+        if ($folderId <= 0 || $userId <= 0) return null;
+        $folder = $this->getFolderById($folderId);
+        if (!$folder) return null;
+        if ((int)$folder['user_id'] === $userId) return 'owner';
+
+        $result = $this->db->fetchOne(
+            "WITH RECURSIVE ancestors(id, parent_id) AS (
+                SELECT id, parent_id FROM folders WHERE id = ?
+                UNION
+                SELECT parent.id, parent.parent_id
+                FROM folders parent INNER JOIN ancestors child ON child.parent_id = parent.id
+             )
+             SELECT CASE WHEN COUNT(fs.id) = 0 THEN NULL WHEN SUM(fs.permission = 'read') > 0 THEN 'read' ELSE 'write' END AS permission
+             FROM folder_shares fs INNER JOIN ancestors a ON a.id = fs.folder_id
+             WHERE fs.recipient_id = ?",
+            [$folderId, $userId]
+        );
+        return $result['permission'] ?? null;
+    }
+
+    public function canWriteFolder(int $folderId, int $userId, bool $isAdmin = false): bool {
+        if ($folderId <= 0 || !$this->getFolderById($folderId)) return false;
+        if ($isAdmin) return true;
+        $permission = $this->getFolderPermission($folderId, $userId);
+        return in_array($permission, ['owner', 'write'], true);
     }
 
     public function canAccessFolder(array $folder, int $userId, bool $isAdmin = false): bool {
         if ($isAdmin || (int)$folder['user_id'] === $userId) return true;
-
-        return $this->db->fetchOne(
-            "SELECT id FROM files
-             WHERE folder_id = ? AND deleted_at IS NULL AND is_public = 1
-             LIMIT 1",
-            [(int)$folder['id']]
-        ) !== null;
+        return $this->getFolderPermission((int)$folder['id'], $userId) !== null;
     }
+
+    public function getChildFolders(int $parentId, int $userId, bool $isAdmin = false): array {
+        $visible = $this->getFoldersVisibleToUser($userId, $isAdmin);
+        $visibleIds = array_fill_keys(array_map(static fn(array $folder): int => (int)$folder['id'], $visible), true);
+        return array_values(array_filter($visible, static function (array $folder) use ($parentId, $visibleIds): bool {
+            $folderParent = (int)($folder['parent_id'] ?? 0);
+            if ($folderParent === $parentId) return true;
+            // Une sous-arborescence partagée directement reste accessible depuis la racine.
+            return $parentId === 0 && $folderParent > 0 && !isset($visibleIds[$folderParent]);
+        }));
+    }
+
+    
 
     public function getAllFolders(): array {
         return $this->db->fetchAll(
@@ -305,10 +407,81 @@ class FileManager {
     public function deleteFolder(int $folderId, int $userId): bool {
         $folder = $this->getFolderById($folderId);
         if (!$folder || (int)$folder['user_id'] !== $userId) throw new Exception('Dossier introuvable');
-        $this->db->execute("UPDATE files SET folder_id = 0 WHERE folder_id = ? AND user_id = ?", [$folderId, $userId]);
+        if ($this->db->fetchOne('SELECT id FROM folders WHERE parent_id = ? LIMIT 1', [$folderId])) {
+            throw new Exception('Déplacez ou supprimez les sous-dossiers avant de supprimer ce dossier.');
+        }
+        $this->db->execute("UPDATE files SET folder_id = 0 WHERE folder_id = ?", [$folderId]);
+        $this->db->execute('DELETE FROM folder_shares WHERE folder_id = ?', [$folderId]);
         $this->db->execute("DELETE FROM folders WHERE id = ?", [$folderId]);
         return true;
     }
+
+    public function createFolderShare(int $folderId, int $ownerId, string $recipientPseudo, string $permission, bool $isAdmin = false): array {
+        $folder = $this->getFolderById($folderId);
+        if (!$folder || ((int)$folder['user_id'] !== $ownerId && !$isAdmin)) throw new Exception('Dossier introuvable');
+        if (!in_array($permission, ['read', 'write'], true)) throw new Exception('Permission invalide');
+        $recipientPseudo = trim($recipientPseudo);
+        if ($recipientPseudo === '' || strlen($recipientPseudo) > 50) throw new Exception('Compte destinataire invalide');
+
+        $recipient = $this->db->fetchOne('SELECT id, pseudo FROM users WHERE LOWER(pseudo) = LOWER(?)', [$recipientPseudo]);
+        if (!$recipient) throw new Exception('Aucun compte CloudDrop ne correspond à ce pseudo.');
+        if ((int)$recipient['id'] === (int)$folder['user_id']) throw new Exception('Vous ne pouvez pas partager le dossier avec vous-même.');
+
+        $this->db->execute(
+            "INSERT INTO folder_shares (folder_id, owner_id, recipient_id, permission, created_at, updated_at)
+             VALUES (?, ?, ?, ?, NOW(), NOW())
+             ON DUPLICATE KEY UPDATE owner_id = VALUES(owner_id), permission = VALUES(permission), updated_at = NOW()",
+            [$folderId, (int)$folder['user_id'], (int)$recipient['id'], $permission]
+        );
+        return $this->db->fetchOne(
+            "SELECT fs.*, f.name AS folder_name, recipient.pseudo AS recipient_name
+             FROM folder_shares fs
+             JOIN folders f ON f.id = fs.folder_id
+             JOIN users recipient ON recipient.id = fs.recipient_id
+             WHERE fs.folder_id = ? AND fs.recipient_id = ?",
+            [$folderId, (int)$recipient['id']]
+        ) ?? [];
+    }
+
+    public function getFolderSharesForUser(int $userId): array {
+        return $this->db->fetchAll(
+            "SELECT fs.id, fs.folder_id, fs.owner_id, fs.recipient_id, fs.permission, fs.created_at, fs.updated_at,
+                    f.name AS folder_name, owner.pseudo AS owner_name, recipient.pseudo AS recipient_name
+             FROM folder_shares fs
+             JOIN folders f ON f.id = fs.folder_id
+             JOIN users owner ON owner.id = fs.owner_id
+             JOIN users recipient ON recipient.id = fs.recipient_id
+             WHERE fs.owner_id = ? OR fs.recipient_id = ?
+             ORDER BY fs.updated_at DESC, f.name ASC",
+            [$userId, $userId]
+        );
+    }
+
+    public function updateFolderShare(int $shareId, int $actorId, string $permission, bool $isAdmin = false): bool {
+        if (!in_array($permission, ['read', 'write'], true)) throw new Exception('Permission invalide');
+        $share = $this->db->fetchOne('SELECT id, owner_id FROM folder_shares WHERE id = ?', [$shareId]);
+        if (!$share || ((int)$share['owner_id'] !== $actorId && !$isAdmin)) throw new Exception('Partage introuvable');
+        $this->db->execute('UPDATE folder_shares SET permission = ?, updated_at = NOW() WHERE id = ?', [$permission, $shareId]);
+        return true;
+    }
+
+    public function deleteFolderShare(int $shareId, int $actorId, bool $isAdmin = false): bool {
+        $share = $this->db->fetchOne('SELECT id, owner_id, recipient_id FROM folder_shares WHERE id = ?', [$shareId]);
+        if (!$share || ((int)$share['owner_id'] !== $actorId && !$isAdmin)) throw new Exception('Partage introuvable');
+        $this->db->execute('DELETE FROM folder_shares WHERE id = ?', [$shareId]);
+        return true;
+    }
+
+    public function leaveFolderShare(int $shareId, int $recipientId): bool {
+        $deleted = $this->db->execute(
+            'DELETE FROM folder_shares WHERE id = ? AND recipient_id = ?',
+            [$shareId, $recipientId]
+        );
+        if ($deleted < 1) throw new Exception('Partage introuvable');
+        return true;
+    }
+
+    // ── PARTAGES ──
 
     // ── PARTAGES ──────────────────────────────────────────────────
 
@@ -400,10 +573,16 @@ class FileManager {
     }
 
     public function recordSharePreview(int $shareId, string $ipAddress, string $userAgent): void {
+        $ipAddress = substr($ipAddress, 0, 45);
         $this->db->execute(
             "INSERT INTO share_access_log (share_id, access_type, accessed_at, ip_address, user_agent)
-             VALUES (?, 'preview', NOW(), ?, ?)",
-            [$shareId, substr($ipAddress, 0, 45), substr($userAgent, 0, 255)]
+             SELECT ?, 'preview', NOW(), ?, ?
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM share_access_log
+                 WHERE share_id = ? AND access_type = 'preview' AND ip_address = ?
+                   AND accessed_at > DATE_SUB(NOW(), INTERVAL 1 MINUTE)
+             )",
+            [$shareId, $ipAddress, substr($userAgent, 0, 255), $shareId, $ipAddress]
         );
     }
 
@@ -495,6 +674,15 @@ class FileManager {
         ];
     }
 
+    public function getUserStorageUsage(int $userId): int {
+        if ($userId <= 0) return 0;
+        $result = $this->db->fetchOne(
+            'SELECT COALESCE(SUM(file_size), 0) AS total_bytes FROM files WHERE user_id = ? AND deleted_at IS NULL',
+            [$userId]
+        );
+        return max(0, (int)($result['total_bytes'] ?? 0));
+    }
+
     public function getUserStats(int $userId): array {
         $stats = $this->db->fetchOne("SELECT COUNT(*) as total_uploads, COALESCE(SUM(file_size), 0) as total_size, MIN(uploaded_at) as first_upload, MAX(uploaded_at) as last_upload FROM files WHERE user_id = ? AND deleted_at IS NULL", [$userId]);
         $byExtension = $this->db->fetchAll("SELECT file_extension, COUNT(*) as count FROM files WHERE user_id = ? AND deleted_at IS NULL GROUP BY file_extension ORDER BY count DESC", [$userId]);
@@ -510,15 +698,24 @@ class FileManager {
     }
 
     public function getAvailableExtensions(?int $userId = null, bool $isAdmin = false): array {
-        $sql = "SELECT DISTINCT file_extension, COUNT(*) as count FROM files WHERE deleted_at IS NULL";
+        $sql = "SELECT DISTINCT file_extension, COUNT(*) AS count FROM files WHERE deleted_at IS NULL";
         $params = [];
+        $withSharedFolders = '';
         if ($userId !== null && !$isAdmin) {
-            $sql .= " AND (is_public = 1 OR user_id = ?)";
+            $withSharedFolders = "WITH RECURSIVE shared_folders(id) AS (
+                SELECT folder_id FROM folder_shares WHERE recipient_id = ?
+                UNION
+                SELECT child.id FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+            ) ";
+            $params[] = $userId;
+            $sql .= " AND (is_public = 1 OR user_id = ? OR folder_id IN (SELECT id FROM shared_folders))";
             $params[] = $userId;
         }
         $sql .= " GROUP BY file_extension ORDER BY count DESC";
-        return $this->db->fetchAll($sql, $params);
+        return $this->db->fetchAll($withSharedFolders . $sql, $params);
     }
+
+    
 
     // ── HELPERS ───────────────────────────────────────────────────
 

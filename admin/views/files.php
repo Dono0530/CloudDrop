@@ -11,10 +11,10 @@
                     <?php foreach ($files as $f): ?>
                         <tr>
                             <td data-label="Fichier"><div class="file-name"><span class="icon"><?= FileManager::getFileIcon($f['file_extension']) ?></span><span><?= Ui::escape($f['original_name']) ?></span></div></td>
-                            <td data-label="Utilisateur"><?= htmlspecialchars($f['uploader_name'] ?? (string)$f['user_id'], ENT_QUOTES, 'UTF-8') ?></td>
+                            <td data-label="Utilisateur"><?= Ui::escape($f['uploader_name'] ?? (string)$f['user_id']) ?></td>
                             <td data-label="Taille"><?= FileManager::formatBytes((int)$f['file_size']) ?></td>
                             <td data-label="Date"><?= Ui::formatDate($f['uploaded_at'], 'd/m/Y H:i') ?></td>
-                            <td data-label="Adresse IP" class="d-none d-md-table-cell"><code><?= htmlspecialchars($f['ip_address'] ?? '', ENT_QUOTES, 'UTF-8') ?></code></td>
+                            <td data-label="Adresse IP" class="d-none d-md-table-cell"><code><?= Ui::escape($f['ip_address'] ?? '') ?></code></td>
                             <td data-label="Actions">
                                 <div class="d-flex flex-wrap gap-2">
                                     <?php if ($fm->isPreviewable($f['file_extension'])): ?>

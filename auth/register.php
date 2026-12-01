@@ -17,9 +17,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         && !Auth::verifyTurnstile($_POST['cf-turnstile-response'] ?? '')) {
         $error = 'Vérification anti-robot échouée. Veuillez réessayer.';
     } else {
-        $username = trim($_POST['username'] ?? '');
-        $password = $_POST['password'] ?? '';
-        $confirm = $_POST['confirm_password'] ?? '';
+        $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        $confirm = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
         $result = Auth::register($username, $password, $confirm);
 
         if ($result['success']) {
@@ -36,8 +36,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Inscription - CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
 </head>
 <body>
@@ -71,13 +71,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="text" id="username" name="username" class="form-control-modern"
                            placeholder="3-30 caractères (lettres, chiffres, - _)" required
                            pattern="[a-zA-Z0-9_-]{3,30}"
-                           value="<?= htmlspecialchars($_POST['username'] ?? '') ?>">
+                           value="<?= Ui::escape(is_string($_POST['username'] ?? null) ? $_POST['username'] : '') ?>">
                 </div>
 
                 <div class="form-group-modern">
                     <label for="password">Mot de passe</label>
                     <input type="password" id="password" name="password" class="form-control-modern"
-                           placeholder="Minimum 12 caractères" required minlength="12"
+                           placeholder="Minimum 12 caractères" required minlength="12" maxlength="72"
                            oninput="checkPasswordStrength(this.value)">
                     <div class="password-strength">
                         <div class="strength-bar" id="strengthBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
@@ -94,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <?php if (defined('TURNSTILE_ENABLED') && TURNSTILE_ENABLED): ?>
                 <div class="turnstile-container" style="margin:1rem 0;display:flex;justify-content:center;">
                     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-                    <div class="cf-turnstile" data-sitekey="<?= htmlspecialchars(TURNSTILE_SITE_KEY, ENT_QUOTES, 'UTF-8') ?>"></div>
+                    <div class="cf-turnstile" data-sitekey="<?= Ui::escape(TURNSTILE_SITE_KEY) ?>"></div>
                 </div>
                 <?php endif; ?>
 

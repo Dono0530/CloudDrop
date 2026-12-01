@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     pseudo VARCHAR(50) NOT NULL UNIQUE,
     mdp VARCHAR(255) NOT NULL,
-    role ENUM('user', 'admin') NOT NULL DEFAULT 'user',
+    role ENUM('user', 'admin', 'superadmin') NOT NULL DEFAULT 'user',
     is_banned TINYINT(1) NOT NULL DEFAULT 0,
     banned_until DATETIME DEFAULT NULL,
     ban_reason VARCHAR(255) DEFAULT NULL,
@@ -25,6 +25,20 @@ CREATE TABLE IF NOT EXISTS folders (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_user_id (user_id),
     INDEX idx_parent_id (parent_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Partages nominatifs de dossiers (lecture ou écriture)
+CREATE TABLE IF NOT EXISTS folder_shares (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    folder_id INT NOT NULL,
+    owner_id INT NOT NULL,
+    recipient_id INT NOT NULL,
+    permission ENUM('read', 'write') NOT NULL DEFAULT 'read',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_folder_recipient (folder_id, recipient_id),
+    INDEX idx_folder_share_recipient (recipient_id),
+    INDEX idx_folder_share_owner (owner_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Table des fichiers uploadés
@@ -72,7 +86,8 @@ CREATE TABLE IF NOT EXISTS share_access_log (
     accessed_at DATETIME NOT NULL,
     ip_address VARCHAR(45) NOT NULL DEFAULT '',
     user_agent VARCHAR(255) NOT NULL DEFAULT '',
-    INDEX idx_share_access_time (share_id, accessed_at)
+    INDEX idx_share_access_time (share_id, accessed_at),
+    INDEX idx_share_preview_rate (share_id, ip_address, access_type, accessed_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Limitation des erreurs de mot de passe sur les liens publics
@@ -90,7 +105,8 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     ip_address VARCHAR(45) NOT NULL,
     username VARCHAR(100) DEFAULT '',
     attempted_at DATETIME NOT NULL,
-    INDEX idx_ip_time (ip_address, attempted_at)
+    INDEX idx_ip_time (ip_address, attempted_at),
+    INDEX idx_username_time (username, attempted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Table du journal d'activité

@@ -6,7 +6,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     http_response_code(405);
     exit;
 }
-$token = (string)($_GET['token'] ?? '');
+$token = is_string($_GET['token'] ?? null) ? $_GET['token'] : '';
 if (!preg_match('/^[a-f0-9]{64}$/i', $token)) render_error_page(404);
 
 $fm = new FileManager();

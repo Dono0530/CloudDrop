@@ -1,182 +1,182 @@
 # CloudDrop
 
-CloudDrop est une application PHP/MySQL de dépôt et de partage de fichiers. Elle propose des comptes utilisateur, des dossiers, des fichiers publics ou privés, des liens de partage contrôlables et l'aperçu de certains formats.
-
-## Sommaire
-
-- Fonctionnalités
-- Prérequis
-- Installation neuve
-- Mise à jour d'une installation existante
-- Utilisation
-- Cloudflare et adresses IP
-- Confidentialité et maintenance
-- Compte administrateur
-- Dépannage
-- Développement
+CloudDrop est une application auto-hébergée de dépôt, d’organisation et de partage de fichiers. Elle utilise PHP, MySQL, Bootstrap et Apache, avec un thème clair/sombre et une interface adaptée aux téléphones.
 
 ## Fonctionnalités
 
-- Inscription, connexion, gestion du profil et rôles utilisateur/administrateur.
-- Upload par morceaux, choix d'un dossier et visibilité publique ou privée.
-- Dossiers partagés : seuls les fichiers publics d'un dossier sont visibles aux autres utilisateurs.
-- Page Mes liens : durée, mot de passe facultatif, nombre maximal de téléchargements, aperçu et historique.
-- Aperçu de formats courants : images, vidéo, audio, PDF et fichiers texte.
-- Pages d'erreur stylisées, thème clair/sombre et informations légales.
-- Panneau admin : bannissements temporaires ou permanents, journal des actions et commandes de disponibilité du site.
-- Contrôles centralisés : mode maintenance avec accès admin, blocage indépendant des uploads et des téléchargements/aperçus.
+- Comptes avec inscription ouverte, profil et connexion protégée contre les tentatives répétées.
+- Téléversement découpé en morceaux de 10 Mo, jusqu’à 100 Go par fichier et 100 Go cumulés par compte, extensions autorisées avec contrôle MIME et deux transferts simultanés par compte.
+- Fichiers privés ou publics. Un fichier privé reste visible à son propriétaire, aux administrateurs et aux personnes qui ont reçu l’accès à son dossier.
+- Dossiers personnels et partages nominatifs entre comptes CloudDrop. Un partage donne accès en lecture seule ou en lecture et écriture ; il s’étend aux sous-dossiers.
+- Gestion de ses liens de partage de fichiers : durée, mot de passe, nombre maximal de téléchargements, aperçu, historique et révocation.
+- Aperçu des images, PDF, vidéos, fichiers audio et formats texte pris en charge.
+- Administration : utilisateurs, rôles, bannissements, journal d’activité, maintenance et blocages séparés des téléversements et téléchargements.
+
+Un dossier n’est jamais public. Le caractère public ou privé s’applique à chaque fichier. Le superadmin `Dono0530` peut gérer les autres administrateurs ; aucun compte ne peut le bannir ou le supprimer depuis le panneau.
 
 ## Prérequis
 
-- PHP 8.0 ou plus récent.
-- MySQL ou MariaDB avec InnoDB.
-- Extensions PHP PDO, pdo_mysql et fileinfo.
-- Apache avec prise en charge de .htaccess et AllowOverride activé. Nginx nécessite des règles équivalentes configurées dans son serveur.
-- HTTPS recommandé pour tout déploiement public.
-- Pour Cloudflare : zone proxifiée et configuration de l'hébergement afin que l'origine ne soit joignable que via Cloudflare.
+- PHP 8.2 ou plus récent, avec PDO MySQL et Fileinfo.
+- MySQL 8.0 ou plus récent.
+- Apache avec `mod_rewrite`, `mod_headers` et `AllowOverride All`. Nginx est possible, mais doit recevoir les règles de protection équivalentes.
+- HTTPS pour toute installation accessible depuis Internet.
+- Espace disque et limites d’hébergement compatibles avec les téléversements. Chaque requête d’upload contient un morceau de 10 Mo.
 
 ## Installation neuve
 
 ### 1. Récupérer le projet
 
-Déployez le dépôt dans le dossier servi par l'hébergement. La branche dev contient les améliorations en cours ; main est la branche de production.
-
-Avec Git :
+Déployez les fichiers dans la racine du site. Pour récupérer la branche de développement :
 
 ~~~bash
 git clone --branch dev https://github.com/Dono0530/CloudDrop.git
 cd CloudDrop
 ~~~
 
-Avec cPanel, clonez le dépôt via Git Version Control ou téléversez une archive de la branche choisie.
+La branche `main` est destinée à la production. N’activez pas une branche de développement sur un site public sans avoir vérifié ses changements.
 
-### 2. Créer la base de données
+### 2. Créer la base et importer le schéma
 
-Créez une base MySQL/MariaDB et un utilisateur avec des droits sur cette base. Importez le schéma :
+Créez une base et un utilisateur MySQL avec les droits limités à cette base, puis importez :
 
 ~~~bash
 mysql -u UTILISATEUR -p NOM_BASE < config/schema.sql
 ~~~
 
-Vous pouvez également importer config/schema.sql avec phpMyAdmin.
+Vous pouvez aussi importer `config/schema.sql` avec phpMyAdmin.
 
-### 3. Configurer l'application
+### 3. Configurer l’application
 
-Copiez config/config.example.php vers config/config.php, puis renseignez DB_HOST, DB_USER, DB_PASS et DB_NAME.
+Copiez `config/config.example.php` vers `config/config.php`, puis renseignez les paramètres MySQL et les clés Turnstile. Gardez `config/config.php` privé et hors de Git.
 
-Si Turnstile est activé, renseignez les clés Cloudflare. Pour un développement local sans clés, désactivez cette option dans la configuration. Ne publiez jamais config/config.php ni ses secrets dans Git.
+Turnstile refuse l’inscription lorsque le contrôle Cloudflare ne peut pas être validé. Pour un développement local seulement, vous pouvez le désactiver dans la configuration.
 
-### 4. Préparer le stockage
+### 4. Créer le superadmin
 
-Le processus PHP doit pouvoir écrire dans uploads/ et uploads/temp/. Depuis la racine du projet :
+Créez le compte initial `Dono0530` avant d’ouvrir l’inscription au public. Fournissez le mot de passe dans une variable d’environnement temporaire appelée `CLOUDDROP_SUPERADMIN_PASSWORD`, puis exécutez :
+
+~~~bash
+php config/bootstrap_superadmin.php
+~~~
+
+Le mot de passe doit comporter au moins 12 caractères et au plus 72 octets. Le script s’exécute uniquement en ligne de commande et refuse de remplacer un compte existant. Supprimez la variable d’environnement après la création.
+
+### 5. Préparer le stockage
+
+Le processus PHP doit pouvoir écrire dans `uploads/` et `uploads/temp/`. Le stockage reste dans ces dossiers et les règles Apache bloquent l’accès HTTP direct. Attribuez leur propriétaire au compte du serveur web et n’accordez pas d’écriture à tous les utilisateurs. Par exemple, adaptez ces commandes à l’hébergeur :
 
 ~~~bash
 mkdir -p uploads/temp
-chmod 755 uploads uploads/temp
+chmod 750 uploads uploads/temp
 ~~~
 
-Adaptez le propriétaire et les permissions à l'utilisateur du serveur web. Évitez les permissions globales d'écriture.
+### 6. Configurer le serveur et les limites PHP
 
-### 5. Configurer le serveur web
+Pointez le domaine vers la racine du projet, activez HTTPS et vérifiez que les règles `.htaccess` s’appliquent. Les fichiers déposés ne doivent jamais être exécutés ni accessibles directement.
 
-Faites pointer le domaine vers la racine du projet, activez HTTPS et vérifiez que le serveur applique les protections de .htaccess. Les fichiers déposés ne doivent pas être exécutables. Sous Nginx, bloquez également l'accès direct à uploads/, aux fichiers de configuration et aux scripts de maintenance.
+Le fichier `php/.user.ini` prévoit 12 Mo par requête pour accepter un morceau de 10 Mo. Certains hébergeurs ou proxys ont aussi leur propre limite de requête ; réglez-la au-dessus de 10 Mo. Pour Nginx, bloquez directement l’accès aux répertoires `uploads/`, `config/` et `includes/`, aux fichiers sensibles et à tout dépôt Git.
 
-### 6. Premier démarrage
+### 7. Première connexion
 
-Ouvrez le domaine, créez un compte puis testez un petit fichier privé et un fichier public. Vérifiez les pages Fichiers et Mes liens.
+Ouvrez le domaine en HTTPS, connectez-vous comme `Dono0530`, puis créez les autres comptes. L’inscription reste ouverte ; les nouveaux comptes ont le rôle utilisateur. N’attribuez pas un autre rôle superadmin manuellement.
 
-Pour le développement local avec le serveur PHP intégré :
+Pour développer localement :
 
 ~~~bash
 php -S 127.0.0.1:8000 -t .
 ~~~
 
-Ce serveur intégré est destiné au développement, pas à une mise en production publique.
+Le serveur PHP intégré est réservé au développement, pas à l’hébergement public.
 
-## Mise à jour d'une installation existante
+## Mise à jour d’une installation existante
 
-Avant la mise à jour, sauvegardez la base, config/config.php et le dossier uploads/. Déployez le code de dev sans écraser la configuration ni les fichiers déposés.
-
-Pour mettre à jour une base existante, sélectionnez d'abord la bonne base et exécutez le fichier unique :
+1. Sauvegardez la base, `config/config.php` et l’ensemble de `uploads/`.
+2. Déployez le code de la version choisie sans remplacer la configuration ni les fichiers déposés.
+3. Avant d’activer le nouveau code, sélectionnez la bonne base et exécutez la migration unique :
 
 ~~~bash
 mysql -u UTILISATEUR -p NOM_BASE < config/migrate_all.sql
 ~~~
 
-Cette migration vérifie chaque colonne et table avant de l'ajouter. Elle peut donc être relancée sans dupliquer les éléments déjà présents. Elle couvre la visibilité des fichiers, les protections des liens, les journaux d'aperçu, la limitation des essais de mot de passe, les bannissements et les réglages du site.
+La migration est relançable. Elle couvre les changements de schéma historiques, les bannissements, les contrôles du site, le rôle superadmin et la table de partages nominatifs de dossiers. Avec phpMyAdmin, sélectionnez la base puis importez ce même fichier. Ne lancez pas en parallèle les anciennes migrations individuelles.
 
-Avec phpMyAdmin, sélectionnez la base puis importez config/migrate_all.sql. Ne lancez pas simultanément les anciennes migrations individuelles.
+Le script ciblé `config/migrations/20261201_folder_shares_superadmin.sql` ne met à jour que le rôle superadmin et les partages de dossiers. Utilisez `migrate_all.sql` pour une installation existante qui n’a pas déjà reçu toutes les migrations. Après la migration, `Dono0530` est superadmin si ce compte existe déjà ; utilisez le script de création initiale seulement si le compte n’existe pas.
 
-Une nouvelle installation importe config/schema.sql ; elle n'a pas besoin d'exécuter migrate_all.sql.
-
+Une installation neuve importe `config/schema.sql` et n’exécute pas de migration.
 
 ## Utilisation
 
-### Fichiers et dossiers
+### Fichiers
 
-1. Créez un compte puis ouvrez Upload.
-2. Sélectionnez les fichiers, leur dossier de destination et leur visibilité.
-3. Un fichier privé est visible par son propriétaire et les administrateurs. Un fichier public peut être consulté et téléchargé sans compte.
-4. Dans Fichiers, vous pouvez ouvrir des dossiers, prévisualiser, télécharger, changer la visibilité, déplacer ou supprimer vos fichiers.
+1. Dans Upload, choisissez les fichiers, leur dossier de destination et leur visibilité.
+2. Un fichier privé est consultable par son propriétaire, l’administration et les comptes disposant d’un accès au dossier qui le contient.
+3. Un fichier public est visible sur l’accueil et téléchargeable sans compte.
+4. Dans Fichiers, ouvrez un dossier pour voir son contenu et ses sous-dossiers. Vous pouvez prévisualiser, télécharger, renommer, déplacer ou supprimer un fichier lorsque vos droits le permettent.
 
-### Liens de partage
+### Partager un dossier avec une personne
 
-1. Depuis Fichiers, choisissez l'action de partage sur un fichier.
-2. Choisissez la durée, éventuellement un mot de passe d'au moins 8 caractères et une limite de téléchargements, ou Illimité.
-3. Copiez le lien et envoyez le mot de passe par un autre canal.
-4. Les visiteurs peuvent prévisualiser les formats pris en charge. Les aperçus sont journalisés séparément et ne consomment pas le quota de téléchargements.
-5. Ouvrez Mes liens pour consulter le temps restant, changer la durée ou la protection, consulter l'historique et révoquer le lien.
+1. Dans Fichiers, cliquez sur l’icône de partage du dossier qui vous appartient.
+2. Entrez le pseudo exact d’un compte CloudDrop.
+3. Choisissez `Lecture seule` ou `Lecture et écriture`, puis enregistrez.
 
-Un lien est un secret : toute personne qui le possède peut l'utiliser tant qu'il n'est pas expiré ou révoqué. La limite compte les téléchargements réussis ; elle n'empêche pas la prévisualisation.
+Le destinataire voit le dossier dans Fichiers et dans la page Mes liens. Le partage couvre aussi les sous-dossiers et les fichiers privés qui s’y trouvent. En lecture seule, il peut consulter et télécharger. En écriture, il peut téléverser, créer des sous-dossiers, renommer, déplacer et supprimer les fichiers du dossier. Il ne peut pas modifier la visibilité publique d’un fichier qui appartient à quelqu’un d’autre ni gérer le partage du dossier d’origine. Le propriétaire peut changer les droits ou révoquer l’accès depuis Mes liens ; le destinataire peut quitter le partage.
 
-### Visibilité des dossiers
+### Liens de partage de fichiers
 
-Un autre utilisateur voit un dossier seulement s'il contient au moins un fichier public. Il voit alors les fichiers publics du dossier, pas les fichiers privés des autres utilisateurs. Le nom du créateur du dossier est affiché.
+1. Depuis Fichiers, créez un lien sur un fichier qui vous appartient.
+2. Choisissez une durée, un éventuel mot de passe et une limite de téléchargements.
+3. Envoyez le lien ; transmettez le mot de passe par un autre canal.
+4. Dans Mes liens, vérifiez l’échéance, changez la durée ou la protection et révoquez les liens.
+
+Un lien est un secret : toute personne qui le possède peut l’utiliser avant son expiration ou sa révocation. Les aperçus pris en charge sont journalisés et ne consomment pas la limite de téléchargements.
+
+## Administration
+
+Le panneau sépare la vue d’ensemble, les fichiers, les utilisateurs, les bannissements, le journal d’activité et les réglages de disponibilité.
+
+- Un administrateur peut gérer les comptes utilisateurs, les bannir temporairement ou définitivement, et contrôler le service.
+- Seul `Dono0530` peut attribuer ou retirer le rôle admin, supprimer un compte administrateur ou bannir un administrateur.
+- `Dono0530` ne peut pas être banni ni supprimé par les actions du panneau.
+- Un bannissement temporaire affiche son motif, sa date de fin et le temps restant, côté administration et côté personne bannie.
+- La maintenance laisse l’administration accessible. Les téléversements et les téléchargements/aperçus peuvent aussi être bloqués séparément.
 
 ## Cloudflare et adresses IP
 
-Quand la connexion directe vient d'une plage officielle Cloudflare, CloudDrop utilise l'en-tête CF-Connecting-IP après validation de l'adresse du proxy. Si le pair réseau n'est pas dans une plage Cloudflare connue, l'application ignore cet en-tête et utilise REMOTE_ADDR, pour ne pas faire confiance à un en-tête falsifiable.
+Lorsque la requête vient d’une plage Cloudflare reconnue, CloudDrop lit `CF-Connecting-IP`. Sinon, il utilise `REMOTE_ADDR` et ignore les en-têtes transmis par le client. Les plages IPv4 et IPv6 se trouvent dans `config/init.php` ; vérifiez-les sur les pages officielles Cloudflare lors des mises à jour.
 
-Les plages IPv4 et IPv6 sont configurées dans config/init.php. Vérifiez-les périodiquement sur les listes officielles : https://www.cloudflare.com/ips-v4 et https://www.cloudflare.com/ips-v6. Pour masquer l'IP de l'origine, bloquez les connexions directes au serveur dans le pare-feu ou le panneau d'hébergement ; un proxy seul ne suffit pas si l'origine reste joignable.
+Pour réellement masquer l’adresse IP de l’origine, configurez le pare-feu de l’hébergement pour refuser les connexions directes et n’autoriser que Cloudflare. Le proxy DNS seul ne protège pas l’origine si son adresse reste joignable.
 
-## Confidentialité et maintenance
+## Sécurité et sauvegardes
 
-La page Informations légales décrit les traitements actuellement connus. Remplacez-y tous les champs « à compléter » avant l'ouverture au public. L'identité de l'éditeur, son contact et l'hébergeur doivent être renseignés.
+- Le cookie de session est HttpOnly, SameSite=Lax et Secure sous HTTPS. Les sessions expirent après leur durée configurée.
+- Les contrôles d’accès sont vérifiés sur le serveur. Les formulaires qui changent l’état utilisent CSRF et les requêtes SQL utilisent PDO préparé.
+- En production, `APP_DEBUG` est désactivé : PHP n’affiche pas les erreurs au visiteur et les écrit dans le journal configuré par l’hébergement.
+- Le quota cumulé par compte est de 100 Go par défaut (`USER_STORAGE_QUOTA`) ; l’écran d’envoi affiche l’espace consommé et restant. Les transferts actifs réservent leur taille dans ce quota. Pour supprimer aussi les morceaux abandonnés des comptes inactifs, planifiez l’exécution quotidienne de `php/maintenance/purge_uploads.php` dans une tâche système (CLI uniquement). Les fichiers stockés ne sont pas servis directement. Les aperçus et les téléchargements authentifiés utilisent des types contrôlés, diffusent les gros fichiers en flux et prennent en charge Range. Les téléchargements directs depuis un lien public diffusent aussi le fichier en flux avec prise en charge des requêtes Range.
+- Bootstrap et Bootstrap Icons sont épinglés à une version et vérifiés par SRI. La CSP autorise encore les scripts inline hérités du projet ; une politique avec nonce nécessitera une harmonisation ultérieure du JavaScript.
+- Stockez les sauvegardes hors du webroot et testez leur restauration. Les fichiers uploadés et les journaux peuvent contenir des données privées.
 
-Les journaux d'accès aux liens incluent l'adresse IP et le navigateur. La tâche de maintenance purge les journaux applicatifs après 180 jours et les échecs de mot de passe après 24 heures. Configurez son lancement quotidien avec cron :
+## Vérification manuelle avant mise en production
 
-~~~cron
-0 3 * * * /usr/bin/php /CHEMIN/ABSOLU/CloudDrop/php/maintenance/purge_logs.php
-~~~
+- [ ] Téléphone 360 px et 390 px : navigation, upload, menus admin, tableaux, fenêtres de dialogue et clavier virtuel.
+- [ ] Tablette 768 px et écran 1024 px : vérifier qu’aucune table ou fenêtre ne déborde.
+- [ ] Créer un compte ordinaire ; vérifier qu’il ne peut pas ouvrir l’administration ni changer de rôle.
+- [ ] Connecter `Dono0530` ; attribuer le rôle admin puis le retirer. Vérifier qu’un admin ordinaire ne peut pas modifier les rôles.
+- [ ] Essayer de bannir ou supprimer `Dono0530` par l’interface et par une requête forgée ; vérifier que le serveur refuse.
+- [ ] Créer un dossier, le partager avec un autre compte en lecture, puis en écriture ; tester les sous-dossiers, la visibilité des fichiers privés, l’ajout, le renommage, le déplacement, la suppression, le changement de droits, la révocation et l’action « Quitter ».
+- [ ] Vérifier qu’un compte sans partage ne peut ni ouvrir un dossier ni récupérer un fichier privé en modifiant l’URL ou l’identifiant.
+- [ ] Téléverser des fichiers autorisés et un fichier à extension dangereuse ; vérifier la limite de deux transferts, la réservation du quota de 100 Go et la reprise/erreur d’un transfert interrompu.
+- [ ] Vérifier l’aperçu, le téléchargement, les liens de partage, leurs mots de passe, leur expiration, leur quota et leur révocation.
+- [ ] Bloquer puis réactiver les uploads et downloads depuis l’administration ; vérifier que les pages et endpoints affichent le bon refus.
+- [ ] Vérifier le nettoyage après expiration avec `php/maintenance/purge_uploads.php`, les logs, les permissions Cloudflare et l’impossibilité d’ouvrir directement `uploads/`, `config/`, `includes/` et `.git/`.
 
-Remplacez les chemins par ceux de votre hébergeur. Sur cPanel, créez une tâche cron quotidienne. La suppression d'un lien supprime aussi son historique.
+La revue de sécurité détaillée, ses limites et le tableau des harmonisations sont dans [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
-Sauvegardez régulièrement la base et les fichiers téléversés, et protégez ces sauvegardes.
+## Structure utile
 
-## Compte administrateur
+- `config/` : configuration d’exemple, base de données, schéma et migrations.
+- `includes/` : authentification, contrôles d’accès, gestion des fichiers et composants de navigation.
+- `admin/` : panneau d’administration et vues séparées.
+- `php/` : pages utilisateur et endpoints de téléversement, téléchargement, aperçu et partage.
+- `css/modern.css`, `js/theme.js`, `js/upload.js` : interface, thèmes et téléversement.
 
-Dans l'onglet Utilisateurs du panneau d'administration, un administrateur peut suspendre un compte standard pour 1 heure, 24 heures, 7 jours, 30 jours ou définitivement, avec un motif facultatif, puis modifier sa durée ou lever le bannissement. L'onglet Bannissements regroupe les suspensions actives avec leur échéance et le temps restant. Le membre concerné voit aussi la date de fin à l'écran si sa session est interrompue, ou après une connexion réussie. L'onglet Contrôle du site permet d'activer la maintenance (les admins gardent l'accès), de bloquer les uploads ou de bloquer les téléchargements et aperçus. Ces actions sont consignées dans l'activité.
-
-Après inscription, attribuez le rôle admin depuis une session SQL protégée :
-
-~~~sql
-UPDATE users SET role = 'admin' WHERE pseudo = 'votre_pseudo';
-~~~
-
-Déconnectez-vous puis reconnectez-vous pour actualiser le rôle enregistré dans la session.
-
-## Dépannage
-
-- Erreur de base : vérifiez la configuration, les identifiants MySQL et les droits de l'utilisateur.
-- Upload refusé : vérifiez les droits d'écriture de uploads/ et uploads/temp/, les limites PHP et celles du proxy/hébergeur.
-- Lien protégé inaccessible : vérifiez le mot de passe, l'échéance, le quota et l'application des migrations.
-- Un lien expiré apparaît encore dans Mes liens : il reste listé pour permettre sa révocation ; son accès public est désactivé.
-- Les journaux montrent l'IP Cloudflare : assurez-vous que la requête arrive via Cloudflare et que les plages du code sont à jour. Ne faites pas confiance aveuglément à X-Forwarded-For.
-- Erreur 500 : consultez les journaux PHP, vérifiez les migrations et conservez config/config.php pendant le déploiement.
-
-## Développement
-
-- main : production.
-- dev : intégration des changements.
-- config/ : exemples de configuration, schéma et migrations.
-- N'ajoutez aucun secret, configuration de production ou fichier téléversé au dépôt.
+Ne commitez jamais `config/config.php`, des mots de passe, des clés Cloudflare, une base réelle ou des fichiers téléversés.

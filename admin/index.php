@@ -30,30 +30,84 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashSuccess = 'Fichier supprimé.';
             } elseif ($action === 'delete_user') {
                 $uid = (int)($_POST['user_id'] ?? 0);
-                if ($uid === (int)$_SESSION['user_id']) {
-                    throw new Exception('Impossible de supprimer votre propre compte.');
+                if ($uid <= 0 || $uid === (int)$_SESSION['user_id']) {
+                    throw new Exception('Impossible de supprimer ce compte.');
                 }
                 $db = Database::getInstance();
-                $target = $db->fetchOne('SELECT id, pseudo FROM users WHERE id = ?', [$uid]);
-                if (!$target) throw new Exception('Utilisateur introuvable.');
+                $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
+                if (!$target || $target['role'] === 'superadmin' || strcasecmp($target['pseudo'], 'Dono0530') === 0) {
+                    throw new Exception('Ce compte est protégé.');
+                }
+                if ($target['role'] === 'admin' && !Auth::isSuperAdmin()) {
+                    throw new Exception('Seul le superadmin peut supprimer un compte administrateur.');
+                }
+
                 $fm->removeUserFilesFromDisk($uid);
-                $db->execute("UPDATE files SET deleted_at = NOW(), deleted_by = ? WHERE user_id = ? AND deleted_at IS NULL", [(int)$_SESSION['user_id'], $uid]);
-                $db->execute('DELETE FROM users WHERE id = ?', [$uid]);
-                $flashSuccess = 'Utilisateur supprimé.';
+                $pdo = $db->getPdo();
+                $pdo->beginTransaction();
+                try {
+                    $db->execute("DELETE FROM share_access_log WHERE share_id IN (SELECT id FROM shares WHERE user_id = ? OR file_id IN (SELECT id FROM files WHERE user_id = ?))", [$uid, $uid]);
+                    $db->execute("DELETE FROM share_password_attempts WHERE share_id IN (SELECT id FROM shares WHERE user_id = ? OR file_id IN (SELECT id FROM files WHERE user_id = ?))", [$uid, $uid]);
+                    $db->execute("DELETE FROM shares WHERE user_id = ? OR file_id IN (SELECT id FROM files WHERE user_id = ?)", [$uid, $uid]);
+                    $db->execute('DELETE FROM folder_shares WHERE owner_id = ? OR recipient_id = ?', [$uid, $uid]);
+                    // Replacer à la racine les dossiers d'autres utilisateurs contenus dans les dossiers supprimés.
+                    $db->execute(
+                        'UPDATE folders AS child
+                         JOIN folders AS parent ON child.parent_id = parent.id
+                         SET child.parent_id = 0 WHERE parent.user_id = ?',
+                        [$uid]
+                    );
+                    // Préserver à la racine les fichiers des collaborateurs placés dans les dossiers supprimés.
+                    $db->execute(
+                        'UPDATE files SET folder_id = 0 WHERE user_id <> ? AND folder_id IN (SELECT id FROM folders WHERE user_id = ?)',
+                        [$uid, $uid]
+                    );
+                    $db->execute('DELETE FROM files WHERE user_id = ?', [$uid]);
+                    $db->execute('DELETE FROM folders WHERE user_id = ?', [$uid]);
+                    $db->execute('DELETE FROM activity_log WHERE user_id = ?', [$uid]);
+                    $db->execute('DELETE FROM login_attempts WHERE username = ?', [$target['pseudo']]);
+                    $db->execute('DELETE FROM users WHERE id = ?', [$uid]);
+                    $pdo->commit();
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    throw $e;
+                }
+                $flashSuccess = 'Utilisateur et données associées supprimés.';
+            } elseif ($action === 'change_user_role') {
+                if (!Auth::isSuperAdmin()) throw new Exception('Action réservée au superadmin.');
+                $uid = (int)($_POST['user_id'] ?? 0);
+                $role = (string)($_POST['role'] ?? '');
+                if (!in_array($role, ['user', 'admin'], true) || $uid <= 0 || $uid === (int)$_SESSION['user_id']) {
+                    throw new Exception('Rôle ou compte invalide.');
+                }
+                $db = Database::getInstance();
+                $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
+                if (!$target || $target['role'] === 'superadmin' || strcasecmp($target['pseudo'], 'Dono0530') === 0) {
+                    throw new Exception('Le superadmin est protégé.');
+                }
+                $db->execute('UPDATE users SET role = ? WHERE id = ?', [$role, $uid]);
+                $db->execute(
+                    'INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, ?, ?, ?, NOW())',
+                    [(int)$_SESSION['user_id'], 'admin_user_role', 'Rôle mis à jour pour le compte #' . $uid . ' : ' . $role, clouddrop_client_ip()]
+                );
+                $flashSuccess = 'Rôle du compte mis à jour.';
             } elseif ($action === 'ban_user' || $action === 'change_ban') {
                 $uid = (int)($_POST['user_id'] ?? 0);
-                $target = Database::getInstance()->fetchOne('SELECT id, role FROM users WHERE id = ?', [$uid]);
+                $target = Database::getInstance()->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
                 $duration = (string)($_POST['duration'] ?? '');
                 $durations = ['3600' => 3600, '86400' => 86400, '604800' => 604800, '2592000' => 2592000, 'permanent' => 0];
-                if (!$target || $target['role'] !== 'user' || !isset($durations[$duration])) {
-                    throw new Exception('Utilisateur ou durée de bannissement invalide.');
+                $targetAllowed = $target && $target['role'] !== 'superadmin'
+                    && strcasecmp($target['pseudo'], 'Dono0530') !== 0
+                    && ($target['role'] === 'user' || Auth::isSuperAdmin());
+                if (!$targetAllowed || !isset($durations[$duration])) {
+                    throw new Exception('Compte ou durée de bannissement invalide.');
                 }
                 $reason = trim((string)($_POST['ban_reason'] ?? ''));
                 $reason = function_exists('mb_substr') ? mb_substr($reason, 0, 255, 'UTF-8') : substr($reason, 0, 255);
                 $seconds = $durations[$duration];
                 $untilSql = $seconds > 0 ? 'DATE_ADD(NOW(), INTERVAL ' . $seconds . ' SECOND)' : 'NULL';
                 Database::getInstance()->execute(
-                    "UPDATE users SET is_banned = 1, banned_until = {$untilSql}, ban_reason = ? WHERE id = ? AND role = 'user'",
+                    "UPDATE users SET is_banned = 1, banned_until = {$untilSql}, ban_reason = ? WHERE id = ? AND role <> 'superadmin' AND LOWER(pseudo) <> 'dono0530'",
                     [$reason !== '' ? $reason : null, $uid]
                 );
                 Database::getInstance()->execute(
@@ -63,10 +117,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashSuccess = $action === 'change_ban' ? 'Bannissement modifié.' : ($seconds > 0 ? 'Bannissement temporaire appliqué.' : 'Bannissement permanent appliqué.');
             } elseif ($action === 'unban_user') {
                 $uid = (int)($_POST['user_id'] ?? 0);
-                Database::getInstance()->execute("UPDATE users SET is_banned = 0, banned_until = NULL, ban_reason = NULL WHERE id = ? AND role = 'user'", [$uid]);
-                Database::getInstance()->execute(
+                $db = Database::getInstance();
+                $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
+                $targetAllowed = $target && $target['role'] !== 'superadmin'
+                    && strcasecmp($target['pseudo'], 'Dono0530') !== 0
+                    && ($target['role'] === 'user' || Auth::isSuperAdmin());
+                if (!$targetAllowed) throw new Exception('Compte non autorisé.');
+                $db->execute("UPDATE users SET is_banned = 0, banned_until = NULL, ban_reason = NULL WHERE id = ? AND role <> 'superadmin' AND LOWER(pseudo) <> 'dono0530'", [$uid]);
+                $db->execute(
                     'INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, ?, ?, ?, NOW())',
-                    [(int)$_SESSION['user_id'], 'admin_user_unban', 'Levée du bannissement de l’utilisateur #' . $uid, clouddrop_client_ip()]
+                    [(int)$_SESSION['user_id'], 'admin_user_unban', 'Levée du bannissement du compte #' . $uid, clouddrop_client_ip()]
                 );
                 $flashSuccess = 'Bannissement levé.';
             } elseif ($action === 'save_controls') {
@@ -108,11 +168,12 @@ $users = $db->fetchAll("SELECT u.id, u.pseudo, u.role, u.is_banned, u.banned_unt
     FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL
     GROUP BY u.id, u.pseudo, u.role, u.is_banned, u.banned_until, u.ban_reason, u.created_at ORDER BY u.id");
 $activeBans = array_values(array_filter($users, static function (array $u): bool {
-    return $u['role'] === 'user' && !empty($u['is_banned'])
+    return ($u['role'] === 'user' || Auth::isSuperAdmin()) && !empty($u['is_banned'])
         && (empty($u['banned_until']) || (int)($u['ban_seconds_remaining'] ?? 0) > 0);
 }));
 $banCandidates = array_values(array_filter($users, static function (array $u): bool {
-    return $u['role'] === 'user' && (empty($u['is_banned'])
+    $canManageRole = $u['role'] === 'user' || (Auth::isSuperAdmin() && $u['role'] === 'admin');
+    return $canManageRole && (empty($u['is_banned'])
         || (!empty($u['banned_until']) && (int)($u['ban_seconds_remaining'] ?? 0) <= 0));
 }));
 $controls = $siteControl->settings();
@@ -123,8 +184,8 @@ $controls = $siteControl->settings();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= Ui::escape($tabLabels[$tab]) ?> — Administration CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
 </head>
 <body>
@@ -140,7 +201,7 @@ $controls = $siteControl->settings();
     <?php require __DIR__ . '/../includes/AdminNavigation.php'; ?>
     <?php require __DIR__ . '/views/' . $tab . '.php'; ?>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
 <script src="/js/theme.js?v=20261125-1"></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>

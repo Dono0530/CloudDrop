@@ -9,9 +9,23 @@ date_default_timezone_set('Europe/Paris');
 
 // Charger la config
 require_once __DIR__ . '/config.php';
+defined('APP_DEBUG') || define('APP_DEBUG', false);
+if (!APP_DEBUG) {
+    ini_set('display_errors', '0');
+    ini_set('display_startup_errors', '0');
+    ini_set('log_errors', '1');
+}
 
 // Valeurs par défaut compatibles avec les anciens fichiers config.php ignorés par Git.
 defined('UPLOAD_CONCURRENT_LIMIT') || define('UPLOAD_CONCURRENT_LIMIT', 2);
+defined('USER_STORAGE_QUOTA') || define('USER_STORAGE_QUOTA', MAX_FILE_SIZE);
+defined('UPLOAD_SESSION_TTL') || define('UPLOAD_SESSION_TTL', 86400);
+defined('UPLOAD_EXTRA_EXTENSIONS') || define('UPLOAD_EXTRA_EXTENSIONS', [
+    'avif', 'heic', 'tif', 'tiff', 'webm', 'm4v', '3gp', 'ogg', 'oga', 'm4a', 'aac', 'opus',
+    'tgz', 'bz2', 'xz', 'zst', 'epub', 'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch'
+]);
+defined('LOGIN_ACCOUNT_MAX_ATTEMPTS') || define('LOGIN_ACCOUNT_MAX_ATTEMPTS', 10);
+defined('SESSION_COOKIE_SECURE') || define('SESSION_COOKIE_SECURE', null);
 defined('SHARE_DURATIONS') || define('SHARE_DURATIONS', [1, 24, 168, 720]);
 defined('SHARE_DOWNLOAD_LIMITS') || define('SHARE_DOWNLOAD_LIMITS', [1, 5, 10, 25, 50, 100]);
 
@@ -24,12 +38,30 @@ if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.gc_maxlifetime', SESSION_LIFETIME);
     ini_set('session.cookie_lifetime', 0); // cookie de session (expire à la fermeture)
 
-    // Activer le cookie sécurisé en HTTPS
-    if (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') {
-        ini_set('session.cookie_secure', 1);
+    $secureCookie = SESSION_COOKIE_SECURE;
+    if ($secureCookie === null) {
+        $secureCookie = !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off';
+        if (!$secureCookie && isset($_SERVER['HTTP_CF_VISITOR'])) {
+            $visitor = json_decode((string)$_SERVER['HTTP_CF_VISITOR'], true);
+            $remoteAddress = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+            // CF-Visitor n'est accepté que lorsque l'adresse cliente a été fournie par un pair Cloudflare de confiance.
+            if (is_array($visitor) && ($visitor['scheme'] ?? '') === 'https'
+                && filter_var($remoteAddress, FILTER_VALIDATE_IP)
+                && clouddrop_client_ip() !== $remoteAddress) {
+                $secureCookie = true;
+            }
+        }
     }
+    ini_set('session.cookie_secure', $secureCookie ? '1' : '0');
 
     session_start();
+}
+
+// Expiration absolue de la session connectée.
+if (!empty($_SESSION['user_id']) && isset($_SESSION['login_time'])
+    && time() - (int)$_SESSION['login_time'] > SESSION_LIFETIME) {
+    $_SESSION = [];
+    session_regenerate_id(true);
 }
 
 // ── RÉGÉNÉRATION PÉRIODIQUE DE L'ID DE SESSION ───────────────────
@@ -82,8 +114,18 @@ function clouddrop_client_ip(): string {
 // ── HEADERS DE SÉCURITÉ ──────────────────────────────────────────
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: SAMEORIGIN');
-header('X-XSS-Protection: 1; mode=block');
 header('Referrer-Policy: strict-origin-when-cross-origin');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+header("Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' https://challenges.cloudflare.com");
+if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
+    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+} elseif (isset($_SERVER['HTTP_CF_VISITOR'])) {
+    $visitorForHsts = json_decode((string)$_SERVER['HTTP_CF_VISITOR'], true);
+    if (is_array($visitorForHsts) && ($visitorForHsts['scheme'] ?? '') === 'https'
+        && clouddrop_client_ip() !== ($_SERVER['REMOTE_ADDR'] ?? '')) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
 
 // ── CSRF TOKEN ───────────────────────────────────────────────────
 if (empty($_SESSION[CSRF_TOKEN_NAME])) {

@@ -23,8 +23,8 @@ if ($search) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard - CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
 </head>
 <body>
@@ -130,7 +130,7 @@ if ($search) {
                                                         <i class="bi <?= !empty($file['is_public']) ? 'bi-lock-fill' : 'bi-globe2' ?>"></i>
                                                     </button>
                                                 </form>
-                                                <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= $file['id'] ?>, '<?= htmlspecialchars(addslashes($file['original_name'])) ?>')"><i class="bi bi-share"></i></button>
+                                                <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><i class="bi bi-share"></i></button>
                                                 <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');" style="display:inline;">
                                                     <?= Auth::csrfField() ?>
                                                     <input type="hidden" name="action" value="delete_file">
@@ -180,11 +180,11 @@ if ($search) {
                     <?php else: ?>
                         <?php foreach ($activity as $act): ?>
                         <div class="activity-item">
-                            <div class="activity-dot <?= $act['action'] ?>"></div>
+                            <div class="activity-dot <?= in_array($act['action'], ['upload', 'delete', 'login', 'logout'], true) ? $act['action'] : 'unknown' ?>"></div>
                             <div style="flex:1;">
                                 <div style="font-size:0.85rem;">
-                                    <strong><?= htmlspecialchars($act['pseudo'] ?? 'Inconnu') ?></strong>
-                                    <?php $labels = ['upload' => 'a uploadé', 'delete' => 'a supprimé', 'login' => 's\'est connecté', 'logout' => 's\'est déconnecté']; echo $labels[$act['action']] ?? $act['action']; ?>
+                                    <strong><?= Ui::escape($act['pseudo'] ?? 'Inconnu') ?></strong>
+                                    <?php $labels = ['upload' => 'a uploadé', 'delete' => 'a supprimé', 'login' => 's\'est connecté', 'logout' => 's\'est déconnecté']; echo Ui::escape($labels[$act['action']] ?? $act['action']); ?>
                                 </div>
                                 <?php if ($act['details']): ?>
                                     <div style="font-size:0.78rem;color:var(--text-muted);"><?= Ui::escape($act['details']) ?></div>
@@ -235,7 +235,7 @@ if ($search) {
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
 <script src="/js/theme.js?v=20261125-1"></script>
 <script>
 let shareFileId = 0;

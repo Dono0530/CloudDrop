@@ -19,8 +19,13 @@ class Auth {
     /**
      * Vérifier si l'utilisateur est admin
      */
+    public static function isSuperAdmin(): bool {
+        return self::isLoggedIn() && ($_SESSION['user_role'] ?? '') === 'superadmin'
+            && strcasecmp((string)($_SESSION['username'] ?? ''), 'Dono0530') === 0;
+    }
+
     public static function isAdmin(): bool {
-        return self::isLoggedIn() && ($_SESSION['user_role'] ?? '') === 'admin';
+        return self::isLoggedIn() && in_array($_SESSION['user_role'] ?? '', ['admin', 'superadmin'], true);
     }
 
     /**
@@ -51,25 +56,31 @@ class Auth {
      */
     public static function login(string $username, string $password): array {
         $db = Database::getInstance();
+        $username = trim($username);
+        $normalizedUsername = function_exists('mb_strtolower')
+            ? mb_strtolower(substr($username, 0, 100), 'UTF-8')
+            : strtolower(substr($username, 0, 100));
 
-        // Vérifier le verrouillage
         $ip = clouddrop_client_ip();
-        $lockout = $db->fetchOne(
-            "SELECT COUNT(*) as attempts FROM login_attempts WHERE ip_address = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
+        $ipAttempts = $db->fetchOne(
+            "SELECT COUNT(*) AS attempts FROM login_attempts WHERE ip_address = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
             [$ip, LOGIN_LOCKOUT_TIME]
         );
-
-        if ($lockout && $lockout['attempts'] >= LOGIN_MAX_ATTEMPTS) {
-            return ['success' => false, 'error' => 'Trop de tentatives. Réessayez dans 15 minutes.'];
+        $accountAttempts = $normalizedUsername === '' ? null : $db->fetchOne(
+            "SELECT COUNT(*) AS attempts FROM login_attempts WHERE username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
+            [$normalizedUsername, LOGIN_LOCKOUT_TIME]
+        );
+        if (($ipAttempts && (int)$ipAttempts['attempts'] >= LOGIN_MAX_ATTEMPTS)
+            || ($accountAttempts && (int)$accountAttempts['attempts'] >= LOGIN_ACCOUNT_MAX_ATTEMPTS)) {
+            return ['success' => false, 'error' => 'Identifiants incorrects ou trop de tentatives. Réessayez plus tard.'];
         }
 
-        // Chercher l'utilisateur
         $user = $db->fetchOne("SELECT id, pseudo, mdp, role FROM users WHERE pseudo = ?", [$username]);
-
         if (!$user || !password_verify($password, $user['mdp'])) {
-            // Enregistrer la tentative échouée
-            $db->execute("INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())", [$ip, $username]);
-
+            $db->execute(
+                "INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())",
+                [$ip, $normalizedUsername]
+            );
             return ['success' => false, 'error' => 'Identifiants incorrects'];
         }
 
@@ -85,7 +96,7 @@ class Auth {
         }
 
         // Nettoyer les tentatives échouées
-        $db->execute("DELETE FROM login_attempts WHERE ip_address = ?", [$ip]);
+        $db->execute("DELETE FROM login_attempts WHERE ip_address = ? AND username = ?", [$ip, $normalizedUsername]);
 
         // Créer la session
         session_regenerate_id(true);
@@ -95,6 +106,7 @@ class Auth {
         $_SESSION['logged_in'] = true;
         $_SESSION['login_time'] = time();
         $_SESSION['last_regeneration'] = time();
+        $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
 
         // Logger la connexion
         $db->execute("INSERT INTO activity_log (user_id, action, ip_address, created_at) VALUES (?, 'login', ?, NOW())",
@@ -132,10 +144,16 @@ class Auth {
             return ['success' => false, 'error' => 'Les mots de passe ne correspondent pas'];
         }
 
+        // Le nom superadmin est réservé, même si le compte n'a pas encore été créé.
+        if (strcasecmp($username, 'Dono0530') === 0) {
+            return ['success' => false, 'error' => 'Ce nom d’utilisateur est réservé'];
+        }
+
         // Vérifier l'unicité
         $exists = $db->fetchOne("SELECT id FROM users WHERE pseudo = ?", [$username]);
+        $registrationMessage = 'Votre demande a été traitée. Si les identifiants sont valides, vous pouvez vous connecter.';
         if ($exists) {
-            return ['success' => false, 'error' => 'Ce nom d\'utilisateur est déjà pris'];
+            return ['success' => true, 'message' => $registrationMessage];
         }
 
         // Créer l'utilisateur
@@ -145,7 +163,7 @@ class Auth {
             [$username, $hashedPassword]
         );
 
-        return ['success' => true, 'message' => 'Compte créé avec succès'];
+        return ['success' => true, 'message' => $registrationMessage];
     }
 
     /**
@@ -186,8 +204,8 @@ class Auth {
     /**
      * Valider le token CSRF
      */
-    public static function validateCsrf(string $token): bool {
-        return isset($_SESSION[CSRF_TOKEN_NAME]) && hash_equals($_SESSION[CSRF_TOKEN_NAME], $token);
+    public static function validateCsrf(mixed $token): bool {
+        return is_string($token) && isset($_SESSION[CSRF_TOKEN_NAME]) && hash_equals($_SESSION[CSRF_TOKEN_NAME], $token);
     }
 
     /**
@@ -210,8 +228,8 @@ class Auth {
         return max(0, LOGIN_MAX_ATTEMPTS - ($result['attempts'] ?? 0));
     }
 
-    public static function verifyTurnstile(string $token): bool {
-        if (empty($token)) return false;
+    public static function verifyTurnstile(mixed $token): bool {
+        if (!is_string($token) || $token === '' || strlen($token) > 2048) return false;
         $data = http_build_query([
             'secret' => TURNSTILE_SECRET_KEY,
             'response' => $token,

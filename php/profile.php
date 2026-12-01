@@ -18,8 +18,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $action = $_POST['action'] ?? '';
         if ($action === 'update_profile') {
-            $newPseudo = trim($_POST['new_pseudo'] ?? '');
-            if (strlen($newPseudo) < 3 || strlen($newPseudo) > 30) {
+            $newPseudo = is_string($_POST['new_pseudo'] ?? null) ? trim($_POST['new_pseudo']) : '';
+            $isRootAccount = ($user['role'] ?? '') === 'superadmin'
+                || strcasecmp((string)($user['pseudo'] ?? ''), 'Dono0530') === 0;
+            if ($isRootAccount && strcasecmp($newPseudo, 'Dono0530') !== 0) {
+                $error = 'Le pseudo du superadmin ne peut pas être modifié.';
+            } elseif (!$isRootAccount && strcasecmp($newPseudo, 'Dono0530') === 0) {
+                $error = 'Ce pseudo est réservé.';
+            } elseif (strlen($newPseudo) < 3 || strlen($newPseudo) > 30) {
                 $error = 'Le pseudo doit faire entre 3 et 30 caractères.';
             } elseif (!preg_match('/^[a-zA-Z0-9_-]+$/', $newPseudo)) {
                 $error = 'Caractères autorisés : lettres, chiffres, tirets et underscores.';
@@ -35,13 +41,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         if ($action === 'change_password') {
-            $currentPw = $_POST['current_password'] ?? '';
-            $newPw = $_POST['new_password'] ?? '';
-            $confirmPw = $_POST['confirm_new_password'] ?? '';
+            $currentPw = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+            $newPw = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+            $confirmPw = is_string($_POST['confirm_new_password'] ?? null) ? $_POST['confirm_new_password'] : '';
             $db = Database::getInstance();
             $row = $db->fetchOne("SELECT mdp FROM users WHERE id = ?", [$_SESSION['user_id']]);
             if (!password_verify($currentPw, $row['mdp'])) { $error = 'Mot de passe actuel incorrect.'; }
-            elseif (strlen($newPw) < 8) { $error = 'Le nouveau mot de passe doit faire au moins 8 caractères.'; }
+            elseif ((function_exists('mb_strlen') ? mb_strlen($newPw, 'UTF-8') : strlen($newPw)) < 12) { $error = 'Le nouveau mot de passe doit faire au moins 12 caractères.'; }
+            elseif (strlen($newPw) > 72) { $error = 'Le mot de passe ne peut pas dépasser 72 octets.'; }
             elseif ($newPw !== $confirmPw) { $error = 'Les nouveaux mots de passe ne correspondent pas.'; }
             else {
                 $hashed = password_hash($newPw, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
@@ -58,8 +65,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Profil - CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
 </head>
 <body>
@@ -153,12 +160,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="password" name="current_password" class="form-control-modern" required>
                 </div>
                 <div class="form-group-modern">
-                    <label>Nouveau mot de passe (min. 8 caractères)</label>
-                    <input type="password" name="new_password" class="form-control-modern" required minlength="8">
+                    <label>Nouveau mot de passe (12 caractères minimum, 72 octets maximum)</label>
+                    <input type="password" name="new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
                 </div>
                 <div class="form-group-modern">
                     <label>Confirmer le nouveau mot de passe</label>
-                    <input type="password" name="confirm_new_password" class="form-control-modern" required minlength="8">
+                    <input type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
                 </div>
                 <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key"></i> Modifier le mot de passe</button>
             </form>
@@ -166,7 +173,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </div>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
 <script src="/js/theme.js?v=20261125-1"></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>

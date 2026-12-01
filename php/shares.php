@@ -7,6 +7,7 @@ require_once __DIR__ . '/../includes/FileManager.php';
 $fm = new FileManager();
 $userId = (int)$_SESSION['user_id'];
 $shares = $fm->getUserShares($userId);
+$folderShares = $fm->getFolderSharesForUser($userId);
 $flashMarkup = Ui::renderFlashMessages();
 $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jours'];
 ?>
@@ -16,8 +17,8 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mes liens de partage - CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
     <style>
         .share-link-row { min-width: 250px; }
@@ -32,7 +33,7 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
 <main class="container-fluid px-4 py-4">
     <div class="page-header fade-in">
         <h1><i class="bi bi-link-45deg"></i> Mes liens de partage</h1>
-        <p>Consultez, prolongez ou révoquez les liens que vous avez créés.</p>
+        <p>Gérez vos liens de fichiers et les accès nominatifs aux dossiers.</p>
     </div>
     <?= $flashMarkup ?>
 
@@ -56,7 +57,7 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
                                 <td>
                                     <div class="file-name">
                                         <span class="icon"><?= FileManager::getFileIcon($share['file_extension'] ?? '') ?></span>
-                                        <span><?= htmlspecialchars($fileDeleted ? 'Fichier supprimé' : $share['original_name']) ?></span>
+                                        <span><?= Ui::escape($fileDeleted ? 'Fichier supprimé' : $share['original_name']) ?></span>
                                     </div>
                                     <?php if (!$fileDeleted): ?><small style="color:var(--text-muted);"><?= FileManager::formatBytes((int)$share['file_size']) ?></small><?php endif; ?>
                                 </td>
@@ -106,7 +107,7 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
                                         <?php else: ?>
                                             <ul style="padding-left:1.2rem;margin:.5rem 0;font-size:.8rem;">
                                                 <?php foreach ($accessLogs as $access): ?>
-                                                    <li title="<?= htmlspecialchars($access['user_agent'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
+                                                    <li title="<?= Ui::escape($access['user_agent'] ?? '') ?>">
                                                         <?= Ui::formatDate($access['accessed_at'], 'd/m/Y H:i:s') ?>
                                                         · <?= ($access['access_type'] ?? 'download') === 'preview' ? 'Aperçu' : 'Téléchargement' ?>
                                                         · <?= Ui::escape($access['ip_address']) ?>
@@ -145,6 +146,71 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
             <?php endif; ?>
         </div>
     </div>
+    <section class="card-modern mt-4">
+        <div class="card-header-modern"><i class="bi bi-folder-symlink"></i> Dossiers partagés</div>
+        <div class="card-body-modern p-0">
+            <?php if (empty($folderShares)): ?>
+                <div class="empty-state">
+                    <i class="bi bi-folder2-open" style="font-size:2.5rem;color:var(--text-muted);display:block;margin-bottom:1rem;"></i>
+                    <h3>Aucun dossier partagé</h3>
+                    <p>Partagez un dossier depuis la page Fichiers pour donner un accès nominatif en lecture ou en écriture.</p>
+                    <a href="/php/download.php" class="btn-modern btn-outline-modern"><i class="bi bi-folder2-open"></i> Mes fichiers</a>
+                </div>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table-modern">
+                        <thead><tr><th>Dossier</th><th>Partagé avec / par</th><th>Droits</th><th>Depuis</th><th>Actions</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($folderShares as $folderShare): ?>
+                            <?php $isOwner = (int)$folderShare['owner_id'] === $userId; ?>
+                            <tr>
+                                <td data-label="Dossier">
+                                    <a href="/php/download.php?folder=<?= (int)$folderShare['folder_id'] ?>"><?= Ui::escape($folderShare['folder_name']) ?></a>
+                                </td>
+                                <td data-label="Partagé avec / par">
+                                    <?= $isOwner ? 'Avec ' . Ui::escape($folderShare['recipient_name']) : 'Par ' . Ui::escape($folderShare['owner_name']) ?>
+                                </td>
+                                <td data-label="Droits">
+                                    <span class="badge-modern <?= $folderShare['permission'] === 'write' ? 'badge-success' : 'badge-primary' ?>">
+                                        <?= $folderShare['permission'] === 'write' ? 'Lecture et écriture' : 'Lecture seule' ?>
+                                    </span>
+                                </td>
+                                <td data-label="Depuis"><?= Ui::formatDate($folderShare['created_at'], 'd/m/Y H:i') ?></td>
+                                <td data-label="Actions">
+                                    <?php if ($isOwner): ?>
+                                        <form method="POST" action="/php/actions.php" class="d-flex flex-wrap gap-2 mb-2">
+                                            <?= Auth::csrfField() ?>
+                                            <input type="hidden" name="action" value="update_folder_share">
+                                            <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">
+                                            <select name="permission" class="form-control-modern" aria-label="Droits accordés">
+                                                <option value="read" <?= $folderShare['permission'] === 'read' ? 'selected' : '' ?>>Lecture seule</option>
+                                                <option value="write" <?= $folderShare['permission'] === 'write' ? 'selected' : '' ?>>Lecture et écriture</option>
+                                            </select>
+                                            <button type="submit" class="btn-modern btn-outline-modern btn-sm">Modifier</button>
+                                        </form>
+                                        <form method="POST" action="/php/actions.php" onsubmit="return confirm('Révoquer l’accès de ce compte au dossier ?');">
+                                            <?= Auth::csrfField() ?>
+                                            <input type="hidden" name="action" value="delete_folder_share">
+                                            <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">
+                                            <button type="submit" class="btn-modern btn-ghost btn-sm text-danger"><i class="bi bi-person-x"></i> Révoquer</button>
+                                        </form>
+                                    <?php else: ?>
+                                        <form method="POST" action="/php/actions.php" onsubmit="return confirm('Retirer ce dossier de vos partages ?');">
+                                            <?= Auth::csrfField() ?>
+                                            <input type="hidden" name="action" value="leave_folder_share">
+                                            <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">
+                                            <button type="submit" class="btn-modern btn-ghost btn-sm"><i class="bi bi-box-arrow-right"></i> Quitter</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
 </main>
 <script src="/js/theme.js?v=20261125-1"></script>
 <script>

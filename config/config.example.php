@@ -13,6 +13,7 @@ define('DB_USER', 'root');
 define('DB_PASS', '');
 define('DB_NAME', 'clouddrop');
 define('DB_CHARSET', 'utf8mb4');
+define('APP_DEBUG', false); // Afficher les erreurs uniquement dans un environnement local
 
 // ── CLOUDFLARE TURNSTILE ───────────────────────────────────────
 define('TURNSTILE_ENABLED', true);
@@ -27,15 +28,23 @@ define('SESSION_REGEN_INTERVAL', 300);
 // ── UPLOADS ──────────────────────────────────────────────────────
 define('UPLOAD_DIR', ABSPATH . 'uploads/');
 define('TEMP_DIR', ABSPATH . 'uploads/temp/');
-define('MAX_FILE_SIZE', 100 * 1024 * 1024 * 1024); // 100 Go
+define('MAX_FILE_SIZE', 100 * 1024 * 1024 * 1024); // 100 Go par fichier
+define('USER_STORAGE_QUOTA', 100 * 1024 * 1024 * 1024); // Quota cumulé par compte
 define('CHUNK_SIZE', 10 * 1024 * 1024); // 10 Mo
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
+define('UPLOAD_SESSION_TTL', 86400); // Durée avant nettoyage d'un transfert abandonné
+define('UPLOAD_EXTRA_EXTENSIONS', [
+    'avif', 'heic', 'tif', 'tiff', 'webm', 'm4v', '3gp', 'ogg', 'oga', 'm4a', 'aac', 'opus',
+    'tgz', 'bz2', 'xz', 'zst', 'epub', 'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch'
+]);
 define('SHARE_DURATIONS', [1, 24, 168, 720]); // heures
 define('SHARE_DOWNLOAD_LIMITS', [1, 5, 10, 25, 50, 100]);
 
 // ── SÉCURITÉ ─────────────────────────────────────────────────────
 define('CSRF_TOKEN_NAME', '_csrf_token');
 define('LOGIN_MAX_ATTEMPTS', 5);
+define('LOGIN_ACCOUNT_MAX_ATTEMPTS', 10);
+define('SESSION_COOKIE_SECURE', null); // null = détection HTTPS directe ou Cloudflare
 define('LOGIN_LOCKOUT_TIME', 900);
 define('BCRYPT_COST', 12);
 
@@ -49,10 +58,10 @@ define('ALLOWED_EXTENSIONS', [
     'json', 'xml', 'html', 'css', 'js',
     'py', 'java', 'c', 'cpp', 'h'
 ]);
-
 define('DANGEROUS_EXTENSIONS', [
     'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'phar',
-    'exe', 'bat', 'cmd', 'sh', 'bash', 'com', 'msi', 'scr'
+    'exe', 'bat', 'cmd', 'sh', 'bash', 'com', 'msi', 'scr', 'vbs', 'wsf', 'ps1',
+    'jsp', 'asp', 'aspx'
 ]);
 
 define('IMAGE_EXTENSIONS', ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp']);

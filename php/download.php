@@ -25,16 +25,21 @@ if (!Auth::isAdmin()) {
 }
 if ($ext) $filters['extension'] = $ext;
 
-$folders = $fm->getFoldersVisibleToUser((int)$_SESSION['user_id'], Auth::isAdmin());
+$userId = (int)$_SESSION['user_id'];
+$folders = $fm->getFoldersVisibleToUser($userId, Auth::isAdmin());
 $currentFolder = $folderId ? $fm->getFolderById($folderId) : null;
-if ($currentFolder && !$fm->canAccessFolder($currentFolder, (int)$_SESSION['user_id'], Auth::isAdmin())) {
+if ($currentFolder && !$fm->canAccessFolder($currentFolder, $userId, Auth::isAdmin())) {
     render_error_page(404);
 }
+$foldersHere = $fm->getChildFolders($folderId, $userId, Auth::isAdmin());
+$parentFolder = $currentFolder && (int)($currentFolder['parent_id'] ?? 0) > 0
+    ? $fm->getFolderById((int)$currentFolder['parent_id']) : null;
+$canOpenParent = $parentFolder && $fm->canAccessFolder($parentFolder, $userId, Auth::isAdmin());
 $files = $fm->getFiles($filters);
 $totalFiles = $fm->countFiles($filters);
 $totalPages = max(1, ceil($totalFiles / $perPage));
 $extensions = $fm->getAvailableExtensions((int)$_SESSION['user_id'], Auth::isAdmin());
-$allFolders = Auth::isAdmin() ? $fm->getAllFolders() : $folders;
+$allFolders = Auth::isAdmin() ? $fm->getAllFolders() : $fm->getFoldersForUpload($userId);
 
 $sortLabels = [
     'date_desc' => 'Plus récent', 'date_asc' => 'Plus ancien',
@@ -42,17 +47,6 @@ $sortLabels = [
     'size_desc' => 'Plus gros', 'size_asc' => 'Plus petit',
 ];
 
-// Créer dossier
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'create_folder') {
-    if (Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? '')) {
-        $name = trim($_POST['folder_name'] ?? '');
-        if ($name) {
-            $fm->createFolder($name, $_SESSION['user_id'], $folderId);
-            header('Location: ?folder=' . $folderId);
-            exit;
-        }
-    }
-}
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -60,8 +54,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fichiers - CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
     <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
 </head>
 <body>
@@ -76,35 +70,58 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
     </div>
 
     <!-- Dossiers -->
-    <?php if (!$currentFolder && !empty($folders)): ?>
+    <?php if ($currentFolder && $canOpenParent): ?>
+        <a class="btn-modern btn-outline-modern btn-sm mb-3" href="?folder=<?= (int)$parentFolder['id'] ?>">
+            <i class="bi bi-arrow-left"></i> Dossier parent
+        </a>
+    <?php elseif ($currentFolder): ?>
+        <a class="btn-modern btn-outline-modern btn-sm mb-3" href="/php/download.php">
+            <i class="bi bi-arrow-left"></i> Tous les fichiers
+        </a>
+    <?php endif; ?>
+
+    <?php if (!empty($foldersHere)): ?>
     <div class="mb-4 fade-in fade-in-delay-1">
         <div class="d-flex align-items-center gap-2 mb-3">
-            <h6 style="font-weight:600;margin:0;"><i class="bi bi-collection"></i> Dossiers</h6>
+            <h6 style="font-weight:600;margin:0;"><i class="bi bi-collection"></i> Sous-dossiers</h6>
         </div>
         <div class="d-flex flex-wrap gap-3">
-            <?php foreach ($folders as $folder): ?>
-            <div class="card-modern" style="padding:1rem 1.5rem;min-width:160px;">
+            <?php foreach ($foldersHere as $folder): ?>
+            <div class="card-modern" style="padding:1rem 1.25rem;min-width:220px;max-width:100%;">
                 <div class="d-flex align-items-center gap-2">
-                    <a href="?folder=<?= $folder['id'] ?>" style="text-decoration:none;color:var(--text);display:flex;align-items:center;gap:0.5rem;flex:1;">
+                    <a href="?folder=<?= (int)$folder['id'] ?>" style="text-decoration:none;color:var(--text);display:flex;align-items:center;gap:0.5rem;flex:1;min-width:0;">
                         <i class="bi bi-folder-fill" style="color:var(--warning);font-size:1.5rem;"></i>
-                        <div>
-                            <div style="font-weight:500;font-size:0.9rem;"><?= Ui::escape($folder['name']) ?></div>
-                            <div style="font-size:0.75rem;color:var(--text-muted);"><?= $folder['file_count'] ?> fichier(s)
-                                            <?php if (!empty($folder['owner_name'])): ?>
-                                                <div style="font-size:0.75rem;color:var(--text-muted);">Créé par <?= Ui::escape($folder['owner_name']) ?></div>
-                                            <?php endif; ?></div>
+                        <div style="min-width:0;">
+                            <div style="font-weight:500;font-size:0.9rem;overflow-wrap:anywhere;"><?= Ui::escape($folder['name']) ?></div>
+                            <div style="font-size:0.75rem;color:var(--text-muted);">
+                                <?= (int)$folder['file_count'] ?> fichier(s)
+                                <?php if (!empty($folder['owner_name'])): ?> · <?= !empty($folder['can_manage_share']) ? 'Votre dossier' : 'Partagé par ' . Ui::escape($folder['owner_name']) ?><?php endif; ?>
+                            </div>
+                            <?php if (in_array($folder['shared_permission'] ?? '', ['read', 'write'], true)): ?>
+                                <span class="badge-modern badge-primary mt-1"><?= $folder['shared_permission'] === 'write' ? 'Lecture et écriture' : 'Lecture seule' ?></span>
+                            <?php endif; ?>
                         </div>
                     </a>
-                    <?php if ((int)$folder['user_id'] === (int)$_SESSION['user_id']): ?>
-                    <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce dossier ? Les fichiers seront déplacés à la racine.');" style="display:inline;">
-                        <?= Auth::csrfField() ?>
-                        <input type="hidden" name="action" value="delete_folder">
-                        <input type="hidden" name="folder_id" value="<?= $folder['id'] ?>">
-                        <button type="submit" class="btn-modern btn-ghost btn-sm" title="Supprimer" style="padding:0.25rem 0.4rem;">
-                            <i class="bi bi-trash3" style="color:var(--danger);font-size:0.85rem;"></i>
-                        </button>
-                    </form>
-                    <?php endif; ?>
+                    <div class="d-flex gap-1">
+                        <?php if (!empty($folder['can_manage_share'])): ?>
+                            <button type="button" class="btn-modern btn-outline-modern btn-sm"
+                                data-bs-toggle="modal" data-bs-target="#folderShareModal"
+                                data-folder-id="<?= (int)$folder['id'] ?>" data-folder-name="<?= Ui::escape($folder['name']) ?>"
+                                title="Gérer le partage nominatif">
+                                <i class="bi bi-person-plus"></i>
+                            </button>
+                        <?php endif; ?>
+                        <?php if ((int)$folder['user_id'] === $userId): ?>
+                            <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce dossier ? Les fichiers seront déplacés à la racine.');">
+                                <?= Auth::csrfField() ?>
+                                <input type="hidden" name="action" value="delete_folder">
+                                <input type="hidden" name="folder_id" value="<?= (int)$folder['id'] ?>">
+                                <button type="submit" class="btn-modern btn-ghost btn-sm" title="Supprimer le dossier">
+                                    <i class="bi bi-trash3 text-danger"></i>
+                                </button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
                 </div>
             </div>
             <?php endforeach; ?>
@@ -113,11 +130,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
     <?php endif; ?>
 
     <!-- Actions -->
+    <?php if ($folderId === 0 || $fm->canWriteFolder($folderId, $userId, Auth::isAdmin())): ?>
     <div class="d-flex justify-content-end mb-4 fade-in fade-in-delay-1">
         <button class="btn-modern btn-outline-modern btn-sm" data-bs-toggle="modal" data-bs-target="#newFolderModal">
             <i class="bi bi-folder-plus"></i> Nouveau dossier
         </button>
     </div>
+    <?php elseif ($currentFolder): ?>
+        <p class="text-muted small mb-4"><i class="bi bi-eye"></i> Vous avez un accès en lecture seule à ce dossier.</p>
+    <?php endif; ?>
 
     <!-- Filtres -->
     <div class="card-modern mb-4 fade-in fade-in-delay-1">
@@ -188,47 +209,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                                 <td>
                                     <div class="d-flex align-items-center gap-2">
                                         <div class="avatar avatar-sm"><?= strtoupper(substr($file['uploader_name'] ?? '?', 0, 1)) ?></div>
-                                        <span><?= htmlspecialchars($file['uploader_name'] ?? 'Inconnu') ?></span>
+                                        <span><?= Ui::escape($file['uploader_name'] ?? 'Inconnu') ?></span>
                                     </div>
                                 </td>
                                 <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                 <td>
-                                    <div class="d-flex gap-1">
+                                    <?php
+                                    $canWriteFile = $fm->canWriteFile($file, $userId, Auth::isAdmin());
+                                    $canManageFile = (int)$file['user_id'] === $userId || Auth::isAdmin();
+                                    ?>
+                                    <div class="d-flex flex-wrap gap-1">
                                         <?php if ($fm->isPreviewable($file['file_extension'])): ?>
-                                        <a href="/php/preview.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
-                                        <?php else: ?>
-                                        <span class="btn-modern btn-outline-modern btn-sm" style="visibility:hidden;pointer-events:none;" title="Aperçu non disponible"><i class="bi bi-eye"></i></span>
+                                            <a href="/php/preview.php?id=<?= (int)$file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
                                         <?php endif; ?>
-                                        <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-primary-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
-                                        <?php if ((int)$file['user_id'] === (int)$_SESSION['user_id'] || Auth::isAdmin()): ?>
-                                        <form method="POST" action="/php/actions.php" style="display:inline;">
-                                            <?= Auth::csrfField() ?>
-                                            <input type="hidden" name="action" value="set_file_visibility">
-                                            <input type="hidden" name="file_id" value="<?= $file['id'] ?>">
-                                            <input type="hidden" name="is_public" value="<?= !empty($file['is_public']) ? '0' : '1' ?>">
-                                            <button type="submit" class="btn-modern btn-outline-modern btn-sm" title="<?= !empty($file['is_public']) ? 'Rendre privé' : 'Rendre public' ?>">
-                                                <i class="bi <?= !empty($file['is_public']) ? 'bi-lock-fill' : 'bi-globe2' ?>"></i>
+                                        <a href="/php/download_file.php?id=<?= (int)$file['id'] ?>" class="btn-modern btn-primary-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
+                                        <?php if ($canManageFile): ?>
+                                            <form method="POST" action="/php/actions.php">
+                                                <?= Auth::csrfField() ?>
+                                                <input type="hidden" name="action" value="set_file_visibility">
+                                                <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
+                                                <input type="hidden" name="is_public" value="<?= !empty($file['is_public']) ? '0' : '1' ?>">
+                                                <button type="submit" class="btn-modern btn-outline-modern btn-sm" title="<?= !empty($file['is_public']) ? 'Rendre privé' : 'Rendre public' ?>">
+                                                    <i class="bi <?= !empty($file['is_public']) ? 'bi-lock-fill' : 'bi-globe2' ?>"></i>
+                                                </button>
+                                            </form>
+                                            <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Créer un lien de partage"
+                                                onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
+                                                <i class="bi bi-share"></i>
                                             </button>
-                                        </form>
-                                        <button class="btn-modern btn-outline-modern btn-sm" title="Partager"
-                                            onclick="shareFile(<?= $file['id'] ?>, '<?= htmlspecialchars(addslashes($file['original_name'])) ?>')">
-                                            <i class="bi bi-share"></i>
-                                        </button>
-                                        <button class="btn-modern btn-outline-modern btn-sm" title="Déplacer"
-                                            onclick="openMoveModal(<?= $file['id'] ?>, '<?= htmlspecialchars(addslashes($file['original_name'])) ?>')">
-                                            <i class="bi bi-folder-symlink"></i>
-                                        </button>
-                                        <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');" style="display:inline;">
-                                            <?= Auth::csrfField() ?>
-                                            <input type="hidden" name="action" value="delete_file">
-                                            <input type="hidden" name="file_id" value="<?= $file['id'] ?>">
-                                            <button type="submit" class="btn-modern btn-ghost btn-sm" title="Supprimer">
-                                                <i class="bi bi-trash3" style="color:var(--danger);"></i>
+                                        <?php endif; ?>
+                                        <?php if ($canWriteFile): ?>
+                                            <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Renommer"
+                                                onclick="openRenameModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
+                                                <i class="bi bi-pencil"></i>
                                             </button>
-                                        </form>
+                                            <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Déplacer"
+                                                onclick="openMoveModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
+                                                <i class="bi bi-folder-symlink"></i>
+                                            </button>
+                                            <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');">
+                                                <?= Auth::csrfField() ?>
+                                                <input type="hidden" name="action" value="delete_file">
+                                                <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
+                                                <button type="submit" class="btn-modern btn-ghost btn-sm" title="Supprimer le fichier">
+                                                    <i class="bi bi-trash3 text-danger"></i>
+                                                </button>
+                                            </form>
                                         <?php endif; ?>
                                     </div>
                                 </td>
+                            </tr>                                </td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -242,17 +272,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
     <div class="mt-4 fade-in fade-in-delay-3">
         <div class="pagination-modern">
             <?php if ($page > 1): ?>
-                <a href="?<?= http_build_query(array_merge($_GET, ['page' => $page - 1])) ?>"><i class="bi bi-chevron-left"></i></a>
+                <a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $page - 1]))) ?>"><i class="bi bi-chevron-left"></i></a>
             <?php endif; ?>
             <?php $start = max(1, $page - 2); $end = min($totalPages, $page + 2); for ($i = $start; $i <= $end; $i++): ?>
                 <?php if ($i === $page): ?>
                     <span class="active"><?= $i ?></span>
                 <?php else: ?>
-                    <a href="?<?= http_build_query(array_merge($_GET, ['page' => $i])) ?>"><?= $i ?></a>
+                    <a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $i]))) ?>"><?= $i ?></a>
                 <?php endif; ?>
             <?php endfor; ?>
             <?php if ($page < $totalPages): ?>
-                <a href="?<?= http_build_query(array_merge($_GET, ['page' => $page + 1])) ?>"><i class="bi bi-chevron-right"></i></a>
+                <a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $page + 1]))) ?>"><i class="bi bi-chevron-right"></i></a>
             <?php endif; ?>
         </div>
     </div>
@@ -263,9 +293,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
 <div class="modal fade" id="newFolderModal" tabindex="-1">
     <div class="modal-dialog modal-modern">
         <div class="modal-content">
-            <form method="POST">
+            <form method="POST" action="/php/actions.php">
                 <?= Auth::csrfField() ?>
                 <input type="hidden" name="action" value="create_folder">
+                <input type="hidden" name="parent_id" value="<?= (int)$folderId ?>">
                 <div class="modal-header">
                     <h5 class="modal-title"><i class="bi bi-folder-plus"></i> Nouveau dossier</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -279,6 +310,68 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
                 <div class="modal-footer">
                     <button type="button" class="btn-modern btn-ghost" data-bs-dismiss="modal">Annuler</button>
                     <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-folder-plus"></i> Créer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Partage de dossier nominatif -->
+<div class="modal fade" id="folderShareModal" tabindex="-1" aria-labelledby="folderShareTitle" aria-hidden="true">
+    <div class="modal-dialog modal-modern">
+        <div class="modal-content">
+            <form method="POST" action="/php/actions.php">
+                <?= Auth::csrfField() ?>
+                <input type="hidden" name="action" value="create_folder_share">
+                <input type="hidden" name="folder_id" id="folderShareId">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="folderShareTitle"><i class="bi bi-person-plus"></i> Partager un dossier</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+                </div>
+                <div class="modal-body">
+                    <p id="folderShareName" class="fw-semibold"></p>
+                    <div class="form-group-modern">
+                        <label for="folderShareRecipient">Pseudo du compte destinataire</label>
+                        <input type="text" id="folderShareRecipient" name="recipient_pseudo" class="form-control-modern" required minlength="3" maxlength="30" autocomplete="off">
+                    </div>
+                    <div class="form-group-modern">
+                        <label for="folderSharePermission">Droits accordés</label>
+                        <select id="folderSharePermission" name="permission" class="form-control-modern" required>
+                            <option value="read">Lecture seule</option>
+                            <option value="write">Lecture et écriture</option>
+                        </select>
+                        <small class="text-muted">Le destinataire verra ce dossier dans ses fichiers. Le partage s’applique aussi aux sous-dossiers.</small>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modern btn-ghost" data-bs-dismiss="modal">Annuler</button>
+                    <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-share"></i> Enregistrer le partage</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Renommer fichier -->
+<div class="modal fade" id="renameModal" tabindex="-1" aria-labelledby="renameModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-modern">
+        <div class="modal-content">
+            <form method="POST" action="/php/actions.php">
+                <?= Auth::csrfField() ?>
+                <input type="hidden" name="action" value="rename_file">
+                <input type="hidden" name="file_id" id="renameFileId">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="renameModalTitle"><i class="bi bi-pencil"></i> Renommer le fichier</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+                </div>
+                <div class="modal-body">
+                    <p id="renameFileName" class="text-muted"></p>
+                    <label class="form-label" for="renameNewName">Nouveau nom</label>
+                    <input type="text" id="renameNewName" name="new_name" class="form-control-modern" maxlength="255" required>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modern btn-ghost" data-bs-dismiss="modal">Annuler</button>
+                    <button type="submit" class="btn-modern btn-primary-modern">Enregistrer</button>
                 </div>
             </form>
         </div>
@@ -374,9 +467,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
 <script src="/js/theme.js?v=20261125-1"></script>
 <script>
+document.getElementById('folderShareModal').addEventListener('show.bs.modal', (event) => {
+    const trigger = event.relatedTarget;
+    document.getElementById('folderShareId').value = trigger.dataset.folderId;
+    document.getElementById('folderShareName').textContent = 'Dossier : ' + trigger.dataset.folderName;
+    document.getElementById('folderShareRecipient').value = '';
+    document.getElementById('folderSharePermission').value = 'read';
+});
+
+function openRenameModal(fileId, fileName) {
+    document.getElementById('renameFileId').value = fileId;
+    document.getElementById('renameFileName').textContent = fileName;
+    document.getElementById('renameNewName').value = fileName;
+    new bootstrap.Modal(document.getElementById('renameModal')).show();
+}
+
 function openMoveModal(fileId, fileName) {
     document.getElementById('moveFileId').value = fileId;
     document.getElementById('moveFileName').textContent = fileName;

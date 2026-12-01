@@ -56,7 +56,7 @@ class SiteControl {
                         CASE WHEN banned_until IS NULL THEN NULL
                              ELSE DATE_FORMAT(banned_until, '%d/%m/%Y à %H:%i') END AS ban_until_display
                  FROM users
-                 WHERE id = ? AND is_banned = 1 AND (banned_until IS NULL OR banned_until > NOW())",
+                 WHERE id = ? AND LOWER(pseudo) <> 'dono0530' AND is_banned = 1 AND (banned_until IS NULL OR banned_until > NOW())",
                 [$userId]
             );
         } catch (Throwable $e) {
@@ -101,7 +101,7 @@ class SiteControl {
         if (empty($_SESSION['user_id'])) return;
         try {
             $user = Database::getInstance()->fetchOne(
-                'SELECT role FROM users WHERE id = ?',
+                'SELECT pseudo, role FROM users WHERE id = ?',
                 [(int)$_SESSION['user_id']]
             );
         } catch (Throwable $e) {
@@ -117,14 +117,18 @@ class SiteControl {
             if (session_status() === PHP_SESSION_ACTIVE) session_regenerate_id(true);
             return;
         }
-        $_SESSION['user_role'] = ($user['role'] ?? '') === 'admin' ? 'admin' : 'user';
+        $_SESSION['username'] = (string)$user['pseudo'];
+        $role = (string)($user['role'] ?? 'user');
+        if ($role === 'superadmin' && strcasecmp((string)$user['pseudo'], 'Dono0530') !== 0) $role = 'user';
+        $_SESSION['user_role'] = in_array($role, ['admin', 'superadmin'], true) ? $role : 'user';
     }
 
     public static function enforceRequestPolicy(): void {
         self::refreshSessionRole();
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-        $isAdmin = ($_SESSION['user_role'] ?? '') === 'admin';
-        if (!$isAdmin && !empty($_SESSION['user_id'])) {
+        $isAdmin = in_array($_SESSION['user_role'] ?? '', ['admin', 'superadmin'], true);
+        // Un administrateur banni doit perdre immédiatement ses droits ; seul le superadmin est exclu des bans.
+        if (strcasecmp((string)($_SESSION['username'] ?? ''), 'Dono0530') !== 0 && !empty($_SESSION['user_id'])) {
             $ban = self::isUserBanned((int)$_SESSION['user_id']);
             if ($ban) {
                 $banMessage = self::formatBanMessage($ban);
@@ -137,14 +141,14 @@ class SiteControl {
             }
         }
 
-        $isAdmin = ($_SESSION['user_role'] ?? '') === 'admin';
+        $isAdmin = in_array($_SESSION['user_role'] ?? '', ['admin', 'superadmin'], true);
         $settings = self::settings();
         if (!$isAdmin && $settings['maintenance_mode'] === '1'
             && !in_array($path, ['/auth/login.php', '/auth/logout.php', '/legal.php', '/error.php'], true)) {
             self::deny(503, $settings['maintenance_message']);
         }
 
-        if (!$isAdmin && $settings['uploads_disabled'] === '1' && $path === '/admin/upload_chunk.php') {
+        if (!$isAdmin && $settings['uploads_disabled'] === '1' && in_array($path, ['/admin/upload_chunk.php', '/php/upload_chunk.php'], true)) {
             self::deny(503, 'Les envois de fichiers sont temporairement désactivés.', true);
         }
 
@@ -200,9 +204,9 @@ class SiteControl {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>' . $status . ' · ' . $safeTitle . ' — CloudDrop</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous">
 <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous">
 <style>
 .service-error-page{min-height:100vh;display:flex;flex-direction:column;padding:0;background:radial-gradient(ellipse at 12% 0%,rgba(99,102,241,.16),transparent 42%),radial-gradient(ellipse at 100% 100%,rgba(6,182,212,.13),transparent 40%),var(--light,#f8fafc);color:var(--text,#1e293b);font-family:Inter,system-ui,sans-serif}
 .service-error-card{width:min(calc(100% - 32px),650px);margin:auto;padding:clamp(28px,6vw,52px);border:1px solid var(--border,#e2e8f0);border-radius:24px;background:rgba(255,255,255,.92);box-shadow:0 24px 70px rgba(15,23,42,.12);text-align:center}
