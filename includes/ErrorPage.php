@@ -23,8 +23,8 @@ function render_error_page(int $statusCode): void {
         <meta name="robots" content="noindex, nofollow">
         <title><?= $statusCode ?> · <?= Ui::escape($page['title']) ?> — CloudDrop</title>
         <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-        <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
-        <link href="/css/modern.css?v=20261201-1" rel="stylesheet">
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+        <link href="<?= Ui::asset('/css/modern.css') ?>" rel="stylesheet">
         <style>
             body.error-page { min-height:100vh; margin:0; display:flex; flex-direction:column; padding:0; background:radial-gradient(ellipse at top left,#e0e7ff 0,transparent 45%),radial-gradient(ellipse at bottom right,#cffafe 0,transparent 42%),#f8fafc; color:#0f172a; font-family:Inter,system-ui,sans-serif; }
             .error-card { width:min(calc(100% - 32px),620px); margin:auto; padding:clamp(28px,6vw,56px); border:1px solid rgba(148,163,184,.25); border-radius:28px; background:rgba(255,255,255,.88); box-shadow:0 24px 80px rgba(15,23,42,.12); text-align:center; }
@@ -55,7 +55,7 @@ function render_error_page(int $statusCode): void {
             </div>
         </main>
         <?php require __DIR__ . '/SiteFooter.php'; ?>
-        <script src="/js/theme.js?v=20261125-1"></script>
+        <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
     </body>
     </html>
     <?php

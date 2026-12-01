@@ -18,8 +18,8 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mes liens de partage - CloudDrop</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous" rel="stylesheet">
-    <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
     <style>
         .share-link-row { min-width: 250px; }
         .share-link-row code { overflow-wrap:anywhere; }
@@ -212,7 +212,7 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
         </div>
     </section>
 </main>
-<script src="/js/theme.js?v=20261125-1"></script>
+<script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script>
 function copyShareLink(button) {
     const url = window.location.origin + '/php/share.php?token=' + encodeURIComponent(button.dataset.token);

@@ -205,8 +205,8 @@ class SiteControl {
 <meta name="robots" content="noindex,nofollow">
 <title>' . $status . ' · ' . $safeTitle . ' — CloudDrop</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous">
-<link rel="stylesheet" href="/css/modern.css?v=20261201-1">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hY6hW+ALEwIH" crossorigin="anonymous">
+<link rel="stylesheet" href="' . Ui::asset('/css/modern.css') . '">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
 <style>
 .service-error-page{min-height:100vh;display:flex;flex-direction:column;padding:0;background:radial-gradient(ellipse at 12% 0%,rgba(99,102,241,.16),transparent 42%),radial-gradient(ellipse at 100% 100%,rgba(6,182,212,.13),transparent 40%),var(--light,#f8fafc);color:var(--text,#1e293b);font-family:Inter,system-ui,sans-serif}
 .service-error-card{width:min(calc(100% - 32px),650px);margin:auto;padding:clamp(28px,6vw,52px);border:1px solid var(--border,#e2e8f0);border-radius:24px;background:rgba(255,255,255,.92);box-shadow:0 24px 70px rgba(15,23,42,.12);text-align:center}
@@ -237,7 +237,7 @@ class SiteControl {
 <a class="service-error-secondary" href="/legal.php"><i class="bi bi-info-circle"></i> Informations du service</a>
 </div>
 </main>
-<script src="/js/theme.js?v=20261125-1"></script>' . $sharedFooter . "\n" . '
+<script src="' . Ui::asset('/js/theme.js') . '"></script>' . $sharedFooter . "\n" . '
 </body>
 </html>';
         }

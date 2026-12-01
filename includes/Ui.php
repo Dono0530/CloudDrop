@@ -9,6 +9,17 @@ final class Ui
         return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    public static function asset(string $path): string
+    {
+        $relative = ltrim($path, '/');
+        if ($relative === '' || str_contains($relative, '..') || !preg_match('/^[A-Za-z0-9_./-]+$/', $relative)) {
+            throw new InvalidArgumentException('Chemin de ressource invalide.');
+        }
+        $file = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+        $version = is_file($file) ? (string)filemtime($file) : '1';
+        return '/' . $relative . '?v=' . rawurlencode($version);
+    }
+
     public static function formatDate(?string $value, string $format = 'd/m/Y H:i'): string
     {
         if ($value === null || trim($value) === '') return '—';
