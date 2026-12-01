@@ -18,7 +18,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     <title>Upload - CloudDrop</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="/css/modern.css?v=20261125-2">
+    <link rel="stylesheet" href="/css/modern.css?v=20261201-1">
 </head>
 <body>
 
@@ -66,7 +66,10 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <input type="file" id="fileInput" multiple>
                 <i class="bi bi-cloud-arrow-up-fill upload-icon-bi"></i>
                 <div class="upload-text">Glissez vos fichiers ici</div>
-                <div class="upload-hint">ou cliquez pour parcourir — Max 100 Go par fichier</div>
+                <div class="upload-hint">Glissez les fichiers ici, ou choisissez-les avec le bouton ci-dessous. Max 100 Go par fichier.</div>
+                <button type="button" id="chooseFilesBtn" class="btn-modern btn-outline-modern mt-3">
+                    <i class="bi bi-folder2-open" aria-hidden="true"></i> Choisir des fichiers
+                </button>
             </div>
 
             <!-- File Queue -->
@@ -118,7 +121,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="/js/theme.js?v=20261125-1"></script>
-<script src="/js/upload.js?v=20261125-2"></script>
+<script src="/js/upload.js?v=20261201-1"></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>
 </html>

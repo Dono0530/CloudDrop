@@ -25,28 +25,33 @@ $siteHeaderLoggedIn = Auth::isLoggedIn();
 $siteHeaderIsAdmin = Auth::isAdmin();
 ?>
 <nav class="navbar-drive" aria-label="Navigation principale">
-    <div class="container-fluid px-4 d-flex align-items-center flex-wrap gap-2">
-        <a class="navbar-brand" href="/index.php"><i class="bi bi-cloud-fill"></i> CloudDrop</a>
-        <div class="site-nav-links d-flex align-items-center gap-1">
-            <a href="/index.php" class="nav-link<?= $siteHeaderActive('home') ?>"><i class="bi bi-house"></i> Accueil</a>
-            <?php if ($siteHeaderLoggedIn): ?>
-                <a href="/php/dashboard.php" class="nav-link<?= $siteHeaderActive('dashboard') ?>"><i class="bi bi-speedometer2"></i> Dashboard</a>
-                <a href="/php/upload.php" class="nav-link<?= $siteHeaderActive('upload') ?>"><i class="bi bi-cloud-arrow-up"></i> Upload</a>
-                <a href="/php/download.php" class="nav-link<?= $siteHeaderActive('files') ?>"><i class="bi bi-folder2-open"></i> Fichiers</a>
-                <a href="/php/shares.php" class="nav-link<?= $siteHeaderActive('shares') ?>"><i class="bi bi-link-45deg"></i> Mes liens</a>
-                <a href="/php/profile.php" class="nav-link<?= $siteHeaderActive('profile') ?>"><i class="bi bi-person"></i> Profil</a>
-                <?php if ($siteHeaderIsAdmin): ?>
-                    <a href="/admin/index.php" class="nav-link<?= $siteHeaderActive('admin') ?>"><i class="bi bi-shield-lock"></i> Admin</a>
+    <div class="container-fluid px-3 px-md-4 d-flex align-items-center gap-2">
+        <a class="navbar-brand" href="/index.php"><i class="bi bi-cloud-fill" aria-hidden="true"></i> CloudDrop</a>
+        <details class="site-nav-menu">
+            <summary class="site-nav-toggle" aria-label="Ouvrir ou fermer le menu de navigation">
+                <i class="bi bi-list" aria-hidden="true"></i><span>Menu</span>
+            </summary>
+            <div class="site-nav-links">
+                <a href="/index.php" class="nav-link<?= $siteHeaderActive('home') ?>"><i class="bi bi-house" aria-hidden="true"></i> Accueil</a>
+                <?php if ($siteHeaderLoggedIn): ?>
+                    <a href="/php/dashboard.php" class="nav-link<?= $siteHeaderActive('dashboard') ?>"><i class="bi bi-speedometer2" aria-hidden="true"></i> Dashboard</a>
+                    <a href="/php/upload.php" class="nav-link<?= $siteHeaderActive('upload') ?>"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload</a>
+                    <a href="/php/download.php" class="nav-link<?= $siteHeaderActive('files') ?>"><i class="bi bi-folder2-open" aria-hidden="true"></i> Fichiers</a>
+                    <a href="/php/shares.php" class="nav-link<?= $siteHeaderActive('shares') ?>"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens</a>
+                    <a href="/php/profile.php" class="nav-link<?= $siteHeaderActive('profile') ?>"><i class="bi bi-person" aria-hidden="true"></i> Profil</a>
+                    <?php if ($siteHeaderIsAdmin): ?>
+                        <a href="/admin/index.php" class="nav-link<?= $siteHeaderActive('admin') ?>"><i class="bi bi-shield-lock" aria-hidden="true"></i> Admin</a>
+                    <?php endif; ?>
+                    <form method="POST" action="/auth/logout.php" class="site-nav-logout">
+                        <?= Auth::csrfField() ?>
+                        <button type="submit" class="nav-link nav-link-cta"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Déconnexion</button>
+                    </form>
+                <?php else: ?>
+                    <a href="/auth/login.php" class="nav-link nav-link-cta<?= $siteHeaderActive('login') ?>"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Connexion</a>
+                    <a href="/auth/register.php" class="btn-modern btn-outline-modern btn-sm<?= $siteHeaderActive('register') ?>"><i class="bi bi-person-plus" aria-hidden="true"></i> S'inscrire</a>
                 <?php endif; ?>
-                <form method="POST" action="/auth/logout.php" class="site-nav-logout">
-                    <?= Auth::csrfField() ?>
-                    <button type="submit" class="nav-link nav-link-cta"><i class="bi bi-box-arrow-right"></i> Déconnexion</button>
-                </form>
-            <?php else: ?>
-                <a href="/auth/login.php" class="nav-link nav-link-cta<?= $siteHeaderActive('login') ?>"><i class="bi bi-box-arrow-in-right"></i> Connexion</a>
-                <a href="/auth/register.php" class="btn-modern btn-outline-modern btn-sm<?= $siteHeaderActive('register') ?>"><i class="bi bi-person-plus"></i> S'inscrire</a>
-            <?php endif; ?>
-            <button class="theme-toggle" onclick="toggleTheme()" title="Changer de thème" aria-label="Changer de thème"></button>
-        </div>
+                <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Changer de thème" aria-label="Changer de thème"></button>
+            </div>
+        </details>
     </div>
 </nav>

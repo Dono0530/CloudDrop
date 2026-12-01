@@ -9,5 +9,4 @@
         <a href="/legal.php">Informations légales</a>
         <a href="/legal.php#credits">Crédits</a>
     </nav>
-    <div class="site-footer-copy">© <?= date('Y') ?> CloudDrop</div>
 </footer>

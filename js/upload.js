@@ -270,6 +270,7 @@ class UploadQueue {
 document.addEventListener('DOMContentLoaded', () => {
     const dropZone       = document.getElementById('dropZone');
     const fileInput      = document.getElementById('fileInput');
+    const chooseFilesBtn = document.getElementById('chooseFilesBtn');
     const visibilitySelect = document.getElementById('visibilitySelect');
     const fileQueue      = document.getElementById('fileQueue');
     const uploadBtn      = document.getElementById('uploadBtn');
@@ -290,6 +291,7 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadsDisabled = Boolean(disabled);
         uploadDisabledNotice.hidden = !uploadsDisabled;
         fileInput.disabled = uploadsDisabled;
+        if (chooseFilesBtn) chooseFilesBtn.disabled = uploadsDisabled;
         dropZone.classList.toggle('upload-disabled', uploadsDisabled);
         dropZone.setAttribute('aria-disabled', uploadsDisabled ? 'true' : 'false');
         uploadBtn.disabled = uploadsDisabled || isUploading || queue.items.length === 0;
@@ -327,6 +329,10 @@ document.addEventListener('DOMContentLoaded', () => {
         ev.preventDefault(); dropZone.classList.remove('dragover');
     }));
     dropZone.addEventListener('drop', e => { addFiles(Array.from(e.dataTransfer.files)); });
+    chooseFilesBtn?.addEventListener('click', event => {
+        event.stopPropagation();
+        if (!uploadsDisabled) fileInput.click();
+    });
     fileInput.addEventListener('change', () => { addFiles(Array.from(fileInput.files)); fileInput.value = ''; });
 
     function addFiles(files) {
