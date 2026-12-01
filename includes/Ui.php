@@ -12,7 +12,7 @@ final class Ui
     public static function asset(string $path): string
     {
         $relative = ltrim($path, '/');
-        if ($relative === '' || str_contains($relative, '..') || !preg_match('/^[A-Za-z0-9_./-]+$/', $relative)) {
+        if ($relative === '' || str_contains($relative, '..') || !preg_match('~\A[A-Za-z0-9_./-]+\z~', $relative)) {
             throw new InvalidArgumentException('Chemin de ressource invalide.');
         }
         $file = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);

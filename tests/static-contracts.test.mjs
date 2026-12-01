@@ -83,3 +83,15 @@ test('les bibliothèques Bootstrap chargées depuis le CDN ont une empreinte SRI
     }
   }
 });
+
+test('Ui::asset valide les chemins avec des slashs sans erreur de délimiteur PCRE', () => {
+  const ui = source('includes/Ui.php');
+  assert.ok(ui.includes("preg_match('~"));
+  assert.ok(ui.includes('[A-Za-z0-9_./-]+'));
+});
+
+test('les pages PHP démarrent sans BOM avant l’initialisation de session', () => {
+  const files = ['index.php', 'auth/login.php', 'auth/register.php', 'php/dashboard.php',
+    'php/download.php', 'php/preview.php', 'php/profile.php', 'php/upload.php'];
+  for (const file of files) assert.notEqual(source(file).charCodeAt(0), 0xFEFF, file);
+});

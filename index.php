@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * PAGE D'ACCUEIL - CloudDrop
  */

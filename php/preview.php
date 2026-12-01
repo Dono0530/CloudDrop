@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * PREVIEW - Aperçu de fichiers (images, PDF, vidéo, audio, texte)
  * Les fichiers sont servis via PHP pour éviter les restrictions .htaccess

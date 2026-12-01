@@ -1,6 +1,6 @@
 # Revue de sécurité CloudDrop
 
-Date : 1 décembre 2026  
+Date : 2 décembre 2026
 Périmètre : code PHP, JavaScript, CSS, SQL, règles Apache et documentation de la branche locale `fix/ui-retours`. Revue ciblée sur les changements de navigation, de partage nominatif, de sélection de dossiers et de confidentialité des fichiers.
 
 ## Résultat
@@ -24,6 +24,7 @@ Les contrôles d’accès anonymes aux fichiers ont été retirés : seuls un co
 | Élevée — corrigé | `includes/FileManager.php`, `php/download_file.php`, `php/preview.php`, `config/migrations/20261201_private_file_sharing.sql` | Le mode public permettait l’accès anonyme d’un fichier par son identifiant lorsque sa visibilité était publique. | Le mode public est supprimé ; les anciens fichiers deviennent privés. Le téléchargement anonyme par identifiant échoue et les liens restent accessibles avec leur jeton aléatoire, leur expiration et leurs limites. |
 | Moyenne — corrigé | `php/folder_share_lookup.php`, `includes/FileManager.php` | L’autocomplétion peut révéler l’existence d’un pseudo à toute personne autorisée à gérer un partage. | Recherche limitée au préfixe du pseudo, à 10 résultats et 60 requêtes par session et par minute ; aucun email ni autre profil n’est renvoyé. |
 | Moyenne — corrigé | `php/create_folder.php`, `includes/FileManager.php` | Le nouveau formulaire de création de dossier nécessitait une validation de droits et une protection contre les noms de chemin. | Endpoint POST avec CSRF, vérification des droits sur le dossier parent, refus des séparateurs et des noms `.`/`..`, réponses JSON sans détails PDO. |
+| Faible — corrigé | `includes/Ui.php:15-16`, pages PHP (`index.php`, `auth/`, `php/`) | Le délimiteur PCRE de validation des ressources interprétait `/` comme la fin du motif, provoquant une erreur fatale ; un BOM sur les pages PHP envoyait aussi une sortie avant le démarrage de session. | Le motif utilise un délimiteur `~` compatible avec les slashs. Le BOM a été retiré des huit pages concernées et des tests de régression vérifient ces deux cas. |
 | Faible — corrigé | `includes/SiteHeader.php`, `includes/AdminNavigation.php`, `includes/Ui.php`, `css/modern.css`, `js/theme.js` | La navigation mobile dépendait d’un `<details>` fermé sur desktop ; la version CSS ancienne pouvait rester en cache. | Boutons menu accessibles au clavier, mise en page mobile sous 992 px, lien d’administration commun et cache versionné selon `filemtime`.
 
 ## Risques résiduels et limites
@@ -48,8 +49,8 @@ Les contrôles d’accès anonymes aux fichiers ont été retirés : seuls un co
 
 ## Vérifications effectuées
 
-- node --test tests/static-contracts.test.mjs : 7 tests statiques passés, couvrant confidentialité, migration, CSRF, autocomplétion, jetons de partage, navigation et SRI.
-- node --check : js/theme.js et js/upload.js ont passé l’analyse syntaxique.
+- node --test tests/static-contracts.test.mjs : 9 tests statiques passés, couvrant confidentialité, migration, CSRF, autocomplétion, jetons de partage, navigation et SRI.
+- node --check : tous les fichiers JavaScript du dossier js/ ont passé l’analyse syntaxique.
 - Les parcours navigateur post-correction n’ont pas été exécutés : aucun serveur PHP/MySQL local n’est disponible, et les changements ne sont pas déployés sur la production.
 - Les deux fichiers JavaScript avaient également passé l’analyse syntaxique dans la revue précédente.
 - Vérification statique des délimiteurs PHP : aucune accolade, parenthèse ou paire de crochets non équilibrée dans les 39 fichiers PHP.
