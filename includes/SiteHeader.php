@@ -27,11 +27,11 @@ $siteHeaderIsAdmin = Auth::isAdmin();
 <nav class="navbar-drive" aria-label="Navigation principale">
     <div class="container-fluid px-3 px-md-4 d-flex align-items-center gap-2">
         <a class="navbar-brand" href="/index.php"><i class="bi bi-cloud-fill" aria-hidden="true"></i> CloudDrop</a>
-        <details class="site-nav-menu">
-            <summary class="site-nav-toggle" aria-label="Ouvrir ou fermer le menu de navigation">
+        <div class="site-nav-menu">
+            <button type="button" class="site-nav-toggle" aria-label="Ouvrir le menu de navigation" aria-expanded="false" aria-controls="siteNavLinks">
                 <i class="bi bi-list" aria-hidden="true"></i><span>Menu</span>
-            </summary>
-            <div class="site-nav-links">
+            </button>
+            <div id="siteNavLinks" class="site-nav-links">
                 <a href="/index.php" class="nav-link<?= $siteHeaderActive('home') ?>"><i class="bi bi-house" aria-hidden="true"></i> Accueil</a>
                 <?php if ($siteHeaderLoggedIn): ?>
                     <a href="/php/dashboard.php" class="nav-link<?= $siteHeaderActive('dashboard') ?>"><i class="bi bi-speedometer2" aria-hidden="true"></i> Dashboard</a>
@@ -52,6 +52,6 @@ $siteHeaderIsAdmin = Auth::isAdmin();
                 <?php endif; ?>
                 <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Changer de thème" aria-label="Changer de thème"></button>
             </div>
-        </details>
+        </div>
     </div>
 </nav>

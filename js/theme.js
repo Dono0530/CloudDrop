@@ -32,6 +32,25 @@ function updateThemeIcon(theme) {
 
 document.addEventListener('DOMContentLoaded', () => {
     updateThemeIcon(document.documentElement.getAttribute('data-theme') || 'light');
+
+    const bindMenu = (buttonSelector, containerSelector) => {
+        document.querySelectorAll(buttonSelector).forEach(button => {
+            const container = button.closest(containerSelector);
+            if (!container) return;
+            const close = () => { container.classList.remove('is-open'); button.setAttribute('aria-expanded', 'false'); };
+            button.addEventListener('click', () => {
+                const open = container.classList.toggle('is-open');
+                button.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+            container.querySelectorAll('a').forEach(link => link.addEventListener('click', close));
+            document.addEventListener('click', event => { if (!container.contains(event.target)) close(); });
+            document.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && container.classList.contains('is-open')) { close(); button.focus(); }
+            });
+        });
+    };
+    bindMenu('.site-nav-toggle', '.site-nav-menu');
+    bindMenu('.admin-section-toggle', '.admin-section-menu');
 });
 
 // ═══════════════════════════════════════════════════════════════
