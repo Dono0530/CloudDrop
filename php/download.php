@@ -422,19 +422,25 @@ $sortLabels = [
             </div>
             <div class="modal-body">
                 <p id="shareFileName" style="font-weight:500;"></p>
-                <div class="form-group-modern">
-                    <label>Durée de validité</label>
-                    <select id="shareExpiry" class="form-control-modern">
-                        <option value="1">1 heure</option>
-                        <option value="24" selected>24 heures</option>
-                        <option value="168">7 jours</option>
-                        <option value="720">30 jours</option>
-                    </select>
-                </div>
-                <div class="form-group-modern">
-                    <label for="shareCustomExpiry">Ou choisir une date et une heure de fin</label>
-                    <input type="datetime-local" id="shareCustomExpiry" class="form-control-modern" aria-describedby="shareCustomExpiryHelp">
-                    <small id="shareCustomExpiryHelp" class="text-muted">Facultatif. Une date personnalisée remplace la durée choisie ci-dessus.</small>
+                <div class="share-expiry-picker" data-share-expiry-picker>
+                    <div class="share-expiry-mode" aria-label="Type d'expiration">
+                        <button type="button" data-expiry-mode="preset"><i class="bi bi-lightning-charge"></i> Durées rapides</button>
+                        <button type="button" data-expiry-mode="custom"><i class="bi bi-calendar-event"></i> Date précise</button>
+                    </div>
+                    <div data-expiry-panel="preset">
+                        <label for="shareExpiry">Durée de validité</label>
+                        <select id="shareExpiry" class="form-control-modern">
+                            <option value="1">1 heure</option>
+                            <option value="24" selected>24 heures</option>
+                            <option value="168">7 jours</option>
+                            <option value="720">30 jours</option>
+                        </select>
+                    </div>
+                    <div data-expiry-panel="custom" hidden>
+                        <label for="shareCustomExpiry">Date et heure de fin</label>
+                        <div class="share-expiry-date-field"><i class="bi bi-calendar2-week" aria-hidden="true"></i><input type="datetime-local" id="shareCustomExpiry" class="form-control-modern" aria-describedby="shareCustomExpiryHelp" disabled></div>
+                        <small id="shareCustomExpiryHelp">Choisis l’instant exact où le lien doit expirer.</small>
+                    </div>
                 </div>
                 <div class="form-group-modern">
                     <label for="sharePassword">Mot de passe (facultatif, 8 caractères minimum)</label>
@@ -470,6 +476,7 @@ $sortLabels = [
 
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
+<script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
 <script>
 const folderShareModal = document.getElementById('folderShareModal');
 const folderShareRecipient = document.getElementById('folderShareRecipient');

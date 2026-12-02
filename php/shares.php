@@ -77,10 +77,22 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="update_share_expiry">
                                     <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
-                                    <select name="expiry_hours" class="form-control-modern" aria-label="Nouvelle durée du lien">
-                                        <?php foreach ($durations as $hours => $label): ?><option value="<?= $hours ?>"><?= Ui::escape($label) ?></option><?php endforeach; ?>
-                                    </select>
-                                    <input type="datetime-local" name="custom_expiry_at" class="form-control-modern share-custom-expiry" min="<?= $customExpiryMin ?>" max="<?= $customExpiryMax ?>" aria-label="Date et heure de fin personnalisées" title="Une date personnalisée remplace la durée choisie">
+                                    <div class="share-expiry-picker" data-share-expiry-picker>
+                                        <div class="share-expiry-mode" aria-label="Type de nouvelle expiration">
+                                            <button type="button" data-expiry-mode="preset"><i class="bi bi-lightning-charge"></i> Rapide</button>
+                                            <button type="button" data-expiry-mode="custom"><i class="bi bi-calendar-event"></i> Date précise</button>
+                                        </div>
+                                        <div data-expiry-panel="preset">
+                                            <label class="visually-hidden" for="shareDuration<?= (int)$share['id'] ?>">Nouvelle durée</label>
+                                            <select id="shareDuration<?= (int)$share['id'] ?>" name="expiry_hours" class="form-control-modern">
+                                                <?php foreach ($durations as $hours => $label): ?><option value="<?= $hours ?>"><?= Ui::escape($label) ?></option><?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div data-expiry-panel="custom" hidden>
+                                            <label class="visually-hidden" for="shareCustomExpiry<?= (int)$share['id'] ?>">Date et heure de fin personnalisées</label>
+                                            <div class="share-expiry-date-field"><i class="bi bi-calendar2-week" aria-hidden="true"></i><input id="shareCustomExpiry<?= (int)$share['id'] ?>" type="datetime-local" name="custom_expiry_at" class="form-control-modern" min="<?= $customExpiryMin ?>" max="<?= $customExpiryMax ?>" disabled></div>
+                                        </div>
+                                    </div>
                                     <button class="btn-modern btn-outline-modern btn-sm" type="submit">Modifier durée</button>
                                 </form>
                             <?php endif; ?>
@@ -195,6 +207,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
     </section>
 </main>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
+<script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
 <script>
 function copyShareLink(button) {
     const url = window.location.origin + '/php/share.php?token=' + encodeURIComponent(button.dataset.token);

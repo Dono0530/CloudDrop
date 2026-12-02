@@ -135,7 +135,12 @@ test('les liens acceptent une échéance personnalisée avec des limites côté 
   assert.match(actions, /custom_expiry_at/);
   for (const file of ['php/download.php', 'php/dashboard.php', 'php/shares.php']) {
     assert.match(source(file), /custom_expiry_at|shareCustomExpiry/, file);
+    assert.match(source(file), /data-share-expiry-picker/, file);
   }
+  const picker = source('js/share-expiry.js');
+  assert.match(picker, /presetInput\.disabled = custom/);
+  assert.match(picker, /customInput\.disabled = !custom/);
+  assert.match(source('css/modern.css'), /\.share-expiry-mode/);
 });
 
 test('l’aperçu d’un lien partagé utilise un lecteur adapté au fichier', () => {

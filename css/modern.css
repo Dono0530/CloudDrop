@@ -1616,14 +1616,90 @@ select.form-control-modern {
     gap: 0.45rem;
 }
 
-.share-expiry-form .form-control-modern {
-    width: auto;
-    min-width: 8.4rem;
-    padding: 0.45rem 2rem 0.45rem 0.65rem;
+.share-expiry-picker {
+    width: min(100%, 27rem);
+    padding: 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--light-2);
 }
 
-.share-expiry-form .share-custom-expiry {
-    min-width: 13.5rem;
+.share-expiry-picker > div + div {
+    margin-top: 0.55rem;
+}
+
+.share-expiry-picker label {
+    display: block;
+    margin: 0 0 0.3rem;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.share-expiry-picker small {
+    display: block;
+    margin-top: 0.35rem;
+    color: var(--text-muted);
+    font-size: 0.76rem;
+}
+
+.share-expiry-mode {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.25rem;
+    padding: 0.22rem;
+    border-radius: calc(var(--radius-sm) - 2px);
+    background: var(--light-3);
+}
+
+.share-expiry-mode button {
+    min-height: 2.25rem;
+    padding: 0.35rem 0.55rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-weight: 650;
+    transition: var(--transition);
+}
+
+.share-expiry-mode button:hover,
+.share-expiry-mode button.is-active {
+    background: var(--primary);
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(79, 70, 229, 0.22);
+}
+
+.share-expiry-picker .form-control-modern {
+    min-width: 0;
+    padding: 0.48rem 0.75rem;
+}
+
+.share-expiry-date-field {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--light);
+}
+
+.share-expiry-date-field:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+}
+
+.share-expiry-date-field i {
+    color: var(--primary);
+}
+
+.share-expiry-date-field .form-control-modern {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
 }
 
 .share-management-details {
@@ -1740,6 +1816,7 @@ select.form-control-modern {
     .share-management-actions .btn-modern,
     .share-management-actions form,
     .share-management-actions form .btn-modern,
+    .share-expiry-form .share-expiry-picker,
     .share-expiry-form .form-control-modern {
         width: 100%;
     }
