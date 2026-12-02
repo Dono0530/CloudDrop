@@ -84,6 +84,7 @@ test('les filtres de fichiers utilisent une interface dédiée et responsive', (
   assert.match(files, /js\/file-filters\.js/);
   assert.match(files, /Réinitialiser/);
   assert.match(css, /\.file-filters-grid/);
+  assert.match(css, /\.file-filters-card\s*\{[^}]*z-index:\s*10/s);
   assert.match(css, /\.file-filter-select/);
   const filterScript = source('js/file-filters.js');
   assert.match(filterScript, /aria-haspopup/);
