@@ -68,6 +68,24 @@ test('le dashboard inclut les fichiers accessibles dans les dossiers partagés',
   assert.match(manager, /f\.folder_id IN \(SELECT id FROM shared_folders\)/);
 });
 
+test('l’accueil applique les mêmes droits de visibilité aux administrateurs', () => {
+  const home = source('index.php');
+  assert.match(home, /if \(\$loggedIn\) \{\s*\$recentFilters\['visible_to_user_id'\]/);
+  assert.doesNotMatch(home, /\$loggedIn && !\$isAdmin/);
+});
+
+test('les filtres de fichiers utilisent une interface dédiée et responsive', () => {
+  const files = source('php/download.php');
+  const css = source('css/modern.css');
+  assert.match(files, /file-filters-grid/);
+  assert.match(files, /fileSort/);
+  assert.match(files, /fileExtension/);
+  assert.match(files, /Réinitialiser/);
+  assert.match(css, /\.file-filters-grid/);
+  assert.match(css, /\.file-filter-actions/);
+  assert.match(css, /@media \(max-width: 575\.98px\)/);
+});
+
 test('les menus mobiles utilisent les mêmes points de rupture et des contrôles accessibles', () => {
   const css = source('css/modern.css');
   const header = source('includes/SiteHeader.php');

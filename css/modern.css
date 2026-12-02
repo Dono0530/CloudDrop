@@ -966,6 +966,117 @@ select.form-control-modern {
     background: var(--primary-bg);
 }
 
+/* ── FILTRES DE FICHIERS ───────────────────────────────────── */
+.file-filters-card {
+    overflow: visible;
+}
+
+.file-filters {
+    display: grid;
+    gap: 1rem;
+}
+
+.file-filters-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.file-filters-heading h2 {
+    margin: .15rem 0 0;
+    color: var(--text);
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.file-filters-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    color: var(--primary);
+    font-size: .78rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.file-filters-grid {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1.6fr) minmax(10rem, 1fr) minmax(10rem, 1fr) auto;
+    align-items: end;
+    gap: .85rem;
+    padding: .85rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--light-2) 88%, transparent);
+}
+
+.file-filter-field {
+    display: grid;
+    gap: .38rem;
+    min-width: 0;
+}
+
+.file-filter-field label {
+    color: var(--text-muted);
+    font-size: .78rem;
+    font-weight: 650;
+}
+
+.file-filter-field .form-control-modern,
+.file-filter-actions .btn-modern {
+    min-height: 44px;
+}
+
+.file-filter-actions {
+    display: flex;
+}
+
+.file-filter-actions .btn-modern {
+    white-space: nowrap;
+}
+
+@media (max-width: 991.98px) {
+    .file-filters-grid {
+        grid-template-columns: minmax(12rem, 1fr) minmax(10rem, 1fr);
+    }
+
+    .file-filter-search {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .file-filters-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .file-filters-heading .btn-modern {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .file-filters-grid {
+        grid-template-columns: 1fr;
+        padding: .75rem;
+    }
+
+    .file-filter-search {
+        grid-column: auto;
+    }
+
+    .file-filter-actions,
+    .file-filter-actions .btn-modern {
+        width: 100%;
+    }
+
+    .file-filter-actions .btn-modern {
+        justify-content: center;
+    }
+}
+
 /* ── EMPTY STATE ────────────────────────────────────────────── */
 .empty-state {
     text-align: center;

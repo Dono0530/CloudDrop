@@ -44,6 +44,8 @@ $sortLabels = [
     'name_asc' => 'Nom A-Z', 'name_desc' => 'Nom Z-A',
     'size_desc' => 'Plus gros', 'size_asc' => 'Plus petit',
 ];
+$hasActiveFilters = $search !== '' || $ext !== '' || $sort !== 'date_desc';
+$resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 
 ?>
 <!DOCTYPE html>
@@ -141,36 +143,52 @@ $sortLabels = [
     <?php endif; ?>
 
     <!-- Filtres -->
-    <div class="card-modern mb-4 fade-in fade-in-delay-1">
+    <div class="card-modern mb-4 fade-in fade-in-delay-1 file-filters-card">
         <div class="card-body-modern">
-            <form method="GET" class="row g-3 align-items-end">
+            <form method="GET" class="file-filters">
                 <?php if ($folderId): ?><input type="hidden" name="folder" value="<?= $folderId ?>"><?php endif; ?>
-                <div class="col-md-4">
-                    <div class="search-bar">
-                        <span class="search-icon"><i class="bi bi-search"></i></span>
-                        <input type="text" name="q" class="form-control-modern" placeholder="Rechercher un fichier..."
-                               value="<?= Ui::escape($search) ?>" style="padding-left:2.5rem;">
+                <div class="file-filters-heading">
+                    <div>
+                        <span class="file-filters-kicker"><i class="bi bi-sliders2" aria-hidden="true"></i> Organisation</span>
+                        <h2>Rechercher et trier</h2>
                     </div>
+                    <?php if ($hasActiveFilters): ?>
+                        <a href="<?= Ui::escape($resetFiltersUrl) ?>" class="btn-modern btn-ghost btn-sm">
+                            <i class="bi bi-x-circle" aria-hidden="true"></i> Réinitialiser
+                        </a>
+                    <?php endif; ?>
                 </div>
-                <div class="col-md-3">
-                    <select name="sort" class="form-control-modern">
+                <div class="file-filters-grid">
+                    <div class="file-filter-field file-filter-search">
+                        <label for="fileSearch">Nom du fichier</label>
+                        <div class="search-bar">
+                            <span class="search-icon"><i class="bi bi-search" aria-hidden="true"></i></span>
+                            <input id="fileSearch" type="search" name="q" class="form-control-modern" placeholder="Rechercher un fichier..."
+                                   value="<?= Ui::escape($search) ?>" style="padding-left:2.5rem;">
+                        </div>
+                    </div>
+                    <div class="file-filter-field">
+                        <label for="fileSort">Trier par</label>
+                        <select id="fileSort" name="sort" class="form-control-modern">
                         <?php foreach ($sortLabels as $val => $label): ?>
                             <option value="<?= $val ?>" <?= $sort === $val ? 'selected' : '' ?>><?= $label ?></option>
                         <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <select name="ext" class="form-control-modern">
+                        </select>
+                    </div>
+                    <div class="file-filter-field">
+                        <label for="fileExtension">Type de fichier</label>
+                        <select id="fileExtension" name="ext" class="form-control-modern">
                         <option value="">Tous les types</option>
                         <?php foreach ($extensions as $e): ?>
                             <option value="<?= Ui::escape($e['file_extension']) ?>" <?= $ext === $e['file_extension'] ? 'selected' : '' ?>>
                                 .<?= Ui::escape($e['file_extension']) ?> (<?= $e['count'] ?>)
                             </option>
                         <?php endforeach; ?>
-                    </select>
-                </div>
-                <div class="col-md-2">
-                    <button type="submit" class="btn-modern btn-primary-modern w-100"><i class="bi bi-funnel"></i> Filtrer</button>
+                        </select>
+                    </div>
+                    <div class="file-filter-actions">
+                        <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-funnel" aria-hidden="true"></i> Appliquer</button>
+                    </div>
                 </div>
             </form>
         </div>

@@ -6,13 +6,14 @@ require_once __DIR__ . '/config/init.php';
 require_once __DIR__ . '/includes/Auth.php';
 
 $loggedIn = Auth::isLoggedIn();
-$isAdmin = Auth::isAdmin();
 
 require_once __DIR__ . '/includes/FileManager.php';
 $fm = new FileManager();
 $stats = $fm->getGlobalStats();
 $recentFilters = ['limit' => 5, 'sort' => 'date_desc'];
-if ($loggedIn && !$isAdmin) {
+// Le rôle admin ne donne pas accès aux fichiers privés : l'accueil respecte
+// donc exactement les mêmes droits que la page « Fichiers ».
+if ($loggedIn) {
     $recentFilters['visible_to_user_id'] = (int)$_SESSION['user_id'];
 }
 $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
