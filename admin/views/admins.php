@@ -4,7 +4,7 @@
         <div class="card-header-modern"><i class="bi bi-person-plus" aria-hidden="true"></i> Ajouter un administrateur</div>
         <div class="card-body-modern">
             <p class="text-muted">Choisissez un utilisateur existant, puis confirmez avec votre mot de passe. Le compte ne peut pas s’auto-promouvoir.</p>
-            <form method="POST" action="/admin/index.php?tab=admins" class="row g-3 align-items-end">
+            <form method="POST" action="/admin/index.php?tab=admins" class="row g-3 align-items-end" data-superadmin-password data-superadmin-title="Confirmer la promotion" data-superadmin-message="Saisissez votre mot de passe super-admin pour accorder les droits d’administration.">
                 <?= Auth::csrfField() ?>
                 <input type="hidden" name="action" value="change_user_role">
                 <input type="hidden" name="role" value="admin">
@@ -17,11 +17,7 @@
                         <?php endforeach; ?>
                     </datalist>
                 </div>
-                <div class="col-12 col-md-5">
-                    <label class="form-label" for="adminCurrentPassword">Votre mot de passe</label>
-                    <input id="adminCurrentPassword" type="password" name="current_password" class="form-control-modern" autocomplete="current-password" required>
-                </div>
-                <div class="col-12 col-md-2"><button class="btn-modern btn-primary-modern w-100" type="submit"><i class="bi bi-shield-plus"></i> Promouvoir</button></div>
+                <div class="col-12 col-md-7"><button class="btn-modern btn-primary-modern w-100" type="submit"><i class="bi bi-shield-plus"></i> Promouvoir</button></div>
             </form>
         </div>
     </div>
@@ -41,12 +37,11 @@
                             <td data-label="Création"><?= Ui::formatDate($user['created_at'], 'd/m/Y H:i') ?></td>
                             <td data-label="Action">
                                 <?php if ($user['role'] === 'admin'): ?>
-                                    <form method="POST" action="/admin/index.php?tab=admins" class="d-flex flex-wrap gap-2" onsubmit="return confirm('Retirer les droits administrateur de ce compte ?');">
+                                    <form method="POST" action="/admin/index.php?tab=admins" class="d-flex flex-wrap gap-2" data-superadmin-password data-superadmin-title="Retirer les droits administrateur" data-superadmin-message="Saisissez votre mot de passe super-admin pour confirmer le retrait de ce rôle.">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="change_user_role">
                                         <input type="hidden" name="user_id" value="<?= (int)$user['id'] ?>">
                                         <input type="hidden" name="role" value="user">
-                                        <input type="password" name="current_password" class="form-control-modern" autocomplete="current-password" placeholder="Votre mot de passe" required>
                                         <button class="btn-modern btn-ghost btn-sm text-danger" type="submit"><i class="bi bi-person-dash"></i> Retirer le rôle</button>
                                     </form>
                                 <?php else: ?><span class="badge-modern badge-success">Compte protégé</span><?php endif; ?>

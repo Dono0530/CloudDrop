@@ -29,11 +29,10 @@
                                     </a>
                                 <?php endif; ?>
                                 <?php if (Auth::isSuperAdmin() && (int)$u['id'] !== (int)$_SESSION['user_id'] && $u['role'] !== 'super_admin'): ?>
-                                    <form method="POST" action="/admin/index.php?tab=users" onsubmit="return confirm('Supprimer ce compte et les données associées ?');">
+                                    <form method="POST" action="/admin/index.php?tab=users" data-superadmin-password data-superadmin-title="Supprimer ce compte" data-superadmin-message="Cette action supprime le compte et ses données associées. Saisissez votre mot de passe super-admin pour confirmer.">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="delete_user">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                                        <input type="password" name="current_password" class="form-control-modern mb-1" autocomplete="current-password" placeholder="Votre mot de passe" required>
                                         <button type="submit" class="btn-modern btn-ghost btn-sm text-danger"><i class="bi bi-trash3"></i> Supprimer</button>
                                     </form>
                                 <?php elseif ((int)$u['id'] === (int)$_SESSION['user_id']): ?><span class="badge-modern badge-success">Vous</span>

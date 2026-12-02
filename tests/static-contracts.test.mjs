@@ -97,6 +97,20 @@ test('le chiffrement par blocs et le refus d’accès admin sont câblés côté
   assert.match(source('admin/views/files.php'), /sans accès aux noms, contenus, aperçus ni téléchargements/i);
 });
 
+test('les actions super-admin demandent le mot de passe dans une fenêtre dédiée', () => {
+  const admin = source('admin/index.php');
+  const admins = source('admin/views/admins.php');
+  const users = source('admin/views/users.php');
+  const modal = source('includes/SuperAdminPasswordModal.php');
+  assert.match(admin, /SuperAdminPasswordModal\.php/);
+  assert.match(admins, /data-superadmin-password/);
+  assert.match(users, /data-superadmin-password/);
+  assert.doesNotMatch(admins, /type="password"[^>]*name="current_password"/);
+  assert.doesNotMatch(users, /type="password"[^>]*name="current_password"/);
+  assert.match(modal, /pendingForm\.requestSubmit\(\)/);
+  assert.match(modal, /name = 'current_password'/);
+});
+
 test('Ui::asset valide les chemins avec des slashs sans erreur de délimiteur PCRE', () => {
   const ui = source('includes/Ui.php');
   assert.ok(ui.includes("preg_match('~"));

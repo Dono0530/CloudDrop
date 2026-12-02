@@ -213,6 +213,7 @@ $controls = $siteControl->settings();
     <?php require __DIR__ . '/../includes/AdminNavigation.php'; ?>
     <?php require __DIR__ . '/views/' . $tab . '.php'; ?>
 </main>
+<?php require __DIR__ . '/../includes/SuperAdminPasswordModal.php'; ?>
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
