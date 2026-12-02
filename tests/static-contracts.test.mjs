@@ -111,6 +111,20 @@ test('les actions super-admin demandent le mot de passe dans une fenêtre dédi�
   assert.match(modal, /name = 'current_password'/);
 });
 
+test('la gestion des liens de partage reste compacte et responsive', () => {
+  const shares = source('php/shares.php');
+  const css = source('css/modern.css');
+  const linksSection = shares.slice(0, shares.indexOf('Dossiers partagés'));
+  assert.match(linksSection, /share-management-list/);
+  assert.match(linksSection, /Réglages et historique/);
+  assert.match(linksSection, /update_share_expiry/);
+  assert.match(linksSection, /update_share_settings/);
+  assert.match(linksSection, /delete_share/);
+  assert.doesNotMatch(linksSection, /<table class="table-modern">/);
+  assert.match(css, /\.share-management-list/);
+  assert.match(css, /@media \(max-width: 575\.98px\)/);
+});
+
 test('Ui::asset valide les chemins avec des slashs sans erreur de délimiteur PCRE', () => {
   const ui = source('includes/Ui.php');
   assert.ok(ui.includes("preg_match('~"));
