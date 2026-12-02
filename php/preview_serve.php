@@ -6,6 +6,7 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/FileStream.php';
+require_once __DIR__ . '/../includes/UploadPolicy.php';
 
 if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     header('Allow: GET, HEAD');
@@ -31,23 +32,11 @@ try {
 }
 
 $extension = strtolower((string)$file['file_extension']);
-if (in_array($extension, DANGEROUS_EXTENSIONS, true)) render_error_page(403);
-
-$mimeTypes = [
-    'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
-    'gif' => 'image/gif', 'bmp' => 'image/bmp', 'webp' => 'image/webp',
-    'mp4' => 'video/mp4', 'webm' => 'video/webm', 'ogg' => 'video/ogg',
-    'mp3' => 'audio/mpeg', 'wav' => 'audio/wav', 'flac' => 'audio/flac',
-    'pdf' => 'application/pdf',
-    'txt' => 'text/plain; charset=utf-8', 'csv' => 'text/plain; charset=utf-8',
-    'json' => 'text/plain; charset=utf-8', 'xml' => 'text/plain; charset=utf-8',
-    'html' => 'text/plain; charset=utf-8', 'css' => 'text/plain; charset=utf-8',
-    'js' => 'text/plain; charset=utf-8', 'md' => 'text/plain; charset=utf-8',
-];
-if (!isset($mimeTypes[$extension])) render_error_page(403);
+$mime = UploadPolicy::previewMime($extension);
+if ($mime === null) render_error_page(403);
 
 
-header('Content-Type: ' . $mimeTypes[$extension]);
+header('Content-Type: ' . $mime);
 header('Content-Disposition: inline');
 header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');

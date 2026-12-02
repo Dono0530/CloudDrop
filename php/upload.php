@@ -141,7 +141,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <input type="file" id="fileInput" multiple>
                 <i class="bi bi-cloud-arrow-up-fill upload-icon-bi"></i>
                 <div class="upload-text">Glissez vos fichiers ici</div>
-                <div class="upload-hint">Glissez les fichiers ici, ou choisissez-les avec le bouton ci-dessous. Max 100 Go par fichier.</div>
+                <div class="upload-hint">Documents, médias, archives, code et installateurs sont acceptés. Les formats à risque sont uniquement téléchargeables. Max 100 Go par fichier.</div>
                 <button type="button" id="chooseFilesBtn" class="btn-modern btn-outline-modern mt-3">
                     <i class="bi bi-folder2-open" aria-hidden="true"></i> Choisir des fichiers
                 </button>

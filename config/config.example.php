@@ -34,6 +34,12 @@ define('USER_STORAGE_QUOTA', 100 * 1024 * 1024 * 1024); // Quota cumulé par com
 define('CHUNK_SIZE', 10 * 1024 * 1024); // 10 Mo
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
 define('UPLOAD_RESUME_TTL', 300); // Reprise d'un upload interrompu pendant 5 minutes
+// Activez seulement après avoir configuré clamd sur un socket local non exposé.
+define('ANTIVIRUS_ENABLED', false);
+define('ANTIVIRUS_SOCKET', 'unix:///run/clamav/clamd.ctl');
+define('ANTIVIRUS_CONNECT_TIMEOUT', 3);
+define('ANTIVIRUS_TIMEOUT', 30);
+define('ANTIVIRUS_MAX_SCAN_BYTES', MAX_FILE_SIZE); // Doit être <= StreamMaxLength de clamd.
 // Chiffrement applicatif : activez-le seulement après avoir exécuté la migration CLI.
 // La clé est un fichier base64 de 32 octets, hors webroot et hors dépôt Git.
 define('ENCRYPTION_REQUIRED', true);
@@ -43,8 +49,7 @@ define('ENCRYPTION_BLOCK_SIZE', 65536); // 64 Kio, compatible avec les requêtes
 // que depuis son adresse privée réelle. Adaptez cette valeur à votre réseau.
 define('TRUSTED_PROXY_CIDRS', ['192.168.1.96/32']);
 define('UPLOAD_EXTRA_EXTENSIONS', [
-    'avif', 'heic', 'tif', 'tiff', 'webm', 'm4v', '3gp', 'ogg', 'oga', 'm4a', 'aac', 'opus',
-    'tgz', 'bz2', 'xz', 'zst', 'epub', 'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch'
+    // Ajoutez ici un format après lui avoir associé un MIME dans UploadPolicy.php.
 ]);
 define('SHARE_DURATIONS', [1, 24, 168, 720]); // heures
 define('SHARE_MAX_DURATION_HOURS', 8760); // échéance personnalisée : jusqu'à un an
@@ -59,19 +64,13 @@ define('LOGIN_LOCKOUT_TIME', 900);
 define('BCRYPT_COST', 12);
 
 // ── TYPES DE FICHIERS AUTORISÉS ──────────────────────────────────
-define('ALLOWED_EXTENSIONS', [
-    'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
-    'txt', 'csv', 'rtf', 'odt', 'ods',
-    'jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp',
-    'mp3', 'mp4', 'avi', 'mkv', 'mov', 'wav', 'flac',
-    'zip', 'rar', '7z', 'tar', 'gz',
-    'json', 'xml', 'html', 'css', 'js',
-    'py', 'java', 'c', 'cpp', 'h'
-]);
+// UploadPolicy contient déjà les formats étendus courants. Cette liste ajoute
+// seulement des extensions locales après leur validation MIME dans UploadPolicy.
+define('ALLOWED_EXTENSIONS', []);
+define('UPLOAD_BLOCKED_EXTENSIONS', []); // Formats supplémentaires à refuser.
 define('DANGEROUS_EXTENSIONS', [
-    'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'phar',
-    'exe', 'bat', 'cmd', 'sh', 'bash', 'com', 'msi', 'scr', 'vbs', 'wsf', 'ps1',
-    'jsp', 'asp', 'aspx'
+    'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'php8', 'phar',
+    'cgi', 'fcgi', 'jsp', 'asp', 'aspx'
 ]);
 
 define('IMAGE_EXTENSIONS', ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp']);

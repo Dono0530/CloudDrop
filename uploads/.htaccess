@@ -2,6 +2,20 @@
 # Bloquer tout accès HTTP direct, y compris les documents non exécutables.
 Options -Indexes
 
+# Défense en profondeur : aucun fichier déposé ne doit être interprété, même si
+# une règle d'accès était modifiée par erreur.
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag engine off
+</IfModule>
+<FilesMatch "\.(php[0-9]?|phtml|pht|phar|cgi|fcgi|shtml|shtm|asp|aspx|jsp)$">
+    SetHandler none
+    RemoveHandler .php .phtml .pht .phar .cgi .fcgi .shtml .shtm .asp .aspx .jsp
+    RemoveType .php .phtml .pht .phar .cgi .fcgi .shtml .shtm .asp .aspx .jsp
+</FilesMatch>
+
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>

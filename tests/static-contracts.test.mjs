@@ -19,6 +19,26 @@ test('les fichiers ne peuvent plus être rendus publics par l’application', ()
   assert.match(fileManager, /if \(\$userId === null\) return false;/);
 });
 
+test('la politique d’upload accepte largement sans exposer de format serveur ni de prévisualisation risquée', () => {
+  const policy = source('includes/UploadPolicy.php');
+  const upload = source('php/upload_chunk.php');
+  const preview = source('php/preview_serve.php');
+  const sharedPreview = source('php/share_preview.php');
+  assert.match(policy, /SERVER_EXECUTABLE_EXTENSIONS/);
+  assert.match(policy, /'exe'/);
+  assert.match(policy, /'apk'/);
+  assert.match(upload, /UploadPolicy::isForbiddenExtension/);
+  assert.match(upload, /VirusScanner::start/);
+  assert.match(source('includes/VirusScanner.php'), /zINSTREAM\\0/);
+  assert.match(source('includes/VirusScanner.php'), /MalwareDetectedException/);
+  assert.match(preview, /UploadPolicy::previewMime/);
+  assert.match(sharedPreview, /UploadPolicy::previewMime/);
+  assert.doesNotMatch(policy, /'svg'\s*=>\s*'image\/svg\+xml'/);
+  assert.match(source('includes/FileManager.php'), /if \(in_array\(\$ext, \['mp3','wav','flac'\]\)\) return 'audio'/);
+  assert.doesNotMatch(source('includes/FileManager.php'), /\$ext === 'svg'/);
+  assert.match(source('uploads/.htaccess'), /Require all denied/);
+});
+
 test('la migration idempotente privatise les anciennes entrées avant de retirer la colonne', () => {
   const migration = source('config/migrations/20261201_private_file_sharing.sql');
   assert.match(migration, /UPDATE files SET is_public = 0/);

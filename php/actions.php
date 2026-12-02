@@ -7,6 +7,7 @@ require_once __DIR__ . '/../includes/Auth.php';
 
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/FileStream.php';
+require_once __DIR__ . '/../includes/UploadPolicy.php';
 $fm = new FileManager();
 
 // Téléchargement public par lien avec prise en charge des reprises Range.
@@ -34,7 +35,7 @@ if (isset($_GET['share'])) {
         render_error_page(404);
     }
     $extension = strtolower((string)$file['file_extension']);
-    if (in_array($extension, DANGEROUS_EXTENSIONS, true)) render_error_page(403);
+    if (UploadPolicy::isForbiddenExtension($extension)) render_error_page(403);
     $startByte = 0;
     $endByte = max(0, $fileSize - 1);
     $status = 200;

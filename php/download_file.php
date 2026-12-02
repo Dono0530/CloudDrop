@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/FileStream.php';
+require_once __DIR__ . '/../includes/UploadPolicy.php';
 
 if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     header('Allow: GET, HEAD');
@@ -29,7 +30,7 @@ if (!$file || !$fm->canAccessFile(
 }
 
 $extension = strtolower((string)$file['file_extension']);
-if (in_array($extension, DANGEROUS_EXTENSIONS, true)) render_error_page(403);
+if (UploadPolicy::isForbiddenExtension($extension)) render_error_page(403);
 try {
     $realPath = FileStream::resolvePath($file);
     $fileSize = FileStream::plainSize($file, $realPath);

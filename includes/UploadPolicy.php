@@ -4,9 +4,38 @@ declare(strict_types=1);
 /** Validation centralisée des noms, extensions et types MIME des fichiers reçus. */
 final class UploadPolicy
 {
+    /** Formats communs acceptés sans configuration supplémentaire. */
+    private const DEFAULT_ALLOWED_EXTENSIONS = [
+        'pdf', 'doc', 'docx', 'docm', 'xls', 'xlsx', 'xlsm', 'ppt', 'pptx', 'pptm', 'pps', 'ppsx',
+        'txt', 'csv', 'rtf', 'md', 'odt', 'ods', 'odp', 'odg', 'epub', 'mobi',
+        'jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp', 'avif', 'heic', 'heif', 'tif', 'tiff',
+        'mp3', 'wav', 'flac', 'ogg', 'oga', 'm4a', 'aac', 'opus', 'aiff', 'aif', 'amr', 'wma',
+        'mp4', 'm4v', '3gp', 'webm', 'avi', 'mkv', 'mov', 'mpeg', 'mpg', 'mts', 'ts', 'flv', 'wmv',
+        'zip', 'rar', '7z', 'tar', 'tgz', 'gz', 'bz2', 'xz', 'zst', 'cab', 'iso', 'torrent',
+        'json', 'xml', 'html', 'css', 'js', 'ts', 'py', 'java', 'c', 'cpp', 'cc', 'h', 'hpp', 'cs',
+        'go', 'rs', 'rb', 'swift', 'kt', 'lua', 'r', 'dart', 'yaml', 'yml', 'toml', 'ini', 'cfg',
+        'conf', 'log', 'sql', 'diff', 'patch', 'sqlite', 'db', 'parquet', 'ttf', 'otf', 'woff', 'woff2',
+        // Ces formats sont uniquement diffusés comme pièces jointes, jamais prévisualisés.
+        'exe', 'msi', 'msix', 'appx', 'apk', 'dmg', 'pkg', 'deb', 'rpm', 'appimage', 'jar', 'war', 'com', 'scr',
+        'bat', 'cmd', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'psm1', 'vbs', 'vbe', 'wsf', 'wsh',
+    ];
+
+    /** Ces extensions restent toujours interdites, même si le stockage est mal configuré. */
+    private const SERVER_EXECUTABLE_EXTENSIONS = [
+        'php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'pht', 'phtm', 'phar',
+        'cgi', 'fcgi', 'shtml', 'shtm', 'asp', 'aspx', 'asa', 'cfm', 'cfml', 'jsp', 'jspx',
+    ];
+
+    /** Les exécutables clients sont sûrs côté serveur lorsqu'ils restent des pièces jointes. */
+    private const DOWNLOAD_ONLY_EXTENSIONS = [
+        'exe', 'bat', 'cmd', 'sh', 'bash', 'zsh', 'fish', 'com', 'msi', 'msix', 'appx', 'apk', 'dmg',
+        'pkg', 'deb', 'rpm', 'appimage', 'jar', 'war', 'scr', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1',
+    ];
+
     private const TEXT_EXTENSIONS = [
-        'txt', 'csv', 'rtf', 'json', 'xml', 'html', 'css', 'js', 'py', 'java', 'c', 'cpp', 'h',
-        'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch',
+        'txt', 'csv', 'rtf', 'json', 'xml', 'html', 'css', 'js', 'ts', 'py', 'java', 'c', 'cpp', 'cc', 'h', 'hpp',
+        'cs', 'go', 'rs', 'rb', 'swift', 'kt', 'lua', 'r', 'dart', 'sh', 'bash', 'zsh', 'fish', 'bat', 'cmd',
+        'ps1', 'psm1', 'vbs', 'vbe', 'wsf', 'wsh', 'md', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'log', 'sql', 'diff', 'patch',
     ];
 
     /** @var array<string,list<string>> */
@@ -58,12 +87,48 @@ final class UploadPolicy
         'bz2' => ['application/x-bzip2', 'application/bzip2'],
         'xz' => ['application/x-xz', 'application/x-lzma'],
         'zst' => ['application/zstd', 'application/x-zstd'],
+        'docm' => ['application/vnd.ms-word.document.macroenabled.12', 'application/zip'],
+        'xlsm' => ['application/vnd.ms-excel.sheet.macroenabled.12', 'application/zip'],
+        'pptm' => ['application/vnd.ms-powerpoint.presentation.macroenabled.12', 'application/zip'],
+        'pps' => ['application/vnd.ms-powerpoint', 'application/x-ole-storage'],
+        'ppsx' => ['application/vnd.openxmlformats-officedocument.presentationml.slideshow', 'application/zip'],
+        'odg' => ['application/vnd.oasis.opendocument.graphics', 'application/zip'],
+        'mobi' => ['application/x-mobipocket-ebook'],
+        'heif' => ['image/heif', 'image/heic'],
+        'aiff' => ['audio/aiff', 'audio/x-aiff'], 'aif' => ['audio/aiff', 'audio/x-aiff'],
+        'amr' => ['audio/amr'], 'wma' => ['audio/x-ms-wma', 'audio/wma'],
+        'mpeg' => ['video/mpeg'], 'mpg' => ['video/mpeg'], 'mts' => ['video/mp2t'], 'ts' => ['video/mp2t'],
+        'flv' => ['video/x-flv'], 'wmv' => ['video/x-ms-wmv', 'video/wmv'],
+        'cab' => ['application/vnd.ms-cab-compressed', 'application/x-cab'], 'iso' => ['application/x-iso9660-image'],
+        'torrent' => ['application/x-bittorrent'],
+        'sqlite' => ['application/vnd.sqlite3', 'application/x-sqlite3', 'application/octet-stream'],
+        'db' => ['application/vnd.sqlite3', 'application/x-sqlite3', 'application/octet-stream'],
+        'parquet' => ['application/vnd.apache.parquet', 'application/octet-stream'],
+        'ttf' => ['font/ttf', 'application/x-font-ttf'], 'otf' => ['font/otf', 'application/x-font-opentype'],
+        'woff' => ['font/woff', 'application/font-woff'], 'woff2' => ['font/woff2', 'application/font-woff2'],
+        'exe' => ['application/vnd.microsoft.portable-executable', 'application/x-dosexec', 'application/x-msdownload', 'application/octet-stream'],
+        'msi' => ['application/x-msi', 'application/x-ole-storage', 'application/octet-stream'],
+        'msix' => ['application/zip'], 'appx' => ['application/zip'], 'apk' => ['application/zip'],
+        'dmg' => ['application/x-apple-diskimage', 'application/octet-stream'], 'pkg' => ['application/x-xar', 'application/octet-stream'],
+        'deb' => ['application/vnd.debian.binary-package', 'application/x-debian-package', 'application/octet-stream'],
+        'rpm' => ['application/x-rpm', 'application/x-redhat-package-manager', 'application/octet-stream'],
+        'appimage' => ['application/octet-stream', 'application/x-executable'],
+        'jar' => ['application/java-archive', 'application/zip'], 'war' => ['application/java-archive', 'application/zip'],
+        'com' => ['application/octet-stream', 'application/x-dosexec'], 'scr' => ['application/octet-stream', 'application/x-dosexec'],
     ];
 
-    private const DANGEROUS_MIMES = [
+    private const SERVER_EXECUTABLE_MIMES = [
         'application/x-httpd-php', 'application/x-php', 'text/x-php',
-        'application/x-executable', 'application/x-dosexec', 'application/x-msdownload',
-        'application/vnd.microsoft.portable-executable', 'application/x-sh',
+    ];
+
+    /** @var array<string,string> Aperçus exclusivement sûrs et servis avec un type imposé. */
+    private const PREVIEW_MIME_BY_EXTENSION = [
+        'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'bmp' => 'image/bmp', 'webp' => 'image/webp',
+        'mp4' => 'video/mp4', 'webm' => 'video/webm', 'ogg' => 'video/ogg', 'mp3' => 'audio/mpeg', 'wav' => 'audio/wav', 'flac' => 'audio/flac',
+        'pdf' => 'application/pdf',
+        'txt' => 'text/plain; charset=utf-8', 'csv' => 'text/plain; charset=utf-8', 'json' => 'text/plain; charset=utf-8',
+        'xml' => 'text/plain; charset=utf-8', 'html' => 'text/plain; charset=utf-8', 'css' => 'text/plain; charset=utf-8',
+        'js' => 'text/plain; charset=utf-8', 'md' => 'text/plain; charset=utf-8',
     ];
 
     public static function allowedExtensions(): array
@@ -72,17 +137,43 @@ final class UploadPolicy
         $extra = defined('UPLOAD_EXTRA_EXTENSIONS') && is_array(UPLOAD_EXTRA_EXTENSIONS) ? UPLOAD_EXTRA_EXTENSIONS : [];
         $extensions = array_unique(array_map(
             static fn($value): string => strtolower((string)$value),
-            array_merge($configured, $extra)
+            array_merge(self::DEFAULT_ALLOWED_EXTENSIONS, $configured, $extra)
         ));
         return array_values(array_filter($extensions, static fn(string $ext): bool =>
             preg_match('/^[a-z0-9]{1,20}$/D', $ext) === 1
-            && !in_array($ext, (defined('DANGEROUS_EXTENSIONS') ? DANGEROUS_EXTENSIONS : []), true)
+            && !self::isForbiddenExtension($ext)
         ));
     }
 
     public static function extensionAllowed(string $extension): bool
     {
-        return $extension !== '' && in_array(strtolower($extension), self::allowedExtensions(), true);
+        $extension = strtolower($extension);
+        return $extension !== '' && !self::isForbiddenExtension($extension)
+            && in_array($extension, self::allowedExtensions(), true);
+    }
+
+    /** À appliquer aussi à chaque partie d'une double extension. */
+    public static function isForbiddenExtension(string $extension): bool
+    {
+        $extension = strtolower(trim($extension));
+        if ($extension === '') return false;
+        if (in_array($extension, self::SERVER_EXECUTABLE_EXTENSIONS, true)) return true;
+        $blocked = defined('UPLOAD_BLOCKED_EXTENSIONS') && is_array(UPLOAD_BLOCKED_EXTENSIONS) ? UPLOAD_BLOCKED_EXTENSIONS : [];
+        // Compatibilité : les anciennes configurations refusaient aussi les exécutables clients.
+        if (defined('DANGEROUS_EXTENSIONS') && is_array(DANGEROUS_EXTENSIONS)) {
+            $blocked = array_merge($blocked, array_diff(DANGEROUS_EXTENSIONS, self::DOWNLOAD_ONLY_EXTENSIONS));
+        }
+        return in_array($extension, array_map(static fn($value): string => strtolower((string)$value), $blocked), true);
+    }
+
+    public static function previewMime(string $extension): ?string
+    {
+        return self::PREVIEW_MIME_BY_EXTENSION[strtolower($extension)] ?? null;
+    }
+
+    public static function isPreviewable(string $extension): bool
+    {
+        return self::previewMime($extension) !== null;
     }
 
     public static function mimeAllowed(string $path, string $extension): bool
@@ -104,9 +195,10 @@ final class UploadPolicy
 
     private static function mimeMatchesExtension(string $mime, string $extension): bool
     {
+        if (self::isForbiddenExtension($extension) || !self::extensionAllowed($extension)) return false;
         if (!is_string($mime) || $mime === '') return false;
         $mime = strtolower(trim($mime));
-        if (in_array($mime, self::DANGEROUS_MIMES, true)) return false;
+        if (in_array($mime, self::SERVER_EXECUTABLE_MIMES, true)) return false;
 
         $extension = strtolower($extension);
         if (in_array($extension, self::TEXT_EXTENSIONS, true)) {

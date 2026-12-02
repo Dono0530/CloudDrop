@@ -5,13 +5,12 @@
 
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../config/Database.php';
+require_once __DIR__ . '/UploadPolicy.php';
 
 class FileManager {
 
     private Database $db;
     private ?bool $fileCryptoColumnsAvailable = null;
-
-    private const PREVIEWABLE = ['jpg','jpeg','png','gif','bmp','svg','webp','mp4','webm','ogg','mp3','wav','pdf','txt','json','xml','html','css','js','csv','md'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -294,15 +293,13 @@ class FileManager {
 
     
 
-    public function isPreviewable(string $ext): bool { return in_array(strtolower($ext), self::PREVIEWABLE); }
+    public function isPreviewable(string $ext): bool { return UploadPolicy::isPreviewable($ext); }
 
     public static function getPreviewType(string $ext): string {
         $ext = strtolower($ext);
-        // Le SVG est présenté en texte pour éviter l'exécution de scripts lors d'un aperçu.
-        if ($ext === 'svg') return 'text';
         if (in_array($ext, ['jpg','jpeg','png','gif','bmp','webp'])) return 'image';
         if (in_array($ext, ['mp4','webm','ogg'])) return 'video';
-        if (in_array($ext, ['mp3','wav'])) return 'audio';
+        if (in_array($ext, ['mp3','wav','flac'])) return 'audio';
         if ($ext === 'pdf') return 'pdf';
         if (in_array($ext, ['txt','json','xml','html','css','js','csv','md'])) return 'text';
         return 'none';
