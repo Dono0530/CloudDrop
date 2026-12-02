@@ -45,7 +45,7 @@ class FileManager {
     public function getFiles(array $filters = []): array {
         $visibleUserId = array_key_exists('visible_to_user_id', $filters) ? (int)$filters['visible_to_user_id'] : null;
         $searchInMemory = !empty($filters['search']) && CryptoManager::isRequired();
-        $sql = "SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.deleted_at IS NULL";
+        $sql = "SELECT f.*, u.pseudo as uploader_name, u.avatar_filename as uploader_avatar_filename FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.deleted_at IS NULL";
         $params = [];
         if (!empty($filters['user_id'])) {
             $sql .= " AND f.user_id = ?";
@@ -159,13 +159,13 @@ class FileManager {
     
 
     public function getFileById(int $id): ?array {
-        $file = $this->db->fetchOne("SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.id = ? AND f.deleted_at IS NULL", [$id]);
+        $file = $this->db->fetchOne("SELECT f.*, u.pseudo as uploader_name, u.avatar_filename as uploader_avatar_filename FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.id = ? AND f.deleted_at IS NULL", [$id]);
         return $file === null ? null : $this->hydrateFile($file);
     }
 
     public function getFileByFilename(string $filename): ?array {
         $file = $this->db->fetchOne(
-            "SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.filename = ? AND f.deleted_at IS NULL",
+            "SELECT f.*, u.pseudo as uploader_name, u.avatar_filename as uploader_avatar_filename FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.filename = ? AND f.deleted_at IS NULL",
             [basename($filename)]
         );
         return $file === null ? null : $this->hydrateFile($file);
@@ -784,7 +784,7 @@ class FileManager {
 
     public function getGlobalStats(): array {
         $stats = $this->db->fetchOne("SELECT COUNT(*) as total_files, COALESCE(SUM(file_size), 0) as total_size, COUNT(DISTINCT user_id) as total_users FROM files WHERE deleted_at IS NULL");
-        $topUploaders = $this->db->fetchAll("SELECT u.pseudo, COUNT(f.id) as file_count, COALESCE(SUM(f.file_size), 0) as total_size FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL GROUP BY u.id ORDER BY file_count DESC LIMIT 5");
+        $topUploaders = $this->db->fetchAll("SELECT u.id, u.pseudo, u.avatar_filename, COUNT(f.id) as file_count, COALESCE(SUM(f.file_size), 0) as total_size FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL GROUP BY u.id ORDER BY file_count DESC LIMIT 5");
         return [
             'total_files' => (int)$stats['total_files'], 'total_size' => (int)$stats['total_size'],
             'total_users' => (int)$stats['total_users'], 'top_uploaders' => $topUploaders,

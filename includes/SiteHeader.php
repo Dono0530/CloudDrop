@@ -4,6 +4,7 @@
  * Les liens visibles et leur état actif sont définis ici pour toutes les pages HTML.
  */
 require_once __DIR__ . '/Auth.php';
+require_once __DIR__ . '/Avatar.php';
 
 $siteHeaderPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $siteHeaderActive = static function (string $key) use ($siteHeaderPath): string {
@@ -23,6 +24,7 @@ $siteHeaderActive = static function (string $key) use ($siteHeaderPath): string 
 };
 $siteHeaderLoggedIn = Auth::isLoggedIn();
 $siteHeaderIsAdmin = Auth::isAdmin();
+$siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
 ?>
 <nav class="navbar-drive" aria-label="Navigation principale">
     <div class="container-fluid px-3 px-md-4 d-flex align-items-center gap-2">
@@ -38,7 +40,7 @@ $siteHeaderIsAdmin = Auth::isAdmin();
                     <a href="/php/upload.php" class="nav-link<?= $siteHeaderActive('upload') ?>"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload</a>
                     <a href="/php/download.php" class="nav-link<?= $siteHeaderActive('files') ?>"><i class="bi bi-folder2-open" aria-hidden="true"></i> Fichiers</a>
                     <a href="/php/shares.php" class="nav-link<?= $siteHeaderActive('shares') ?>"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens</a>
-                    <a href="/php/profile.php" class="nav-link<?= $siteHeaderActive('profile') ?>"><i class="bi bi-person" aria-hidden="true"></i> Profil</a>
+                    <a href="/php/profile.php" class="nav-link<?= $siteHeaderActive('profile') ?>"><span class="site-nav-avatar"><?= Avatar::render($siteHeaderUser['avatar_filename'] ?? null, (int)($siteHeaderUser['id'] ?? 0), (string)($siteHeaderUser['pseudo'] ?? $_SESSION['username']), 'avatar avatar-sm') ?></span> Profil</a>
                     <?php if ($siteHeaderIsAdmin): ?>
                         <a href="/admin/index.php" class="nav-link<?= $siteHeaderActive('admin') ?>"><i class="bi bi-shield-lock" aria-hidden="true"></i> Admin</a>
                     <?php endif; ?>

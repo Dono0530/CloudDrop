@@ -4,6 +4,7 @@ require_once __DIR__ . '/../includes/Auth.php';
 Auth::requireLogin();
 
 require_once __DIR__ . '/../includes/FileManager.php';
+require_once __DIR__ . '/../includes/Avatar.php';
 
 $fm = new FileManager();
 $userId = $_SESSION['user_id'];
@@ -145,7 +146,7 @@ if ($search) {
                     <?php else: ?>
                         <?php foreach ($globalStats['top_uploaders'] as $i => $uploader): ?>
                         <div class="d-flex align-items-center gap-3 mb-3">
-                            <div class="avatar"><?= strtoupper(substr($uploader['pseudo'], 0, 1)) ?></div>
+                            <?= Avatar::render($uploader['avatar_filename'] ?? null, (int)($uploader['id'] ?? 0), (string)$uploader['pseudo']) ?>
                             <div class="flex-grow-1">
                                 <div style="font-weight:500;font-size:0.9rem;"><?= Ui::escape($uploader['pseudo']) ?></div>
                                 <div style="font-size:0.8rem;color:var(--text-muted);">

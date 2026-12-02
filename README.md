@@ -63,7 +63,7 @@ Le mot de passe doit comporter au moins 12 caractères et au plus 72 octets. Le 
 
 ### 5. Préparer le stockage
 
-Le processus PHP doit pouvoir écrire dans `uploads/`, `uploads/temp/` et `uploads/avatars/`. Le stockage reste dans ces dossiers et les règles Apache bloquent l’accès HTTP direct. Les photos de profil sont servies uniquement à leur propriétaire connecté via `php/avatar.php`. Attribuez leur propriétaire au compte du serveur web et n’accordez pas d’écriture à tous les utilisateurs. Par exemple, adaptez ces commandes à l’hébergeur :
+Le processus PHP doit pouvoir écrire dans `uploads/`, `uploads/temp/` et `uploads/avatars/`. Le stockage reste dans ces dossiers et les règles Apache bloquent l’accès HTTP direct. Les photos de profil sont servies via `php/avatar.php` aux comptes connectés, sans URL directe vers le fichier stocké. Attribuez leur propriétaire au compte du serveur web et n’accordez pas d’écriture à tous les utilisateurs. Par exemple, adaptez ces commandes à l’hébergeur :
 
 ~~~bash
 mkdir -p uploads/temp uploads/avatars

@@ -10,9 +10,15 @@ if (!Auth::isLoggedIn()) {
     exit;
 }
 
+$requestedUserId = filter_var($_GET['u'] ?? $_SESSION['user_id'], FILTER_VALIDATE_INT);
+if ($requestedUserId === false || $requestedUserId < 1) {
+    http_response_code(404);
+    exit;
+}
+
 $user = Database::getInstance()->fetchOne(
     'SELECT avatar_filename FROM users WHERE id = ?',
-    [(int)$_SESSION['user_id']]
+    [$requestedUserId]
 );
 $filename = is_array($user) ? ($user['avatar_filename'] ?? null) : null;
 if (!is_string($filename) || !Avatar::validFilename($filename)) {

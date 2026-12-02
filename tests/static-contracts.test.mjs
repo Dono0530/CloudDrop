@@ -232,7 +232,8 @@ test('le profil gère une photo privée avec validation serveur et migration ide
   assert.match(profile, /session_regenerate_id\(true\)/);
   assert.match(avatar, /Auth::isLoggedIn/);
   assert.match(avatar, /Avatar::validFilename/);
-  assert.doesNotMatch(avatar, /\$_GET\['id'\]/);
+  assert.match(avatar, /\$_GET\['u'\]/);
+  assert.match(avatar, /FILTER_VALIDATE_INT/);
   assert.match(helper, /image\/jpeg/);
   assert.match(helper, /image\/png/);
   assert.match(helper, /image\/webp/);
@@ -242,6 +243,20 @@ test('le profil gère une photo privée avec validation serveur et migration ide
   assert.match(migration, /information_schema\.COLUMNS/);
   assert.match(source('js/profile.js'), /profileAvatarInput/);
   assert.match(source('css/modern.css'), /\.profile-avatar-shell/);
+});
+
+test('les avatars sont affichés dans les listes connectées et l’upload cible le dossier courant', () => {
+  const manager = source('includes/FileManager.php');
+  const header = source('includes/SiteHeader.php');
+  const files = source('php/download.php');
+  assert.match(source('includes/Avatar.php'), /public static function render/);
+  assert.match(manager, /u\.avatar_filename as uploader_avatar_filename/);
+  assert.match(manager, /u\.id, u\.pseudo, u\.avatar_filename/);
+  assert.match(header, /Avatar::render/);
+  assert.match(files, /Uploader ici/);
+  assert.match(files, /\/php\/upload\.php/);
+  assert.match(files, /Avatar::render/);
+  assert.match(source('php/dashboard.php'), /Avatar::render/);
 });
 
 test('un upload interrompu se reprend uniquement par son propriétaire pendant cinq minutes', () => {

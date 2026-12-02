@@ -8,6 +8,7 @@ require_once __DIR__ . '/includes/Auth.php';
 $loggedIn = Auth::isLoggedIn();
 
 require_once __DIR__ . '/includes/FileManager.php';
+require_once __DIR__ . '/includes/Avatar.php';
 $fm = new FileManager();
 $stats = $fm->getGlobalStats();
 $recentFilters = ['limit' => 5, 'sort' => 'date_desc'];
@@ -111,7 +112,7 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                             <div class="name"><?= htmlspecialchars($file['original_name']) ?></div>
                             <div class="meta">
                                 <span><?= FileManager::formatBytes($file['file_size']) ?></span>
-                                <span>Par <?= htmlspecialchars($file['uploader_name'] ?? 'Inconnu') ?></span>
+                                <span class="file-meta-user"><?= Avatar::render($file['uploader_avatar_filename'] ?? null, (int)($file['user_id'] ?? 0), (string)($file['uploader_name'] ?? 'Inconnu'), 'avatar avatar-sm') ?> Par <?= Ui::escape($file['uploader_name'] ?? 'Inconnu') ?></span>
                                 <span><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></span>
                             </div>
                         </div>

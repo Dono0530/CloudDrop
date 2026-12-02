@@ -62,4 +62,19 @@ final class Avatar
             error_log('CloudDrop avatar deletion failed.');
         }
     }
+
+    /** Génère un avatar compact pour les interfaces où le pseudo est déjà visible. */
+    public static function render(?string $filename, int $userId, string $pseudo, string $classes = 'avatar'): string
+    {
+        $safeClasses = htmlspecialchars($classes, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        if (self::validFilename($filename) && $userId > 0) {
+            $src = '/php/avatar.php?u=' . rawurlencode((string)$userId)
+                . '&amp;v=' . rawurlencode((string)$filename);
+            return '<img class="' . $safeClasses . ' avatar-photo" src="' . $src . '" alt="">';
+        }
+        $initial = function_exists('mb_substr')
+            ? mb_strtoupper(mb_substr($pseudo, 0, 1, 'UTF-8'), 'UTF-8')
+            : strtoupper(substr($pseudo, 0, 1));
+        return '<span class="' . $safeClasses . '">' . htmlspecialchars($initial, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</span>';
+    }
 }

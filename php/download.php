@@ -4,6 +4,7 @@ require_once __DIR__ . '/../includes/Auth.php';
 Auth::requireLogin();
 
 require_once __DIR__ . '/../includes/FileManager.php';
+require_once __DIR__ . '/../includes/Avatar.php';
 
 $fm = new FileManager();
 
@@ -133,7 +134,10 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 
     <!-- Actions -->
     <?php if ($folderId === 0 || $fm->canWriteFolder($folderId, $userId)): ?>
-    <div class="d-flex justify-content-end mb-4 fade-in fade-in-delay-1">
+    <div class="d-flex justify-content-end gap-2 flex-wrap mb-4 fade-in fade-in-delay-1">
+        <a href="/php/upload.php<?= $folderId > 0 ? '?folder=' . $folderId : '' ?>" class="btn-modern btn-primary-modern btn-sm">
+            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Uploader ici
+        </a>
         <button class="btn-modern btn-outline-modern btn-sm" data-bs-toggle="modal" data-bs-target="#newFolderModal">
             <i class="bi bi-folder-plus"></i> Nouveau dossier
         </button>
@@ -227,7 +231,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                 <td><?= FileManager::formatBytes($file['file_size']) ?></td>
                                 <td>
                                     <div class="d-flex align-items-center gap-2">
-                                        <div class="avatar avatar-sm"><?= strtoupper(substr($file['uploader_name'] ?? '?', 0, 1)) ?></div>
+                                        <?= Avatar::render($file['uploader_avatar_filename'] ?? null, (int)($file['user_id'] ?? 0), (string)($file['uploader_name'] ?? '?'), 'avatar avatar-sm') ?>
                                         <span><?= Ui::escape($file['uploader_name'] ?? 'Inconnu') ?></span>
                                     </div>
                                 </td>

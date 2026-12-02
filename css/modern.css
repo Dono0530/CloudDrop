@@ -822,6 +822,9 @@ select.form-control-modern {
 
 .avatar-lg { width: 56px; height: 56px; font-size: 1.2rem; }
 .avatar-sm { width: 28px; height: 28px; font-size: 0.7rem; }
+.avatar.avatar-photo { display: block; object-fit: cover; }
+.site-nav-avatar { display: inline-flex; }
+.file-meta-user { display: inline-flex; align-items: center; gap: .35rem; }
 
 /* ── PROFIL ────────────────────────────────────────────────── */
 .profile-page {
