@@ -501,6 +501,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
+<script src="<?= Ui::asset('/js/file-filters.js') ?>" defer></script>
 <script>
 const folderShareModal = document.getElementById('folderShareModal');
 const folderShareRecipient = document.getElementById('folderShareRecipient');
