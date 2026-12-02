@@ -359,24 +359,21 @@ class UploadQueue {
             item.progress = 0;
             item.retries = 0;
         }
-        await this._runNext();
-        while (this.running > 0) {
-            await new Promise(r => setTimeout(r, 100));
-        }
+        const workerCount = Math.min(this.concurrent, pending.length);
+        await Promise.all(Array.from({ length: workerCount }, () => this._runWorker()));
     }
 
-    async _runNext() {
-        while (this.running < this.concurrent) {
+    async _runWorker() {
+        while (true) {
             const next = this.items.find(i => i.status === 'pending');
-            if (!next) break;
+            if (!next) return;
             this.running++;
-            next.upload((item) => this.onUpdate && this.onUpdate(this)).then(() => {
+            try {
+                await next.upload(() => this.onUpdate && this.onUpdate(this));
+            } finally {
                 this.running--;
-                this._runNext();
-            }).catch(() => {
-                this.running--;
-                this._runNext();
-            });
+                this.onUpdate && this.onUpdate(this);
+            }
         }
     }
 
