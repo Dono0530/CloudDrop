@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
+require_once __DIR__ . '/../includes/FileStream.php';
 
 if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     header('Allow: GET, HEAD');
@@ -22,28 +23,19 @@ if ($fileId !== false && $fileId > 0) {
 
 if (!$file || !$fm->canAccessFile(
     $file,
-    Auth::isLoggedIn() ? (int)$_SESSION['user_id'] : null,
-    Auth::isAdmin()
+    Auth::isLoggedIn() ? (int)$_SESSION['user_id'] : null
 )) {
     render_error_page(404);
 }
 
-$uploadDirectory = realpath(UPLOAD_DIR);
-$safeFileName = basename((string)$file['filename']);
-if ($uploadDirectory === false || $safeFileName === '' || $safeFileName === '.' || $safeFileName === '..') {
-    render_error_page(404);
-}
-$uploadDirectory .= DIRECTORY_SEPARATOR;
-$filePath = $uploadDirectory . $safeFileName;
-$realPath = realpath($filePath);
-if ($realPath === false || !is_file($realPath) || strpos($realPath, $uploadDirectory) !== 0) {
-    render_error_page(404);
-}
-
-$extension = strtolower(pathinfo($realPath, PATHINFO_EXTENSION));
+$extension = strtolower((string)$file['file_extension']);
 if (in_array($extension, DANGEROUS_EXTENSIONS, true)) render_error_page(403);
-$fileSize = filesize($realPath);
-if ($fileSize === false) render_error_page(500);
+try {
+    $realPath = FileStream::resolvePath($file);
+    $fileSize = FileStream::plainSize($file, $realPath);
+} catch (Throwable) {
+    render_error_page(404);
+}
 
 $start = 0;
 $end = max(0, $fileSize - 1);
@@ -90,19 +82,12 @@ header('X-Content-Type-Options: nosniff');
 header('Cross-Origin-Resource-Policy: same-origin');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
-$handle = fopen($realPath, 'rb');
-if ($handle === false) render_error_page(500);
-if ($start > 0 && fseek($handle, $start) !== 0) {
-    fclose($handle);
-    render_error_page(500);
+try {
+    $output = fopen('php://output', 'wb');
+    if ($output === false) throw new RuntimeException('Sortie HTTP inaccessible.');
+    FileStream::streamRange($file, $realPath, $start, $end, $output);
+    fclose($output);
+} catch (Throwable $e) {
+    error_log('CloudDrop encrypted download failed: ' . $e->getMessage());
 }
-$remaining = $length;
-while ($remaining > 0 && !feof($handle)) {
-    $chunk = fread($handle, min(8192, $remaining));
-    if ($chunk === false || $chunk === '') break;
-    echo $chunk;
-    $remaining -= strlen($chunk);
-    flush();
-}
-fclose($handle);
 exit;

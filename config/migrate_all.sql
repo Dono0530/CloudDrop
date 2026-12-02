@@ -87,17 +87,10 @@ INSERT IGNORE INTO site_settings (setting_key, setting_value) VALUES
 -- À exécuter sur la base CloudDrop existante après sauvegarde. Relançable sans doublons.
 SET @db_name = DATABASE();
 
-SET @role_type = (
-    SELECT COLUMN_TYPE FROM information_schema.COLUMNS
-    WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'users' AND COLUMN_NAME = 'role'
-    LIMIT 1
-);
-SET @sql = IF(
-    @role_type IS NOT NULL AND LOCATE('superadmin', @role_type) = 0,
-    'ALTER TABLE users MODIFY COLUMN role ENUM(''user'', ''admin'', ''superadmin'') NOT NULL DEFAULT ''user''',
-    'SELECT 1'
-);
-PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
+-- État intermédiaire : accepte les anciennes valeurs le temps de les convertir.
+ALTER TABLE users MODIFY COLUMN role ENUM('user', 'admin', 'superadmin', 'super_admin') NOT NULL DEFAULT 'user';
+UPDATE users SET role = 'super_admin' WHERE role = 'superadmin';
+ALTER TABLE users MODIFY COLUMN role ENUM('user', 'admin', 'super_admin') NOT NULL DEFAULT 'user';
 
 CREATE TABLE IF NOT EXISTS folder_shares (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -130,7 +123,7 @@ PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clo
 
 -- Élève le compte préexistant ; ne crée aucun mot de passe ni compte à l'insu de l'administrateur.
 UPDATE users
-SET role = 'superadmin', is_banned = 0, banned_until = NULL, ban_reason = NULL
+SET role = 'super_admin', is_banned = 0, banned_until = NULL, ban_reason = NULL
 WHERE LOWER(pseudo) = 'dono0530';
 
 

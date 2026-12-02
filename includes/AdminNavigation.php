@@ -1,8 +1,9 @@
 <?php
 $adminNavigation = [
     'overview' => ['bi-grid-1x2', 'Vue d’ensemble'],
-    'files' => ['bi-file-earmark', 'Fichiers'],
+    'files' => ['bi-hdd-stack', 'Stockage'],
     'users' => ['bi-people', 'Utilisateurs'],
+    'admins' => ['bi-shield-lock', 'Administrateurs'],
     'bans' => ['bi-person-lock', 'Bannissements'],
     'activity' => ['bi-lightning-charge', 'Journal d’activité'],
     'settings' => ['bi-sliders', 'Disponibilité'],
@@ -20,6 +21,7 @@ $adminNavigation = [
         </button>
         <div id="adminSectionLinks" class="admin-section-links">
             <?php foreach ($adminNavigation as $key => [$icon, $label]): ?>
+                <?php if ($key === 'admins' && !Auth::isSuperAdmin()) continue; ?>
                 <a href="/admin/index.php?tab=<?= rawurlencode($key) ?>"
                    class="admin-section-link<?= $tab === $key ? ' active' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>>
                     <i class="bi <?= Ui::escape($icon) ?>" aria-hidden="true"></i>

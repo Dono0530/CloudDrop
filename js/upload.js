@@ -284,6 +284,75 @@ document.addEventListener('DOMContentLoaded', () => {
     let uploadsDisabled = document.querySelector('.card-modern[data-uploads-disabled]')?.dataset.uploadsDisabled === '1';
     const uploadDisabledNotice = document.getElementById('uploadDisabledNotice');
 
+    function initFolderPicker(select) {
+        if (!select) return null;
+        const picker = document.createElement('div');
+        picker.className = 'folder-picker';
+        picker.innerHTML = `
+            <button type="button" class="folder-picker-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="folderPickerList">
+                <i class="bi bi-folder2-open" aria-hidden="true"></i><span></span><i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </button>
+            <div class="folder-picker-panel" hidden>
+                <label class="visually-hidden" for="folderPickerSearch">Rechercher un dossier</label>
+                <input id="folderPickerSearch" class="form-control-modern" type="search" placeholder="Rechercher un dossier" autocomplete="off">
+                <div id="folderPickerList" class="folder-picker-list" role="listbox"></div>
+                <button type="button" class="folder-picker-create"><i class="bi bi-folder-plus" aria-hidden="true"></i> Nouveau dossier</button>
+            </div>`;
+        select.insertAdjacentElement('afterend', picker);
+        select.classList.add('visually-hidden');
+        select.tabIndex = -1;
+        const trigger = picker.querySelector('.folder-picker-trigger');
+        const panel = picker.querySelector('.folder-picker-panel');
+        const search = picker.querySelector('input');
+        const list = picker.querySelector('.folder-picker-list');
+        let activeIndex = 0;
+        const options = () => Array.from(select.options);
+        const labelFor = option => option.textContent.trim().replace(/^[\s↳]+/, '') || 'Racine';
+        const close = () => { panel.hidden = true; trigger.setAttribute('aria-expanded', 'false'); };
+        const choose = option => {
+            select.value = option.value;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            trigger.querySelector('span').textContent = labelFor(option);
+            close(); trigger.focus();
+        };
+        const render = () => {
+            const needle = search.value.trim().toLocaleLowerCase('fr');
+            const matches = options().filter(option => labelFor(option).toLocaleLowerCase('fr').includes(needle));
+            activeIndex = Math.min(activeIndex, Math.max(0, matches.length - 1));
+            list.replaceChildren(...matches.map((option, index) => {
+                const button = document.createElement('button');
+                button.type = 'button'; button.className = 'folder-picker-option'; button.setAttribute('role', 'option');
+                button.setAttribute('aria-selected', option.value === select.value ? 'true' : 'false');
+                const depth = Math.min(Number(option.dataset.depth) || 0, 8);
+                button.style.setProperty('--depth', String(depth));
+                button.innerHTML = `<i class="bi ${option.value === select.value ? 'bi-check-circle-fill' : 'bi-folder'}" aria-hidden="true"></i><span title="${escapeHtml(labelFor(option))}">${escapeHtml(labelFor(option))}</span>`;
+                button.addEventListener('click', () => choose(option));
+                if (index === activeIndex) button.dataset.active = 'true';
+                return button;
+            }));
+            if (!matches.length) list.innerHTML = '<p class="folder-picker-empty">Aucun dossier</p>';
+            trigger.querySelector('span').textContent = labelFor(select.selectedOptions[0] || options()[0]);
+            return matches;
+        };
+        const open = () => { panel.hidden = false; trigger.setAttribute('aria-expanded', 'true'); render(); search.focus(); };
+        trigger.addEventListener('click', () => panel.hidden ? open() : close());
+        trigger.addEventListener('keydown', event => { if (['ArrowDown', 'Enter', ' '].includes(event.key)) { event.preventDefault(); open(); } });
+        search.addEventListener('input', () => { activeIndex = 0; render(); });
+        search.addEventListener('keydown', event => {
+            const matches = render();
+            if (event.key === 'Escape') { close(); trigger.focus(); }
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); activeIndex = (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % Math.max(matches.length, 1); render(); }
+            if (event.key === 'Enter' && matches[activeIndex]) { event.preventDefault(); choose(matches[activeIndex]); }
+        });
+        picker.querySelector('.folder-picker-create').addEventListener('click', () => { close(); toggleInlineFolderForm?.click(); });
+        document.addEventListener('click', event => { if (!picker.contains(event.target)) close(); });
+        select.addEventListener('change', render);
+        render();
+        return { refresh: render };
+    }
+
+    const folderPicker = initFolderPicker(folderSelect);
+
     function setUploadAvailability(disabled) {
         uploadsDisabled = Boolean(disabled);
         uploadDisabledNotice.hidden = !uploadsDisabled;
@@ -373,6 +442,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
             folderSelect.value = String(folder.id);
+            folderPicker?.refresh();
             inlineFolderParent.value = String(folder.id);
             inlineFolderName.value = '';
             inlineFolderForm.hidden = true;

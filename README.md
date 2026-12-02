@@ -6,7 +6,7 @@ CloudDrop est une application auto-hébergée de dépôt, d’organisation et de
 
 - Comptes avec inscription ouverte, profil et connexion protégée contre les tentatives répétées.
 - Téléversement découpé en morceaux de 10 Mo, jusqu’à 100 Go par fichier et 100 Go cumulés par compte, extensions autorisées avec contrôle MIME et deux transferts simultanés par compte.
-- Les fichiers restent privés. Leur propriétaire, les administrateurs et les personnes auxquelles le dossier a été partagé peuvent y accéder. Un partage explicite par lien est temporaire et révocable.
+- Les fichiers restent privés. Seuls leur propriétaire, les personnes auxquelles le dossier a été partagé et les détenteurs d’un lien valide peuvent les lire. Les administrateurs n’ont pas accès au contenu.
 - Dossiers personnels et partages nominatifs entre comptes CloudDrop. Un partage donne accès en lecture seule ou en lecture et écriture ; il s’étend aux sous-dossiers.
 - Gestion de ses liens de partage de fichiers : durée, mot de passe, nombre maximal de téléchargements, aperçu, historique et révocation.
 - Aperçu des images, PDF, vidéos, fichiers audio et formats texte pris en charge.
@@ -16,7 +16,7 @@ Les fichiers ne sont pas publiés sur l’accueil et ne sont pas accessibles san
 
 ## Prérequis
 
-- PHP 8.2 ou plus récent, avec PDO MySQL et Fileinfo.
+- PHP 8.2 ou plus récent, avec PDO MySQL, Fileinfo et OpenSSL avec AES-256-GCM.
 - MySQL 8.0 ou plus récent.
 - Apache avec `mod_rewrite`, `mod_headers` et `AllowOverride All`. Nginx est possible, mais doit recevoir les règles de protection équivalentes.
 - HTTPS pour toute installation accessible depuis Internet.
@@ -98,6 +98,12 @@ Le serveur PHP intégré est réservé au développement, pas à l’hébergemen
 mysql -u UTILISATEUR -p NOM_BASE < config/migrate_all.sql
 ~~~
 
+Puis exécutez la migration dédiée au chiffrement et aux rôles :
+
+~~~bash
+mysql -u UTILISATEUR -p NOM_BASE < config/migrations/20261202_encryption_roles.sql
+~~~
+
 La migration est relançable. Elle couvre les changements de schéma historiques, les bannissements, les contrôles du site, le rôle superadmin et la table de partages nominatifs de dossiers. Avec phpMyAdmin, sélectionnez la base puis importez ce même fichier. Ne lancez pas en parallèle les anciennes migrations individuelles.
 
 La migration unifiée rend également privés tous les anciens fichiers publics puis retire le champ de visibilité. Pour une base qui a déjà reçu `migrate_all.sql`, vous pouvez exécuter uniquement `config/migrations/20261201_private_file_sharing.sql`. Sauvegardez la base avant l’exécution ; aucun fichier n’est supprimé.
@@ -132,19 +138,53 @@ Le destinataire voit le dossier dans Fichiers et dans la page Mes liens. Le part
 
 Un lien est un secret : toute personne qui le possède peut l’utiliser avant son expiration ou sa révocation. Les aperçus pris en charge sont journalisés et ne consomment pas la limite de téléchargements.
 
+## Chiffrement et clé maître
+
+CloudDrop chiffre chaque nouveau fichier par blocs AES-256-GCM de 64 Kio. Chaque fichier possède une clé de données distincte, elle-même chiffrée par une clé maître hors du dépôt et hors du webroot. Cela protège les fichiers contre le vol du disque, des sauvegardes ou d’un dump SQL ; cela ne protège pas une personne disposant d’un accès root au serveur et à la clé maître.
+
+**La perte de la clé maître rend tous les fichiers définitivement irrécupérables.** Sauvegardez-la hors ligne, chiffrée et séparée de la base et des uploads. Ne la placez jamais dans Git, dans `config/config.php`, ni dans une sauvegarde de base MySQL.
+
+Après avoir importé `config/migrations/20261202_encryption_roles.sql`, créez la clé hors webroot puis donnez-lui les droits du processus Apache :
+
+~~~bash
+doas mkdir -p /etc/clouddrop
+doas php bin/generate_master_key.php /etc/clouddrop/master.key
+doas chown apache:apache /etc/clouddrop/master.key
+doas chmod 600 /etc/clouddrop/master.key
+~~~
+
+Dans `config/config.php`, définissez `ENCRYPTION_REQUIRED` à `true`, `ENCRYPTION_KEY_FILE` à `/etc/clouddrop/master.key` et `TRUSTED_PROXY_CIDRS` à l’adresse privée de la VM cloudflared. Avant activation, sauvegardez la base et `uploads/`, passez le service en maintenance, puis exécutez :
+
+~~~bash
+php bin/migrate_encryption.php --dry-run
+php bin/migrate_encryption.php --batch=25
+~~~
+
+Relancez le second ordre jusqu’à ce qu’il ne reste plus de fichier legacy. Le script vérifie chaque fichier chiffré avant de supprimer l’original et s’arrête si l’espace libre est insuffisant. Conservez l’ancienne clé lors d’une rotation jusqu’à ce qu’une restauration complète ait été testée.
+
 ## Administration
 
 Le panneau sépare la vue d’ensemble, les fichiers, les utilisateurs, les bannissements, le journal d’activité et les réglages de disponibilité.
 
-- Un administrateur peut gérer les comptes utilisateurs, les bannir temporairement ou définitivement, et contrôler le service.
-- Seul `Dono0530` peut attribuer ou retirer le rôle admin, supprimer un compte administrateur ou bannir un administrateur.
+- Un administrateur peut consulter les statistiques d’espace, bannir temporairement ou définitivement les utilisateurs et contrôler le service. Il voit les adresses IP réelles lorsque le tunnel est configuré, mais pas les noms ni le contenu des fichiers.
+- Seul `Dono0530` (`super_admin`) peut attribuer ou retirer le rôle admin et supprimer un compte, après confirmation de son mot de passe.
 - `Dono0530` ne peut pas être banni ni supprimé par les actions du panneau.
 - Un bannissement temporaire affiche son motif, sa date de fin et le temps restant, côté administration et côté personne bannie.
 - La maintenance laisse l’administration accessible. Les téléversements et les téléchargements/aperçus peuvent aussi être bloqués séparément.
 
+| Action | Utilisateur | Admin | Super admin |
+| --- | --- | --- | --- |
+| Lire ses fichiers et les dossiers partagés | Oui | Oui, selon ses propres droits | Oui, selon ses propres droits |
+| Lire les fichiers privés d’un autre compte | Non | Non | Non |
+| Voir les statistiques de stockage globales | Non | Oui | Oui |
+| Bannir un utilisateur | Non | Oui | Oui |
+| Bannir ou modifier un admin | Non | Non | Oui |
+| Promouvoir, rétrograder ou supprimer un admin | Non | Non | Oui, avec mot de passe |
+| Modifier maintenance / uploads / téléchargements | Non | Oui | Oui |
+
 ## Cloudflare et adresses IP
 
-Lorsque la requête vient d’une plage Cloudflare reconnue, CloudDrop lit `CF-Connecting-IP`. Sinon, il utilise `REMOTE_ADDR` et ignore les en-têtes transmis par le client. Les plages IPv4 et IPv6 se trouvent dans `config/init.php` ; vérifiez-les sur les pages officielles Cloudflare lors des mises à jour.
+Lorsque la requête vient d’une plage Cloudflare reconnue **ou d’un proxy déclaré dans `TRUSTED_PROXY_CIDRS`**, CloudDrop lit `CF-Connecting-IP`, puis `X-Forwarded-For` uniquement en secours. Pour le tunnel, ajoutez l’IP privée réelle de la VM cloudflared, par exemple `['192.168.1.96/32']`. Sans cela, Apache journalisera l’IP de la VM au lieu de celle du visiteur. Ne déclarez jamais un réseau large ou non maîtrisé.
 
 Pour réellement masquer l’adresse IP de l’origine, configurez le pare-feu de l’hébergement pour refuser les connexions directes et n’autoriser que Cloudflare. Le proxy DNS seul ne protège pas l’origine si son adresse reste joignable.
 

@@ -6,23 +6,11 @@
                 <thead><tr><th>Utilisateur</th><th>Rôle</th><th>État</th><th>Fichiers</th><th>Espace</th><th>Actions</th></tr></thead>
                 <tbody>
                 <?php foreach ($users as $u): ?>
-                    <?php $userBanned = $u['role'] !== 'superadmin' && !empty($u['is_banned']) && (empty($u['banned_until']) || (int)($u['ban_seconds_remaining'] ?? 0) > 0); ?>
+                    <?php $userBanned = $u['role'] !== 'super_admin' && !empty($u['is_banned']) && (empty($u['banned_until']) || (int)($u['ban_seconds_remaining'] ?? 0) > 0); ?>
                     <tr>
                         <td data-label="Utilisateur"><strong><?= Ui::escape($u['pseudo']) ?></strong><small class="d-block text-muted">ID : <?= (int)$u['id'] ?></small></td>
                         <td data-label="Rôle">
-                            <span class="badge-modern <?= $u['role'] === 'superadmin' ? 'badge-success' : ($u['role'] === 'admin' ? 'badge-danger' : 'badge-primary') ?>"><?= Ui::escape($u['role']) ?></span>
-                            <?php if (Auth::isSuperAdmin() && $u['role'] !== 'superadmin'): ?>
-                                <form method="POST" action="/admin/index.php?tab=users" class="d-flex gap-1 mt-2">
-                                    <?= Auth::csrfField() ?>
-                                    <input type="hidden" name="action" value="change_user_role">
-                                    <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                                    <select name="role" class="form-control-modern" aria-label="Nouveau rôle">
-                                        <option value="user" <?= $u['role'] === 'user' ? 'selected' : '' ?>>Utilisateur</option>
-                                        <option value="admin" <?= $u['role'] === 'admin' ? 'selected' : '' ?>>Administrateur</option>
-                                    </select>
-                                    <button class="btn-modern btn-outline-modern btn-sm" type="submit">Appliquer</button>
-                                </form>
-                            <?php endif; ?>
+                            <span class="badge-modern <?= $u['role'] === 'super_admin' ? 'badge-success' : ($u['role'] === 'admin' ? 'badge-danger' : 'badge-primary') ?>"><?= Ui::escape($u['role']) ?></span>
                         </td>
                         <td data-label="État">
                             <?php if ($userBanned): ?>
@@ -40,11 +28,12 @@
                                         <i class="bi bi-person-lock" aria-hidden="true"></i> <?= $userBanned ? 'Gérer le bannissement' : 'Bannir' ?>
                                     </a>
                                 <?php endif; ?>
-                                <?php if ((int)$u['id'] !== (int)$_SESSION['user_id'] && $u['role'] !== 'superadmin' && ($u['role'] === 'user' || Auth::isSuperAdmin())): ?>
+                                <?php if (Auth::isSuperAdmin() && (int)$u['id'] !== (int)$_SESSION['user_id'] && $u['role'] !== 'super_admin'): ?>
                                     <form method="POST" action="/admin/index.php?tab=users" onsubmit="return confirm('Supprimer ce compte et les données associées ?');">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="delete_user">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                        <input type="password" name="current_password" class="form-control-modern mb-1" autocomplete="current-password" placeholder="Votre mot de passe" required>
                                         <button type="submit" class="btn-modern btn-ghost btn-sm text-danger"><i class="bi bi-trash3"></i> Supprimer</button>
                                     </form>
                                 <?php elseif ((int)$u['id'] === (int)$_SESSION['user_id']): ?><span class="badge-modern badge-success">Vous</span>

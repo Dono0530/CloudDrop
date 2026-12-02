@@ -1,34 +1,21 @@
 <section class="card-modern">
-    <div class="card-header-modern"><i class="bi bi-file-earmark" aria-hidden="true"></i> Fichiers stockés (100 plus récents)</div>
-    <div class="card-body-modern p-0">
-        <?php if (empty($files)): ?>
-            <div class="empty-state"><i class="bi bi-inbox empty-icon"></i><h3>Aucun fichier</h3></div>
+    <div class="card-header-modern"><i class="bi bi-hdd-stack" aria-hidden="true"></i> Utilisation du stockage</div>
+    <div class="card-body-modern">
+        <p class="text-muted mb-4">Les administrateurs voient l’utilisation du service, sans accès aux noms, contenus, aperçus ni téléchargements des fichiers privés.</p>
+        <?php if (empty($storageUsers)): ?>
+            <div class="empty-state"><i class="bi bi-inbox empty-icon"></i><h3>Aucun compte</h3></div>
         <?php else: ?>
             <div class="table-responsive admin-table-wrap">
                 <table class="table-modern admin-table">
-                    <thead><tr><th>Fichier</th><th>Utilisateur</th><th>Taille</th><th>Date</th><th>IP</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Utilisateur</th><th>Rôle</th><th>Fichiers</th><th>Espace utilisé</th><th>Dernier envoi</th></tr></thead>
                     <tbody>
-                    <?php foreach ($files as $f): ?>
+                    <?php foreach ($storageUsers as $user): ?>
                         <tr>
-                            <td data-label="Fichier"><div class="file-name"><span class="icon"><?= FileManager::getFileIcon($f['file_extension']) ?></span><span><?= Ui::escape($f['original_name']) ?></span></div></td>
-                            <td data-label="Utilisateur"><?= Ui::escape($f['uploader_name'] ?? (string)$f['user_id']) ?></td>
-                            <td data-label="Taille"><?= FileManager::formatBytes((int)$f['file_size']) ?></td>
-                            <td data-label="Date"><?= Ui::formatDate($f['uploaded_at'], 'd/m/Y H:i') ?></td>
-                            <td data-label="Adresse IP" class="d-none d-md-table-cell"><code><?= Ui::escape($f['ip_address'] ?? '') ?></code></td>
-                            <td data-label="Actions">
-                                <div class="d-flex flex-wrap gap-2">
-                                    <?php if ($fm->isPreviewable($f['file_extension'])): ?>
-                                    <a href="/php/preview.php?id=<?= (int)$f['id'] ?>" class="btn-modern btn-outline-modern btn-sm" aria-label="Aperçu de <?= Ui::escape($f['original_name']) ?>"><i class="bi bi-eye"></i></a>
-                                    <?php endif; ?>
-                                    <a href="/php/download_file.php?id=<?= (int)$f['id'] ?>" class="btn-modern btn-outline-modern btn-sm" aria-label="Télécharger <?= Ui::escape($f['original_name']) ?>"><i class="bi bi-download"></i></a>
-                                    <form method="POST" action="/admin/index.php?tab=files" onsubmit="return confirm('Supprimer ce fichier ? Cette action supprime aussi le fichier stocké.');">
-                                        <?= Auth::csrfField() ?>
-                                        <input type="hidden" name="action" value="delete_file">
-                                        <input type="hidden" name="file_id" value="<?= (int)$f['id'] ?>">
-                                        <button type="submit" class="btn-modern btn-ghost btn-sm" aria-label="Supprimer <?= Ui::escape($f['original_name']) ?>"><i class="bi bi-trash3 text-danger"></i></button>
-                                    </form>
-                                </div>
-                            </td>
+                            <td data-label="Utilisateur"><strong><?= Ui::escape($user['pseudo']) ?></strong><small class="d-block text-muted">ID : <?= (int)$user['id'] ?></small></td>
+                            <td data-label="Rôle"><span class="badge-modern <?= $user['role'] === 'super_admin' ? 'badge-success' : ($user['role'] === 'admin' ? 'badge-danger' : 'badge-primary') ?>"><?= Ui::escape($user['role']) ?></span></td>
+                            <td data-label="Fichiers"><?= (int)$user['file_count'] ?></td>
+                            <td data-label="Espace utilisé"><?= FileManager::formatBytes((int)$user['total_size']) ?> / <?= FileManager::formatBytes(USER_STORAGE_QUOTA) ?></td>
+                            <td data-label="Dernier envoi"><?= $user['last_upload'] ? Ui::formatDate($user['last_upload'], 'd/m/Y H:i') : 'Aucun' ?></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>

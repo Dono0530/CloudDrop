@@ -27,9 +27,8 @@ $_SESSION['folder_share_lookup_window'] = $window;
 try {
     $fm = new FileManager();
     $actorId = (int)$_SESSION['user_id'];
-    $admin = Auth::isAdmin();
-    $shares = $fm->getFolderSharesForFolder($folderId, $actorId, $admin);
-    $results = $queryLength >= 2 ? $fm->searchFolderShareCandidates($folderId, $actorId, $query, $admin) : [];
+    $shares = $fm->getFolderSharesForFolder($folderId, $actorId);
+    $results = $queryLength >= 2 ? $fm->searchFolderShareCandidates($folderId, $actorId, $query) : [];
     JsonResponse::success(['shares' => $shares, 'results' => $results]);
 } catch (PDOException $e) {
     error_log('CloudDrop folder share lookup failed: ' . $e->getMessage());

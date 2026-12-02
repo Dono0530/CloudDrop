@@ -10,6 +10,7 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/UploadPolicy.php';
+require_once __DIR__ . '/../includes/CryptoManager.php';
 
 function upload_response(int $status, array $payload): void {
     JsonResponse::send($payload, $status);
@@ -72,7 +73,7 @@ if (!is_string($rawBody) || strlen($rawBody) !== $expectedChunkSize) {
 
 $userId = (int)$_SESSION['user_id'];
 $fm = new FileManager();
-if ($folderId > 0 && !$fm->canWriteFolder($folderId, $userId, Auth::isAdmin())) {
+if ($folderId > 0 && !$fm->canWriteFolder($folderId, $userId)) {
     upload_response(403, ['success' => false, 'error' => 'Dossier non autorisé']);
 }
 
@@ -114,8 +115,11 @@ $transferData = [
     'file_size' => $fileSize,
     'total_chunks' => $totalChunks,
     'folder_id' => $folderId,
-    'original_name' => $originalName,
+    // Le fichier .meta reste sur disque pendant l'upload : il ne conserve pas le nom en clair.
+    'original_name_hash' => hash('sha256', $originalName),
 ];
+$uploadCryptoContext = 'upload:' . $userId . ':' . $fileId;
+$encryptionRequired = CryptoManager::isRequired();
 if (is_file($donePath)) {
     $done = json_decode((string)file_get_contents($donePath), true);
     flock($lockHandle, LOCK_UN);
@@ -166,6 +170,10 @@ if (is_file($metaPath)) {
     }
 
     $meta = ['created_at' => $now, 'transfer' => $transferData];
+    if ($encryptionRequired) {
+        $uploadKey = CryptoManager::newDataKey($uploadCryptoContext);
+        $meta['crypto'] = ['wrapped_dek' => $uploadKey['wrapped_dek'], 'version' => 1];
+    }
     if (file_put_contents($metaPath, json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), LOCK_EX) === false) {
         flock($lockHandle, LOCK_UN);
         fclose($lockHandle);
@@ -181,8 +189,25 @@ if (!touch($metaPath)) {
 flock($lockHandle, LOCK_UN);
 fclose($lockHandle);
 
+$temporaryDek = null;
+if ($encryptionRequired) {
+    $wrappedTemporaryDek = $meta['crypto']['wrapped_dek'] ?? null;
+    if (!is_string($wrappedTemporaryDek) || $wrappedTemporaryDek === '') {
+        upload_response(500, ['success' => false, 'error' => 'Métadonnées de chiffrement du transfert invalides']);
+    }
+    try {
+        $temporaryDek = CryptoManager::unwrapDataKey($wrappedTemporaryDek, $uploadCryptoContext);
+    } catch (Throwable $e) {
+        error_log('CloudDrop upload temporary key failure: ' . $e->getMessage());
+        upload_response(500, ['success' => false, 'error' => 'Clé de chiffrement du transfert indisponible']);
+    }
+}
+
 $tempFile = $tempPrefix . $chunkIndex;
-if (file_put_contents($tempFile, $rawBody, LOCK_EX) !== $expectedChunkSize) {
+$chunkPayload = $encryptionRequired
+    ? CryptoManager::encryptTemporaryChunk($rawBody, (string)$temporaryDek, $uploadCryptoContext, (int)$chunkIndex)
+    : $rawBody;
+if (file_put_contents($tempFile, $chunkPayload, LOCK_EX) !== strlen($chunkPayload)) {
     upload_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du morceau']);
 }
 @chmod($tempFile, 0600);
@@ -201,34 +226,65 @@ if ($realUploadDir === false) upload_response(500, ['success' => false, 'error' 
 $realUploadDir .= DIRECTORY_SEPARATOR;
 $storageName = bin2hex(random_bytes(32)) . ($extension !== '' ? '.' . $extension : '');
 $finalPath = $realUploadDir . $storageName;
-$finalFile = fopen($finalPath, 'xb');
-if ($finalFile === false) upload_response(500, ['success' => false, 'error' => 'Impossible de créer le fichier final']);
-@chmod($finalPath, 0600);
-
 $written = 0;
 $assemblyFailed = false;
+$plainSample = '';
+$fileCrypto = null;
+$encryptedWriter = null;
+try {
+    if ($encryptionRequired) {
+        $fileCrypto = CryptoManager::newDataKey('file:' . $storageName);
+        $encryptedWriter = CryptoManager::createWriter($finalPath, $fileCrypto['dek'], $fileSize);
+    } else {
+        $finalFile = fopen($finalPath, 'xb');
+        if ($finalFile === false) throw new RuntimeException('Impossible de créer le fichier final');
+    }
+    @chmod($finalPath, 0600);
+} catch (Throwable $e) {
+    error_log('CloudDrop upload final encryption setup failed: ' . $e->getMessage());
+    upload_response(500, ['success' => false, 'error' => 'Impossible de préparer le stockage chiffré']);
+}
 for ($i = 0; $i < $totalChunks; $i++) {
     $chunkPath = $tempPrefix . $i;
-    $chunkHandle = fopen($chunkPath, 'rb');
-    if ($chunkHandle === false) {
+    $chunkPayload = file_get_contents($chunkPath);
+    if (!is_string($chunkPayload)) {
         $assemblyFailed = true;
         break;
     }
     $expectedLength = min(CHUNK_SIZE, $fileSize - ($i * CHUNK_SIZE));
-    $chunkWritten = stream_copy_to_stream($chunkHandle, $finalFile, $expectedLength);
-    fclose($chunkHandle);
-    if ($chunkWritten !== $expectedLength) {
+    try {
+        $plainChunk = $encryptionRequired
+            ? CryptoManager::decryptTemporaryChunk($chunkPayload, (string)$temporaryDek, $uploadCryptoContext, $i, $expectedLength)
+            : $chunkPayload;
+        if (strlen($plainChunk) !== $expectedLength) throw new RuntimeException('Longueur de chunk invalide');
+        if (strlen($plainSample) < 1048576) $plainSample .= substr($plainChunk, 0, 1048576 - strlen($plainSample));
+        if ($encryptionRequired) {
+            $encryptedWriter->write($plainChunk);
+        } else {
+            $chunkWritten = fwrite($finalFile, $plainChunk);
+            if ($chunkWritten !== $expectedLength) throw new RuntimeException('Écriture finale incomplète');
+        }
+    } catch (Throwable $e) {
+        error_log('CloudDrop upload assembly failed: ' . $e->getMessage());
         $assemblyFailed = true;
         break;
     }
-    $written += $chunkWritten;
+    $written += $expectedLength;
 }
-fclose($finalFile);
-if ($assemblyFailed || $written !== $fileSize || filesize($finalPath) !== $fileSize) {
+try {
+    $cryptoResult = $encryptionRequired ? $encryptedWriter->finish() : null;
+    if (!$encryptionRequired) fclose($finalFile);
+} catch (Throwable $e) {
+    if ($encryptionRequired && $encryptedWriter instanceof EncryptedFileWriter) $encryptedWriter->abort();
+    $assemblyFailed = true;
+    $cryptoResult = null;
+}
+if ($assemblyFailed || $written !== $fileSize || !is_file($finalPath)) {
     @unlink($finalPath);
     upload_response(500, ['success' => false, 'error' => 'Assemblage du fichier incomplet']);
 }
-if (!UploadPolicy::mimeAllowed($finalPath, $extension)) {
+if (($encryptionRequired && !UploadPolicy::mimeAllowedContent($plainSample, $extension))
+    || (!$encryptionRequired && !UploadPolicy::mimeAllowed($finalPath, $extension))) {
     @unlink($finalPath);
     foreach (glob($tempPrefix . '*') ?: [] as $chunkPath) if (is_file($chunkPath) && !is_link($chunkPath)) @unlink($chunkPath);
     @unlink($metaPath);
@@ -236,7 +292,12 @@ if (!UploadPolicy::mimeAllowed($finalPath, $extension)) {
 }
 
 try {
-    $record = $fm->recordUpload($storageName, $userId, $written, $originalName, $folderId);
+    $record = $fm->recordUpload($storageName, $userId, $written, $originalName, $folderId, $encryptionRequired ? [
+        'wrapped_dek' => $fileCrypto['wrapped_dek'],
+        'version' => 1,
+        'block_size' => $cryptoResult['block_size'],
+        'sha256' => $cryptoResult['sha256'],
+    ] : []);
 } catch (Throwable $e) {
     @unlink($finalPath);
     error_log('CloudDrop upload record failed: ' . $e->getMessage());
@@ -245,7 +306,6 @@ try {
 $response = [
     'success' => true,
     'complete' => true,
-    'fileName' => $originalName,
     'fileSize' => $written,
     'fileId' => $record['id'] ?? null,
 ];

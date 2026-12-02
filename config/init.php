@@ -28,6 +28,10 @@ defined('LOGIN_ACCOUNT_MAX_ATTEMPTS') || define('LOGIN_ACCOUNT_MAX_ATTEMPTS', 10
 defined('SESSION_COOKIE_SECURE') || define('SESSION_COOKIE_SECURE', null);
 defined('SHARE_DURATIONS') || define('SHARE_DURATIONS', [1, 24, 168, 720]);
 defined('SHARE_DOWNLOAD_LIMITS') || define('SHARE_DOWNLOAD_LIMITS', [1, 5, 10, 25, 50, 100]);
+defined('ENCRYPTION_REQUIRED') || define('ENCRYPTION_REQUIRED', false);
+defined('ENCRYPTION_KEY_FILE') || define('ENCRYPTION_KEY_FILE', '');
+defined('ENCRYPTION_BLOCK_SIZE') || define('ENCRYPTION_BLOCK_SIZE', 65536);
+defined('TRUSTED_PROXY_CIDRS') || define('TRUSTED_PROXY_CIDRS', []);
 
 // ── SESSION SÉCURISÉE ────────────────────────────────────────────
 if (session_status() === PHP_SESSION_NONE) {
@@ -74,7 +78,22 @@ if (isset($_SESSION['last_regeneration'])) {
     $_SESSION['last_regeneration'] = time();
 }
 
-// Résout l'adresse du visiteur seulement si le pair réseau est un proxy Cloudflare.
+/** Vérifie qu'une IP appartient à un CIDR IPv4 ou IPv6. */
+function clouddrop_ip_in_cidr(string $address, string $cidr): bool {
+    if (!str_contains($cidr, '/')) return hash_equals($address, $cidr);
+    [$network, $prefix] = explode('/', $cidr, 2);
+    $addressBinary = @inet_pton($address);
+    $networkBinary = @inet_pton($network);
+    if ($addressBinary === false || $networkBinary === false || strlen($addressBinary) !== strlen($networkBinary)) return false;
+    $prefix = filter_var($prefix, FILTER_VALIDATE_INT);
+    if ($prefix === false || $prefix < 0 || $prefix > strlen($addressBinary) * 8) return false;
+    $bytes = intdiv($prefix, 8);
+    $bits = $prefix % 8;
+    if (substr($addressBinary, 0, $bytes) !== substr($networkBinary, 0, $bytes)) return false;
+    return $bits === 0 || ((ord($addressBinary[$bytes]) & ((0xff << (8 - $bits)) & 0xff)) === (ord($networkBinary[$bytes]) & ((0xff << (8 - $bits)) & 0xff)));
+}
+
+// Résout l'adresse du visiteur seulement si le pair réseau est un proxy de confiance.
 function clouddrop_client_ip(): string {
     $remoteAddress = $_SERVER['REMOTE_ADDR'] ?? '';
     if (!filter_var($remoteAddress, FILTER_VALIDATE_IP)) return 'unknown';
@@ -89,24 +108,21 @@ function clouddrop_client_ip(): string {
     ];
 
     $isCloudflareProxy = false;
-    $remoteBinary = inet_pton($remoteAddress);
-    foreach ($cloudflareRanges as $range) {
-        [$network, $prefix] = explode('/', $range, 2);
-        $networkBinary = inet_pton($network);
-        if ($networkBinary === false || strlen($networkBinary) !== strlen($remoteBinary)) continue;
-        $prefix = (int)$prefix;
-        $wholeBytes = intdiv($prefix, 8);
-        $remainingBits = $prefix % 8;
-        if (substr($remoteBinary, 0, $wholeBytes) !== substr($networkBinary, 0, $wholeBytes)) continue;
-        if ($remainingBits > 0) {
-            $mask = (0xff << (8 - $remainingBits)) & 0xff;
-            if ((ord($remoteBinary[$wholeBytes]) & $mask) !== (ord($networkBinary[$wholeBytes]) & $mask)) continue;
+    foreach (array_merge($cloudflareRanges, TRUSTED_PROXY_CIDRS) as $range) {
+        if (clouddrop_ip_in_cidr($remoteAddress, (string)$range)) {
+            $isCloudflareProxy = true;
+            break;
         }
-        $isCloudflareProxy = true;
-        break;
     }
 
     $clientAddress = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? '';
+    // cloudflared transmet normalement CF-Connecting-IP. Certains proxys de
+    // tunnel ne transmettent que X-Forwarded-For : il n'est accepté que depuis
+    // une adresse explicitement déclarée dans TRUSTED_PROXY_CIDRS.
+    if ($clientAddress === '' && $isCloudflareProxy) {
+        $forwarded = explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+        $clientAddress = trim((string)($forwarded[0] ?? ''));
+    }
     if ($isCloudflareProxy && filter_var($clientAddress, FILTER_VALIDATE_IP)) return $clientAddress;
     return $remoteAddress;
 }
@@ -116,7 +132,7 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: SAMEORIGIN');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
-header("Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' https://challenges.cloudflare.com");
+header("Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com");
 if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 } elseif (isset($_SERVER['HTTP_CF_VISITOR'])) {
@@ -150,4 +166,15 @@ spl_autoload_register(function ($class) {
 });
 
 require_once __DIR__ . '/../includes/SiteControl.php';
+if (ENCRYPTION_REQUIRED) {
+    try {
+        CryptoManager::assertReady();
+    } catch (Throwable $e) {
+        error_log('CloudDrop encryption unavailable: ' . $e->getMessage());
+        http_response_code(503);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        exit('Le stockage sécurisé est indisponible. Contactez l’administrateur du service.');
+    }
+}
 SiteControl::enforceRequestPolicy();

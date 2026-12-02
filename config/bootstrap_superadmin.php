@@ -21,7 +21,7 @@ if ($existing) {
     fwrite(STDERR, "Le compte Dono0530 existe déjà. La migration le met à niveau sans changer son mot de passe.\n");
     exit(1);
 }
-$superAdmin = $db->fetchOne("SELECT id FROM users WHERE role = 'superadmin' LIMIT 1");
+$superAdmin = $db->fetchOne("SELECT id FROM users WHERE role = 'super_admin' LIMIT 1");
 if ($superAdmin) {
     fwrite(STDERR, "Un compte superadmin existe déjà ; aucun nouveau compte n'a été créé.\n");
     exit(1);
@@ -33,7 +33,7 @@ if (!is_string($hash)) {
     exit(1);
 }
 $db->insert(
-    "INSERT INTO users (pseudo, mdp, role, is_banned, created_at) VALUES ('Dono0530', ?, 'superadmin', 0, NOW())",
+    "INSERT INTO users (pseudo, mdp, role, is_banned, created_at) VALUES ('Dono0530', ?, 'super_admin', 0, NOW())",
     [$hash]
 );
 fwrite(STDOUT, "Le compte superadmin Dono0530 a été créé. Supprimez immédiatement la variable CLOUDDROP_SUPERADMIN_PASSWORD.\n");

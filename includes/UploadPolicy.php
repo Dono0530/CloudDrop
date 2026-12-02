@@ -90,6 +90,20 @@ final class UploadPolicy
         if (!is_file($path) || !class_exists('finfo')) return false;
         $finfo = new finfo(FILEINFO_MIME_TYPE);
         $mime = $finfo->file($path);
+        return self::mimeMatchesExtension(is_string($mime) ? $mime : '', $extension);
+    }
+
+    /** Vérifie un échantillon de contenu afin de ne pas déchiffrer un fichier entier sur disque. */
+    public static function mimeAllowedContent(string $content, string $extension): bool
+    {
+        if ($content === '' || !class_exists('finfo')) return false;
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->buffer($content);
+        return self::mimeMatchesExtension(is_string($mime) ? $mime : '', $extension);
+    }
+
+    private static function mimeMatchesExtension(string $mime, string $extension): bool
+    {
         if (!is_string($mime) || $mime === '') return false;
         $mime = strtolower(trim($mime));
         if (in_array($mime, self::DANGEROUS_MIMES, true)) return false;

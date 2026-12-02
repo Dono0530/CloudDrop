@@ -5,7 +5,7 @@ Auth::requireLogin();
 
 require_once __DIR__ . '/../includes/FileManager.php';
 $fm = new FileManager();
-$folders = $fm->getFoldersForUpload((int)$_SESSION['user_id'], Auth::isAdmin());
+$folders = $fm->getFoldersForUpload((int)$_SESSION['user_id']);
 $folderIds = array_fill_keys(array_map(static fn(array $folder): int => (int)$folder['id'], $folders), true);
 $folderChildren = [];
 foreach ($folders as $folder) {
@@ -44,6 +44,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <?= Ui::themeBootstrap() ?>
     <meta name="csrf-token" content="<?= Ui::escape($_SESSION[CSRF_TOKEN_NAME]) ?>">
     <script type="application/json" id="uploadConfig"><?= json_encode([
         'chunk_size' => CHUNK_SIZE,
@@ -53,8 +54,8 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <script type="application/json" id="fileIconConfig"><?= json_encode(FileManager::getFileIconClasses(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <title>Upload - CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
+    <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
 </head>
 <body>
@@ -182,7 +183,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     </div>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+<script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script src="<?= Ui::asset('/js/upload.js') ?>"></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>

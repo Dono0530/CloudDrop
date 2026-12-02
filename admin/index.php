@@ -8,14 +8,16 @@ $fm = new FileManager();
 $siteControl = new SiteControl();
 $tabLabels = [
     'overview' => 'Vue d’ensemble',
-    'files' => 'Fichiers',
+    'files' => 'Stockage',
     'users' => 'Utilisateurs',
+    'admins' => 'Administrateurs',
     'bans' => 'Bannissements',
     'activity' => 'Journal d’activité',
     'settings' => 'Disponibilité',
 ];
 $tab = (string)($_GET['tab'] ?? 'overview');
 if (!array_key_exists($tab, $tabLabels)) $tab = 'overview';
+if ($tab === 'admins' && !Auth::isSuperAdmin()) render_error_page(403);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $flashError = '';
@@ -25,21 +27,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $action = (string)($_POST['action'] ?? '');
         try {
-            if ($action === 'delete_file') {
-                $fm->deleteFile((int)($_POST['file_id'] ?? 0), (int)$_SESSION['user_id'], true);
-                $flashSuccess = 'Fichier supprimé.';
-            } elseif ($action === 'delete_user') {
+            if ($action === 'delete_user') {
+                if (!Auth::isSuperAdmin()) throw new Exception('Seul le super administrateur peut supprimer un compte.');
+                if (!Auth::verifyCurrentPassword((string)($_POST['current_password'] ?? ''))) {
+                    throw new Exception('Mot de passe du super administrateur incorrect.');
+                }
                 $uid = (int)($_POST['user_id'] ?? 0);
                 if ($uid <= 0 || $uid === (int)$_SESSION['user_id']) {
                     throw new Exception('Impossible de supprimer ce compte.');
                 }
                 $db = Database::getInstance();
                 $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
-                if (!$target || $target['role'] === 'superadmin' || strcasecmp($target['pseudo'], 'Dono0530') === 0) {
+                if (!$target || $target['role'] === 'super_admin' || strcasecmp($target['pseudo'], 'Dono0530') === 0) {
                     throw new Exception('Ce compte est protégé.');
-                }
-                if ($target['role'] === 'admin' && !Auth::isSuperAdmin()) {
-                    throw new Exception('Seul le superadmin peut supprimer un compte administrateur.');
                 }
 
                 $fm->removeUserFilesFromDisk($uid);
@@ -75,14 +75,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashSuccess = 'Utilisateur et données associées supprimés.';
             } elseif ($action === 'change_user_role') {
                 if (!Auth::isSuperAdmin()) throw new Exception('Action réservée au superadmin.');
+                if (!Auth::verifyCurrentPassword((string)($_POST['current_password'] ?? ''))) {
+                    throw new Exception('Mot de passe du super administrateur incorrect.');
+                }
                 $uid = (int)($_POST['user_id'] ?? 0);
                 $role = (string)($_POST['role'] ?? '');
-                if (!in_array($role, ['user', 'admin'], true) || $uid <= 0 || $uid === (int)$_SESSION['user_id']) {
+                if (!in_array($role, ['user', 'admin'], true)) {
                     throw new Exception('Rôle ou compte invalide.');
                 }
                 $db = Database::getInstance();
+                if ($uid <= 0) {
+                    $pseudo = trim((string)($_POST['target_pseudo'] ?? ''));
+                    $candidate = $db->fetchOne('SELECT id FROM users WHERE pseudo = ?', [$pseudo]);
+                    $uid = (int)($candidate['id'] ?? 0);
+                }
+                if ($uid <= 0 || $uid === (int)$_SESSION['user_id']) throw new Exception('Rôle ou compte invalide.');
                 $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
-                if (!$target || $target['role'] === 'superadmin' || strcasecmp($target['pseudo'], 'Dono0530') === 0) {
+                if (!$target || $target['role'] === 'super_admin' || strcasecmp($target['pseudo'], 'Dono0530') === 0) {
                     throw new Exception('Le superadmin est protégé.');
                 }
                 $db->execute('UPDATE users SET role = ? WHERE id = ?', [$role, $uid]);
@@ -96,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $target = Database::getInstance()->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
                 $duration = (string)($_POST['duration'] ?? '');
                 $durations = ['3600' => 3600, '86400' => 86400, '604800' => 604800, '2592000' => 2592000, 'permanent' => 0];
-                $targetAllowed = $target && $target['role'] !== 'superadmin'
+                $targetAllowed = $target && $target['role'] !== 'super_admin'
                     && strcasecmp($target['pseudo'], 'Dono0530') !== 0
                     && ($target['role'] === 'user' || Auth::isSuperAdmin());
                 if (!$targetAllowed || !isset($durations[$duration])) {
@@ -107,7 +116,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $seconds = $durations[$duration];
                 $untilSql = $seconds > 0 ? 'DATE_ADD(NOW(), INTERVAL ' . $seconds . ' SECOND)' : 'NULL';
                 Database::getInstance()->execute(
-                    "UPDATE users SET is_banned = 1, banned_until = {$untilSql}, ban_reason = ? WHERE id = ? AND role <> 'superadmin' AND LOWER(pseudo) <> 'dono0530'",
+                    "UPDATE users SET is_banned = 1, banned_until = {$untilSql}, ban_reason = ? WHERE id = ? AND role <> 'super_admin' AND LOWER(pseudo) <> 'dono0530'",
                     [$reason !== '' ? $reason : null, $uid]
                 );
                 Database::getInstance()->execute(
@@ -119,11 +128,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $uid = (int)($_POST['user_id'] ?? 0);
                 $db = Database::getInstance();
                 $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
-                $targetAllowed = $target && $target['role'] !== 'superadmin'
+                $targetAllowed = $target && $target['role'] !== 'super_admin'
                     && strcasecmp($target['pseudo'], 'Dono0530') !== 0
                     && ($target['role'] === 'user' || Auth::isSuperAdmin());
                 if (!$targetAllowed) throw new Exception('Compte non autorisé.');
-                $db->execute("UPDATE users SET is_banned = 0, banned_until = NULL, ban_reason = NULL WHERE id = ? AND role <> 'superadmin' AND LOWER(pseudo) <> 'dono0530'", [$uid]);
+                $db->execute("UPDATE users SET is_banned = 0, banned_until = NULL, ban_reason = NULL WHERE id = ? AND role <> 'super_admin' AND LOWER(pseudo) <> 'dono0530'", [$uid]);
                 $db->execute(
                     'INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, ?, ?, ?, NOW())',
                     [(int)$_SESSION['user_id'], 'admin_user_unban', 'Levée du bannissement du compte #' . $uid, clouddrop_client_ip()]
@@ -157,16 +166,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $flashMarkup = Ui::renderFlashMessages();
 
-$files = $fm->getFiles(['limit' => 100]);
-$globalStats = $fm->getGlobalStats();
-$activity = $fm->getRecentActivity(30);
 $db = Database::getInstance();
+$globalStats = $tab === 'overview' ? $fm->getGlobalStats() : ['total_files' => 0, 'total_size' => 0, 'total_users' => 0, 'top_uploaders' => []];
+$activity = in_array($tab, ['overview', 'activity'], true) ? $fm->getRecentActivity(30) : [];
 $users = $db->fetchAll("SELECT u.id, u.pseudo, u.role, u.is_banned, u.banned_until, u.ban_reason, u.created_at,
     COUNT(f.id) AS file_count, COALESCE(SUM(f.file_size), 0) AS total_size,
     CASE WHEN u.banned_until IS NULL THEN NULL ELSE GREATEST(TIMESTAMPDIFF(SECOND, NOW(), u.banned_until), 0) END AS ban_seconds_remaining,
     CASE WHEN u.banned_until IS NULL THEN NULL ELSE DATE_FORMAT(u.banned_until, '%d/%m/%Y à %H:%i') END AS ban_until_display
     FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL
     GROUP BY u.id, u.pseudo, u.role, u.is_banned, u.banned_until, u.ban_reason, u.created_at ORDER BY u.id");
+$storageUsers = $tab === 'files' ? $db->fetchAll("SELECT u.id, u.pseudo, u.role, COUNT(f.id) AS file_count, COALESCE(SUM(f.file_size), 0) AS total_size, MAX(f.uploaded_at) AS last_upload
+    FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL
+    GROUP BY u.id, u.pseudo, u.role ORDER BY total_size DESC, u.id ASC") : [];
 $activeBans = array_values(array_filter($users, static function (array $u): bool {
     return ($u['role'] === 'user' || Auth::isSuperAdmin()) && !empty($u['is_banned'])
         && (empty($u['banned_until']) || (int)($u['ban_seconds_remaining'] ?? 0) > 0);
@@ -183,9 +194,10 @@ $controls = $siteControl->settings();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <?= Ui::themeBootstrap() ?>
     <title><?= Ui::escape($tabLabels[$tab]) ?> — Administration CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
+    <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
 </head>
 <body>
@@ -201,7 +213,7 @@ $controls = $siteControl->settings();
     <?php require __DIR__ . '/../includes/AdminNavigation.php'; ?>
     <?php require __DIR__ . '/views/' . $tab . '.php'; ?>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+<script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>

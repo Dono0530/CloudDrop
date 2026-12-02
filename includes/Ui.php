@@ -20,6 +20,15 @@ final class Ui
         return '/' . $relative . '?v=' . rawurlencode($version);
     }
 
+    /** Applique le thème mémorisé avant le premier rendu pour éviter le flash blanc. */
+    public static function themeBootstrap(): string
+    {
+        return '<meta name="color-scheme" content="light dark">'
+            . '<script>(function(){try{var t=localStorage.getItem("theme");'
+            . 'if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))'
+            . '{document.documentElement.setAttribute("data-theme","dark");}}catch(e){}})();</script>';
+    }
+
     public static function formatDate(?string $value, string $format = 'd/m/Y H:i'): string
     {
         if ($value === null || trim($value) === '') return '—';

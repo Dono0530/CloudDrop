@@ -20,12 +20,12 @@ class Auth {
      * Vérifier si l'utilisateur est admin
      */
     public static function isSuperAdmin(): bool {
-        return self::isLoggedIn() && ($_SESSION['user_role'] ?? '') === 'superadmin'
+        return self::isLoggedIn() && ($_SESSION['user_role'] ?? '') === 'super_admin'
             && strcasecmp((string)($_SESSION['username'] ?? ''), 'Dono0530') === 0;
     }
 
     public static function isAdmin(): bool {
-        return self::isLoggedIn() && in_array($_SESSION['user_role'] ?? '', ['admin', 'superadmin'], true);
+        return self::isLoggedIn() && in_array($_SESSION['user_role'] ?? '', ['admin', 'super_admin'], true);
     }
 
     /**
@@ -191,6 +191,13 @@ class Auth {
         if (!self::isLoggedIn()) return null;
         $db = Database::getInstance();
         return $db->fetchOne("SELECT id, pseudo, role, created_at FROM users WHERE id = ?", [$_SESSION['user_id']]);
+    }
+
+    /** Demande le mot de passe courant avant une action sensible. */
+    public static function verifyCurrentPassword(string $password): bool {
+        if (!self::isLoggedIn() || $password === '') return false;
+        $user = Database::getInstance()->fetchOne('SELECT mdp FROM users WHERE id = ?', [(int)$_SESSION['user_id']]);
+        return $user !== null && password_verify($password, (string)$user['mdp']);
     }
 
     /**

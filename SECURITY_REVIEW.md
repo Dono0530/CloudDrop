@@ -3,6 +3,21 @@
 Date : 2 décembre 2026
 Périmètre : code PHP, JavaScript, CSS, SQL, règles Apache et documentation de la branche locale `fix/ui-retours`. Revue ciblée sur les changements de navigation, de partage nominatif, de sélection de dossiers et de confidentialité des fichiers.
 
+## Addendum — chiffrement et rôles
+
+Périmètre complémentaire : branche `feat/chiffrement-roles`, chiffrement au repos, confidentialité des administrateurs, rôle `super_admin`, provenance des IP et ressources front locales.
+
+| Niveau | Fichier(s) | Scénario | Correctif appliqué |
+| --- | --- | --- | --- |
+| Critique — corrigé | `includes/FileManager.php`, `php/download_file.php`, `php/preview*.php`, `php/download.php` | Un admin pouvait ajouter un identifiant de fichier tiers dans une URL et lire, prévisualiser ou modifier un contenu privé. | Les droits admin sont supprimés de tous les contrôles de fichier/dossier ; seuls le propriétaire et les partages explicites sont acceptés côté serveur. |
+| Critique — corrigé | `php/upload_chunk.php`, `includes/CryptoManager.php`, `includes/FileStream.php` | Un vol de disque, de sauvegarde ou de dump exposait le contenu des fichiers et leurs chunks. | DEK par fichier, chiffrement AES-256-GCM authentifié par blocs, DEK protégée par clé maître externe, chunks temporaires chiffrés et diffusion Range déchiffrée en flux. |
+| Élevée — corrigé | `admin/index.php`, `admin/views/files.php`, `admin/views/admins.php` | Le panneau admin affichait noms, aperçus, téléchargements et suppression de tous les fichiers. | La section devient un bilan de stockage sans contenu privé. La gestion des rôles est réservée au super admin et demande son mot de passe. |
+| Élevée — corrigé | `config/init.php`, `config/config.example.php` | Derrière cloudflared, l’IP journalisée était celle de la VM de tunnel ; accepter aveuglément les en-têtes permettrait l’usurpation. | `CF-Connecting-IP`/`X-Forwarded-For` ne sont lus que depuis les CIDR explicitement approuvés. |
+| Moyenne — corrigé | `includes/FileManager.php`, migration `20261202_encryption_roles.sql` | Les noms privés étaient stockés et journalisés en clair. | Noms de fichiers/dossiers chiffrés en base ; nouveaux journaux génériques et nettoyage des anciens détails upload/delete/move. |
+| Moyenne — corrigé | `css/modern.css`, `includes/Ui.php`, pages HTML, `.htaccess` | Flash blanc, CDN bloquant ou indisponible, cache court. | Thème défini avant le CSS, animations non masquantes, assets Bootstrap locaux, cache versionné long et compression Apache. |
+
+Limites assumées : le chiffrement serveur ne protège pas contre un accès root capable de lire `/etc/clouddrop/master.key`; la clé doit être sauvegardée hors ligne. La migration de contenu nécessite une sauvegarde, une fenêtre de maintenance et suffisamment d’espace libre. Les tests PHP/MySQL et navigateur n’ont pas pu être exécutés ici faute d’environnement local ; les tests statiques sont passés.
+
 ## Résultat
 
 Les contrôles d’accès aux fichiers et dossiers, les droits de partage lecture/écriture, la protection du superadmin, les sessions, les formulaires CSRF, les téléversements par morceaux, les aperçus et les liens de partage ont été relus. Aucun accès public direct au stockage n’est prévu : les règles Apache bloquent `uploads/`, et les contrôleurs vérifient les droits et les chemins avant de servir un fichier.

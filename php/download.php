@@ -20,26 +20,24 @@ $filters = [
     'limit' => $perPage, 'offset' => $offset,
     'folder_id' => $folderId,
 ];
-if (!Auth::isAdmin()) {
-    $filters['visible_to_user_id'] = (int)$_SESSION['user_id'];
-}
+$filters['visible_to_user_id'] = (int)$_SESSION['user_id'];
 if ($ext) $filters['extension'] = $ext;
 
 $userId = (int)$_SESSION['user_id'];
-$folders = $fm->getFoldersVisibleToUser($userId, Auth::isAdmin());
+$folders = $fm->getFoldersVisibleToUser($userId);
 $currentFolder = $folderId ? $fm->getFolderById($folderId) : null;
-if ($currentFolder && !$fm->canAccessFolder($currentFolder, $userId, Auth::isAdmin())) {
+if ($currentFolder && !$fm->canAccessFolder($currentFolder, $userId)) {
     render_error_page(404);
 }
-$foldersHere = $fm->getChildFolders($folderId, $userId, Auth::isAdmin());
+$foldersHere = $fm->getChildFolders($folderId, $userId);
 $parentFolder = $currentFolder && (int)($currentFolder['parent_id'] ?? 0) > 0
     ? $fm->getFolderById((int)$currentFolder['parent_id']) : null;
-$canOpenParent = $parentFolder && $fm->canAccessFolder($parentFolder, $userId, Auth::isAdmin());
+$canOpenParent = $parentFolder && $fm->canAccessFolder($parentFolder, $userId);
 $files = $fm->getFiles($filters);
 $totalFiles = $fm->countFiles($filters);
 $totalPages = max(1, ceil($totalFiles / $perPage));
-$extensions = $fm->getAvailableExtensions((int)$_SESSION['user_id'], Auth::isAdmin());
-$allFolders = Auth::isAdmin() ? $fm->getAllFolders() : $fm->getFoldersForUpload($userId);
+$extensions = $fm->getAvailableExtensions((int)$_SESSION['user_id']);
+$allFolders = $fm->getFoldersForUpload($userId);
 
 $sortLabels = [
     'date_desc' => 'Plus récent', 'date_asc' => 'Plus ancien',
@@ -53,10 +51,11 @@ $sortLabels = [
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <?= Ui::themeBootstrap() ?>
     <meta name="csrf-token" content="<?= Ui::escape($_SESSION[CSRF_TOKEN_NAME]) ?>">
     <title>Fichiers - CloudDrop</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
+    <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
 </head>
 <body>
@@ -131,7 +130,7 @@ $sortLabels = [
     <?php endif; ?>
 
     <!-- Actions -->
-    <?php if ($folderId === 0 || $fm->canWriteFolder($folderId, $userId, Auth::isAdmin())): ?>
+    <?php if ($folderId === 0 || $fm->canWriteFolder($folderId, $userId)): ?>
     <div class="d-flex justify-content-end mb-4 fade-in fade-in-delay-1">
         <button class="btn-modern btn-outline-modern btn-sm" data-bs-toggle="modal" data-bs-target="#newFolderModal">
             <i class="bi bi-folder-plus"></i> Nouveau dossier
@@ -211,8 +210,8 @@ $sortLabels = [
                                 <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                 <td>
                                     <?php
-                                    $canWriteFile = $fm->canWriteFile($file, $userId, Auth::isAdmin());
-                                    $canManageFile = (int)$file['user_id'] === $userId || Auth::isAdmin();
+                                    $canWriteFile = $fm->canWriteFile($file, $userId);
+                                    $canManageFile = (int)$file['user_id'] === $userId;
                                     ?>
                                     <div class="d-flex flex-wrap gap-1">
                                         <?php if ($fm->isPreviewable($file['file_extension'])): ?>
@@ -396,7 +395,7 @@ $sortLabels = [
                             <?php foreach ($allFolders as $f): ?>
                                 <option value="<?= $f['id'] ?>">
                                     <?= Ui::escape($f['name']) ?>
-                                    <?php if (Auth::isAdmin() && isset($f['owner_name'])): ?>
+                                    <?php if ((int)($f['user_id'] ?? 0) !== $userId && isset($f['owner_name'])): ?>
                                         — <?= Ui::escape($f['owner_name']) ?>
                                     <?php endif; ?>
                                 </option>
@@ -464,7 +463,7 @@ $sortLabels = [
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+<script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script>
 const folderShareModal = document.getElementById('folderShareModal');

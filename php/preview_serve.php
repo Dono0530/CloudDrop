@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
+require_once __DIR__ . '/../includes/FileStream.php';
 
 if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     header('Allow: GET, HEAD');
@@ -18,17 +19,14 @@ if ($fileId === false || $fileId <= 0) render_error_page(404);
 
 $fm = new FileManager();
 $file = $fm->getFileById($fileId);
-if (!$file || !$fm->canAccessFile($file, (int)$_SESSION['user_id'], Auth::isAdmin())) {
+if (!$file || !$fm->canAccessFile($file, (int)$_SESSION['user_id'])) {
     render_error_page(404);
 }
 
-$uploadDirectory = realpath(UPLOAD_DIR);
-$filename = basename((string)$file['filename']);
-$filePath = $uploadDirectory !== false
-    ? realpath($uploadDirectory . DIRECTORY_SEPARATOR . $filename)
-    : false;
-if ($filePath === false || !is_file($filePath)
-    || strpos($filePath, $uploadDirectory . DIRECTORY_SEPARATOR) !== 0) {
+try {
+    $filePath = FileStream::resolvePath($file);
+    $size = FileStream::plainSize($file, $filePath);
+} catch (Throwable) {
     render_error_page(404);
 }
 
@@ -48,8 +46,6 @@ $mimeTypes = [
 ];
 if (!isset($mimeTypes[$extension])) render_error_page(403);
 
-$size = filesize($filePath);
-if ($size === false) render_error_page(500);
 
 header('Content-Type: ' . $mimeTypes[$extension]);
 header('Content-Disposition: inline');
@@ -101,20 +97,12 @@ $length = $size === 0 ? 0 : ($end - $start + 1);
 header('Content-Length: ' . $length);
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
 
-$handle = fopen($filePath, 'rb');
-if ($handle === false) render_error_page(500);
-if ($start > 0 && fseek($handle, $start) !== 0) {
-    fclose($handle);
-    render_error_page(500);
+try {
+    $output = fopen('php://output', 'wb');
+    if ($output === false) throw new RuntimeException('Sortie HTTP inaccessible.');
+    FileStream::streamRange($file, $filePath, $start, $end, $output);
+    fclose($output);
+} catch (Throwable $e) {
+    error_log('CloudDrop encrypted preview failed: ' . $e->getMessage());
 }
-
-$remaining = $length;
-while ($remaining > 0 && !feof($handle)) {
-    $chunkLength = min(8192, $remaining);
-    $data = fread($handle, $chunkLength);
-    if ($data === false || $data === '') break;
-    echo $data;
-    $remaining -= strlen($data);
-}
-fclose($handle);
 exit;

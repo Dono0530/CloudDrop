@@ -71,17 +71,30 @@ test('les menus mobiles utilisent les mêmes points de rupture et des contrôles
   assert.match(script, /event\.key === 'Escape'/);
 });
 
-test('les bibliothèques Bootstrap chargées depuis le CDN ont une empreinte SRI', () => {
+test('les bibliothèques Bootstrap sont locales et les pages ne dépendent plus du CDN', () => {
   const files = ['index.php', 'legal.php', 'auth/login.php', 'auth/register.php', 'admin/index.php',
     'php/dashboard.php', 'php/download.php', 'php/upload.php', 'php/preview.php', 'php/profile.php',
     'php/share.php', 'php/shares.php', 'includes/ErrorPage.php', 'includes/SiteControl.php'];
+  assert.ok(fs.statSync(path.join(root, 'assets/vendor/bootstrap/bootstrap.min.css')).size > 100000);
+  assert.ok(fs.statSync(path.join(root, 'assets/vendor/bootstrap-icons/fonts/bootstrap-icons.woff2')).size > 100000);
   for (const file of files) {
     const text = source(file);
-    const tags = text.match(/<(?:link|script)\b[^>]*cdn\.jsdelivr\.net[^>]*>/g) || [];
-    for (const tag of tags.filter(item => /bootstrap(?:-icons)?@|bootstrap-icons@/.test(item))) {
-      assert.match(tag, /integrity="sha384-/i, `${file} : balise CDN sans SRI`);
-    }
+    assert.doesNotMatch(text, /cdn\.jsdelivr\.net/, file);
+    assert.match(text, /assets\/vendor\/bootstrap/, file);
   }
+});
+
+test('le chiffrement par blocs et le refus d’accès admin sont câblés côté serveur', () => {
+  const crypto = source('includes/CryptoManager.php');
+  const stream = source('includes/FileStream.php');
+  const manager = source('includes/FileManager.php');
+  assert.match(crypto, /aes-256-gcm/);
+  assert.match(crypto, /streamRange/);
+  assert.match(crypto, /encryptTemporaryChunk/);
+  assert.match(stream, /CryptoManager::streamRange/);
+  const access = manager.slice(manager.indexOf('public function canAccessFile'), manager.indexOf('public function canWriteFile'));
+  assert.doesNotMatch(access, /if \(\$isAdmin\) return true/);
+  assert.match(source('admin/views/files.php'), /sans accès aux noms, contenus, aperçus ni téléchargements/i);
 });
 
 test('Ui::asset valide les chemins avec des slashs sans erreur de délimiteur PCRE', () => {

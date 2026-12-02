@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/FileManager.php';
+require_once __DIR__ . '/../includes/FileStream.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     http_response_code(405);
@@ -30,18 +31,12 @@ $mimeTypes = [
 ];
 if (!isset($mimeTypes[$extension])) render_error_page(403);
 
-$uploadDirectory = realpath(UPLOAD_DIR);
-$filename = basename((string)$share['filename']);
-$filePath = $uploadDirectory !== false
-    ? realpath($uploadDirectory . DIRECTORY_SEPARATOR . $filename)
-    : false;
-if ($filePath === false || !is_file($filePath)
-    || strpos($filePath, $uploadDirectory . DIRECTORY_SEPARATOR) !== 0) {
+try {
+    $filePath = FileStream::resolvePath($share);
+    $size = FileStream::plainSize($share, $filePath);
+} catch (Throwable) {
     render_error_page(404);
 }
-
-$size = filesize($filePath);
-if ($size === false) render_error_page(500);
 $fm->recordSharePreview((int)$share['id'], clouddrop_client_ip(), (string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
 
 header('Content-Type: ' . $mimeTypes[$extension]);
@@ -72,19 +67,14 @@ if (isset($_SERVER['HTTP_RANGE'])) {
     http_response_code(206);
     header('Content-Range: bytes ' . $start . '-' . $end . '/' . $size);
     header('Content-Length: ' . ($end - $start + 1));
-    $handle = fopen($filePath, 'rb');
-    if (!$handle) render_error_page(500);
-    fseek($handle, $start);
-    $remaining = $end - $start + 1;
-    while ($remaining > 0 && !feof($handle)) {
-        $chunkLength = min(8192, $remaining);
-        $data = fread($handle, $chunkLength);
-        if ($data === false || $data === '') break;
-        echo $data;
-        $remaining -= strlen($data);
-    }
-    fclose($handle);
+    $output = fopen('php://output', 'wb');
+    if ($output === false) render_error_page(500);
+    FileStream::streamRange($share, $filePath, $start, $end, $output);
+    fclose($output);
 } else {
-    readfile($filePath);
+    $output = fopen('php://output', 'wb');
+    if ($output === false) render_error_page(500);
+    FileStream::streamRange($share, $filePath, 0, $size - 1, $output);
+    fclose($output);
 }
 exit;

@@ -6,6 +6,7 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 
 require_once __DIR__ . '/../includes/FileManager.php';
+require_once __DIR__ . '/../includes/FileStream.php';
 $fm = new FileManager();
 
 // Téléchargement public par lien avec prise en charge des reprises Range.
@@ -26,20 +27,14 @@ if (isset($_GET['share'])) {
         render_error_page(403);
     }
 
-    $uploadDirectory = realpath(UPLOAD_DIR);
-    $safeFilename = basename((string)$file['filename']);
-    $filePath = $uploadDirectory !== false
-        ? realpath($uploadDirectory . DIRECTORY_SEPARATOR . $safeFilename)
-        : false;
-    if ($filePath === false || !is_file($filePath)
-        || strpos($filePath, $uploadDirectory . DIRECTORY_SEPARATOR) !== 0) {
+    try {
+        $filePath = FileStream::resolvePath($file);
+        $fileSize = FileStream::plainSize($file, $filePath);
+    } catch (Throwable) {
         render_error_page(404);
     }
-    $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+    $extension = strtolower((string)$file['file_extension']);
     if (in_array($extension, DANGEROUS_EXTENSIONS, true)) render_error_page(403);
-
-    $fileSize = filesize($filePath);
-    if ($fileSize === false) render_error_page(500);
     $startByte = 0;
     $endByte = max(0, $fileSize - 1);
     $status = 200;
@@ -123,22 +118,16 @@ if (isset($_GET['share'])) {
     header('X-Content-Type-Options: nosniff');
     header('Cross-Origin-Resource-Policy: same-origin');
 
-    $handle = fopen($filePath, 'rb');
-    if ($handle === false) render_error_page(500);
-    if ($startByte > 0 && fseek($handle, $startByte) !== 0) {
-        fclose($handle);
-        render_error_page(500);
+    $sent = false;
+    try {
+        $output = fopen('php://output', 'wb');
+        if ($output === false) throw new RuntimeException('Sortie HTTP inaccessible.');
+        $sent = FileStream::streamRange($file, $filePath, $startByte, $endByte, $output) === $length;
+        fclose($output);
+    } catch (Throwable $e) {
+        error_log('CloudDrop shared encrypted download failed: ' . $e->getMessage());
     }
-    $remaining = $length;
-    while ($remaining > 0 && !feof($handle)) {
-        $chunk = fread($handle, min(8192, $remaining));
-        if ($chunk === false || $chunk === '') break;
-        echo $chunk;
-        $remaining -= strlen($chunk);
-        flush();
-    }
-    fclose($handle);
-    if ($remaining === 0 && connection_aborted() === 0) {
+    if ($sent && connection_aborted() === 0) {
         $_SESSION['share_download_attempts'][$shareId][$downloadId]['completed'] = true;
     }
     exit;
@@ -170,13 +159,13 @@ if (is_array($refererParts) && isset($refererParts['path'])) {
 switch ($action) {
     case 'delete_file':
         try {
-            $fm->deleteFile((int)($_POST['file_id'] ?? 0), $_SESSION['user_id'], Auth::isAdmin());
+            $fm->deleteFile((int)($_POST['file_id'] ?? 0), $_SESSION['user_id']);
             Ui::setFlash('success', 'Fichier supprimé.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
     case 'rename_file':
         try {
-            $fm->renameFile((int)($_POST['file_id'] ?? 0), $_POST['new_name'] ?? '', (int)$_SESSION['user_id'], Auth::isAdmin());
+            $fm->renameFile((int)($_POST['file_id'] ?? 0), $_POST['new_name'] ?? '', (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Fichier renommé.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
@@ -190,7 +179,7 @@ switch ($action) {
                 (int)($_POST['file_id'] ?? 0),
                 (int)$_SESSION['user_id'],
                 (int)($_POST['expiry_hours'] ?? 24),
-                Auth::isAdmin(),
+                false,
                 (string)($_POST['share_password'] ?? ''),
                 $downloadLimit
             );
@@ -234,7 +223,7 @@ switch ($action) {
     case 'create_folder':
         try {
             $parentId = max(0, (int)($_POST['parent_id'] ?? 0));
-            $fm->createFolder(trim((string)($_POST['folder_name'] ?? '')), (int)$_SESSION['user_id'], $parentId, Auth::isAdmin());
+            $fm->createFolder(trim((string)($_POST['folder_name'] ?? '')), (int)$_SESSION['user_id'], $parentId);
             Ui::setFlash('success', 'Dossier créé.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
@@ -249,7 +238,7 @@ switch ($action) {
                 (int)$_SESSION['user_id'],
                 $recipients,
                 (string)($_POST['permission'] ?? ''),
-                Auth::isAdmin()
+                false
             );
             Ui::setFlash('success', $sharedCount . ' compte(s) ajouté(s) au partage.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
@@ -261,7 +250,7 @@ switch ($action) {
                 (int)($_POST['share_id'] ?? 0),
                 (int)$_SESSION['user_id'],
                 (string)($_POST['permission'] ?? ''),
-                Auth::isAdmin()
+                false
             );
             Ui::setFlash('success', 'Droits du dossier mis à jour.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
@@ -269,7 +258,7 @@ switch ($action) {
 
     case 'delete_folder_share':
         try {
-            $fm->deleteFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id'], Auth::isAdmin());
+            $fm->deleteFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id]);
             Ui::setFlash('success', 'Accès au dossier révoqué.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
@@ -294,7 +283,7 @@ switch ($action) {
                 (int)($_POST['file_id'] ?? 0),
                 (int)($_POST['target_folder'] ?? 0),
                 $_SESSION['user_id'],
-                Auth::isAdmin()
+                false
             );
             Ui::setFlash('success', 'Fichier déplacé.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }

@@ -33,6 +33,14 @@ define('USER_STORAGE_QUOTA', 100 * 1024 * 1024 * 1024); // Quota cumulé par com
 define('CHUNK_SIZE', 10 * 1024 * 1024); // 10 Mo
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
 define('UPLOAD_SESSION_TTL', 86400); // Durée avant nettoyage d'un transfert abandonné
+// Chiffrement applicatif : activez-le seulement après avoir exécuté la migration CLI.
+// La clé est un fichier base64 de 32 octets, hors webroot et hors dépôt Git.
+define('ENCRYPTION_REQUIRED', true);
+define('ENCRYPTION_KEY_FILE', '/etc/clouddrop/master.key');
+define('ENCRYPTION_BLOCK_SIZE', 65536); // 64 Kio, compatible avec les requêtes Range.
+// cloudflared tourne sur une autre VM : ne faites confiance à CF-Connecting-IP
+// que depuis son adresse privée réelle. Adaptez cette valeur à votre réseau.
+define('TRUSTED_PROXY_CIDRS', ['192.168.1.96/32']);
 define('UPLOAD_EXTRA_EXTENSIONS', [
     'avif', 'heic', 'tif', 'tiff', 'webm', 'm4v', '3gp', 'ogg', 'oga', 'm4a', 'aac', 'opus',
     'tgz', 'bz2', 'xz', 'zst', 'epub', 'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch'

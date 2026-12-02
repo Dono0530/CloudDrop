@@ -16,20 +16,34 @@ class FileManager {
 
     // ── FICHIERS ──────────────────────────────────────────────────
 
-    public function recordUpload(string $filename, int $userId, int $fileSize, string $originalName, int $folderId = 0): array {
+    /** @param array{wrapped_dek?:string,version?:int,block_size?:int,sha256?:string} $crypto */
+    public function recordUpload(string $filename, int $userId, int $fileSize, string $originalName, int $folderId = 0, array $crypto = []): array {
         $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
         $ip = clouddrop_client_ip();
-        $id = $this->db->insert(
-            "INSERT INTO files (filename, original_name, user_id, file_size, file_extension, ip_address, folder_id, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
-            [$filename, $originalName, $userId, $fileSize, $ext, $ip, $folderId]
-        );
+        $encrypted = !empty($crypto['wrapped_dek']);
+        if (CryptoManager::isRequired() && !$encrypted) throw new RuntimeException('Le chiffrement du fichier est requis.');
+        if ($encrypted) {
+            $encryptedName = CryptoManager::encryptName($originalName, 'file:' . $filename);
+            $id = $this->db->insert(
+                "INSERT INTO files (filename, original_name, original_name_encrypted, user_id, file_size, file_extension, ip_address, folder_id, uploaded_at, encryption_state, encryption_version, encryption_block_size, encrypted_dek, plain_sha256)
+                 VALUES (?, '[chiffré]', ?, ?, ?, ?, ?, ?, NOW(), 'encrypted', ?, ?, ?, ?)",
+                [$filename, $encryptedName, $userId, $fileSize, $ext, $ip, $folderId, (int)($crypto['version'] ?? 1), (int)($crypto['block_size'] ?? ENCRYPTION_BLOCK_SIZE), $crypto['wrapped_dek'], $crypto['sha256'] ?? null]
+            );
+        } else {
+            $id = $this->db->insert(
+                "INSERT INTO files (filename, original_name, user_id, file_size, file_extension, ip_address, folder_id, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
+                [$filename, $originalName, $userId, $fileSize, $ext, $ip, $folderId]
+            );
+        }
+        // Les journaux administratifs ne doivent jamais divulguer un nom de fichier privé.
         $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'upload', ?, ?, NOW())",
-            [$userId, "Upload: $originalName (" . self::formatBytes($fileSize) . ")", $ip]);
-        return $this->db->fetchOne("SELECT * FROM files WHERE id = ?", [$id]);
+            [$userId, 'Fichier ajouté (' . self::formatBytes($fileSize) . ')', $ip]);
+        return $this->getFileById((int)$id) ?? [];
     }
 
     public function getFiles(array $filters = []): array {
         $visibleUserId = array_key_exists('visible_to_user_id', $filters) ? (int)$filters['visible_to_user_id'] : null;
+        $searchInMemory = !empty($filters['search']) && CryptoManager::isRequired();
         $sql = "SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.deleted_at IS NULL";
         $params = [];
         if (!empty($filters['user_id'])) {
@@ -44,7 +58,7 @@ class FileManager {
             $sql .= " AND (f.user_id = ? OR f.folder_id IN (SELECT id FROM shared_folders))";
             $params[] = $visibleUserId;
         }
-        if (!empty($filters['search'])) {
+        if (!empty($filters['search']) && !$searchInMemory) {
             $sql .= " AND (f.original_name LIKE ? OR f.filename LIKE ?)";
             $search = '%' . $filters['search'] . '%';
             $params[] = $search;
@@ -57,12 +71,11 @@ class FileManager {
 
         $sort = $filters['sort'] ?? 'date_desc';
         $sql .= match ($sort) {
-            'date_asc' => " ORDER BY f.uploaded_at ASC", 'name_asc' => " ORDER BY f.original_name ASC",
-            'name_desc' => " ORDER BY f.original_name DESC", 'size_asc' => " ORDER BY f.file_size ASC",
+            'date_asc' => " ORDER BY f.uploaded_at ASC", 'name_asc', 'name_desc' => " ORDER BY f.uploaded_at DESC", 'size_asc' => " ORDER BY f.file_size ASC",
             'size_desc' => " ORDER BY f.file_size DESC", default => " ORDER BY f.uploaded_at DESC",
         };
 
-        if (!empty($filters['limit'])) {
+        if (!empty($filters['limit']) && !$searchInMemory) {
             $sql .= " LIMIT ? OFFSET ?";
             $params[] = (int)$filters['limit'];
             $params[] = (int)($filters['offset'] ?? 0);
@@ -75,12 +88,33 @@ class FileManager {
                     ) " . $sql;
             array_unshift($params, $visibleUserId);
         }
-        return $this->db->fetchAll($sql, $params);
+        $files = array_map(fn(array $file): array => $this->hydrateFile($file), $this->db->fetchAll($sql, $params));
+        if ($searchInMemory) {
+            $needle = function_exists('mb_strtolower') ? mb_strtolower((string)$filters['search'], 'UTF-8') : strtolower((string)$filters['search']);
+            $files = array_values(array_filter($files, static function (array $file) use ($needle): bool {
+                $name = function_exists('mb_strtolower') ? mb_strtolower((string)$file['original_name'], 'UTF-8') : strtolower((string)$file['original_name']);
+                return str_contains($name, $needle);
+            }));
+        }
+        if (in_array($sort, ['name_asc', 'name_desc'], true)) {
+            usort($files, static function (array $left, array $right) use ($sort): int {
+                $comparison = strnatcasecmp((string)$left['original_name'], (string)$right['original_name']);
+                return $sort === 'name_desc' ? -$comparison : $comparison;
+            });
+        }
+        if ($searchInMemory && !empty($filters['limit'])) {
+            $files = array_slice($files, (int)($filters['offset'] ?? 0), (int)$filters['limit']);
+        }
+        return $files;
     }
 
     
 
     public function countFiles(array $filters = []): int {
+        if (!empty($filters['search']) && CryptoManager::isRequired()) {
+            unset($filters['limit'], $filters['offset']);
+            return count($this->getFiles($filters));
+        }
         $visibleUserId = array_key_exists('visible_to_user_id', $filters) ? (int)$filters['visible_to_user_id'] : null;
         $sql = "SELECT COUNT(*) as total FROM files WHERE deleted_at IS NULL";
         $params = [];
@@ -120,18 +154,20 @@ class FileManager {
     
 
     public function getFileById(int $id): ?array {
-        return $this->db->fetchOne("SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.id = ? AND f.deleted_at IS NULL", [$id]);
+        $file = $this->db->fetchOne("SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.id = ? AND f.deleted_at IS NULL", [$id]);
+        return $file === null ? null : $this->hydrateFile($file);
     }
 
     public function getFileByFilename(string $filename): ?array {
-        return $this->db->fetchOne(
+        $file = $this->db->fetchOne(
             "SELECT f.*, u.pseudo as uploader_name FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.filename = ? AND f.deleted_at IS NULL",
             [basename($filename)]
         );
+        return $file === null ? null : $this->hydrateFile($file);
     }
 
     public function canAccessFile(array $file, ?int $userId = null, bool $isAdmin = false): bool {
-        if ($isAdmin) return true;
+        // Le rôle d'administrateur ne donne jamais accès au contenu privé.
         if ($userId === null) return false;
         if ((int)$file['user_id'] === $userId) return true;
         $folderId = (int)($file['folder_id'] ?? 0);
@@ -140,7 +176,8 @@ class FileManager {
     }
 
     public function canWriteFile(array $file, int $userId, bool $isAdmin = false): bool {
-        if ($isAdmin || (int)$file['user_id'] === $userId) return true;
+        // Un administrateur n'obtient aucun droit d'écriture sur les fichiers d'autrui.
+        if ((int)$file['user_id'] === $userId) return true;
         $folderId = (int)($file['folder_id'] ?? 0);
         return $folderId > 0 && $this->canWriteFolder($folderId, $userId);
     }
@@ -214,7 +251,7 @@ class FileManager {
             throw new Exception('Impossible de supprimer le fichier du stockage');
         }
         $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'delete', ?, ?, NOW())",
-            [$userId, "Suppression: {$file['original_name']}", clouddrop_client_ip()]);
+            [$userId, 'Fichier supprimé', clouddrop_client_ip()]);
         return true;
     }
 
@@ -224,7 +261,11 @@ class FileManager {
         if (!$this->canWriteFile($file, $userId, $isAdmin)) throw new Exception('Permission refusée');
         $newName = basename(trim($newName));
         if ($newName === '' || preg_match('/[\\x00-\\x1F\\x7F]/u', $newName)) throw new Exception('Nom invalide');
-        $this->db->execute("UPDATE files SET original_name = ? WHERE id = ?", [$newName, $fileId]);
+        if (($file['encryption_state'] ?? '') === 'encrypted') {
+            $this->db->execute("UPDATE files SET original_name = '[chiffré]', original_name_encrypted = ? WHERE id = ?", [CryptoManager::encryptName($newName, 'file:' . $file['filename']), $fileId]);
+        } else {
+            $this->db->execute("UPDATE files SET original_name = ? WHERE id = ?", [$newName, $fileId]);
+        }
         return true;
     }
 
@@ -239,10 +280,9 @@ class FileManager {
         }
 
         $this->db->execute("UPDATE files SET folder_id = ? WHERE id = ?", [$folderId, $fileId]);
-        $destination = $folderId > 0 ? ($this->getFolderById($folderId)['name'] ?? 'Dossier') : 'Racine';
         $this->db->insert(
             "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'move', ?, ?, NOW())",
-            [$userId, "Déplacement du fichier #{$fileId} vers " . substr((string)$destination, 0, 200), clouddrop_client_ip()]
+            [$userId, 'Fichier déplacé', clouddrop_client_ip()]
         );
         return true;
     }
@@ -279,36 +319,36 @@ class FileManager {
                 throw new Exception('Pas les droits d’écriture dans le dossier parent');
             }
         }
-        return (int)$this->db->insert("INSERT INTO folders (name, user_id, parent_id) VALUES (?, ?, ?)", [$name, $userId, $parentId]);
+        if (!CryptoManager::isRequired()) {
+            return (int)$this->db->insert("INSERT INTO folders (name, user_id, parent_id) VALUES (?, ?, ?)", [$name, $userId, $parentId]);
+        }
+        $id = (int)$this->db->insert("INSERT INTO folders (name, user_id, parent_id, encryption_version) VALUES ('[chiffré]', ?, ?, 1)", [$userId, $parentId]);
+        try {
+            $this->db->execute("UPDATE folders SET name_encrypted = ? WHERE id = ?", [CryptoManager::encryptName($name, 'folder:' . $id), $id]);
+        } catch (Throwable $e) {
+            $this->db->execute('DELETE FROM folders WHERE id = ?', [$id]);
+            throw $e;
+        }
+        return $id;
     }
 
     public function getFolders(int $userId): array {
-        return $this->db->fetchAll(
+        return array_map(fn(array $folder): array => $this->hydrateFolder($folder), $this->db->fetchAll(
             "SELECT f.*, (SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS file_count
              FROM folders f WHERE f.user_id = ? ORDER BY f.name ASC",
             [$userId]
-        );
+        ));
     }
 
     public function getFoldersForUpload(int $userId, bool $isAdmin = false): array {
-        $folders = $this->getFoldersVisibleToUser($userId, $isAdmin);
+        $folders = $this->getFoldersVisibleToUser($userId);
         return array_values(array_filter($folders, static fn(array $folder): bool =>
-            $isAdmin || in_array($folder['shared_permission'] ?? '', ['owner', 'write'], true)
+            in_array($folder['shared_permission'] ?? '', ['owner', 'write'], true)
         ));
     }
 
     public function getFoldersVisibleToUser(int $userId, bool $isAdmin = false): array {
-        if ($isAdmin) {
-            return $this->db->fetchAll(
-                "SELECT f.*, u.pseudo AS owner_name,
-                        (SELECT COUNT(*) FROM files folder_file WHERE folder_file.folder_id = f.id AND folder_file.deleted_at IS NULL) AS file_count,
-                        'owner' AS shared_permission, 1 AS can_manage_share
-                 FROM folders f LEFT JOIN users u ON u.id = f.user_id
-                 ORDER BY f.name ASC"
-            );
-        }
-
-        return $this->db->fetchAll(
+        return array_map(fn(array $folder): array => $this->hydrateFolder($folder), $this->db->fetchAll(
             "WITH RECURSIVE shared_folders(id, permission) AS (
                 SELECT folder_id, permission FROM folder_shares WHERE recipient_id = ?
                 UNION
@@ -327,7 +367,7 @@ class FileManager {
              WHERE f.user_id = ? OR EXISTS (SELECT 1 FROM shared_folders sf WHERE sf.id = f.id)
              ORDER BY f.name ASC",
             [$userId, $userId, $userId, $userId]
-        );
+        ));
     }
 
     public function getFolderPermission(int $folderId, int $userId): ?string {
@@ -353,13 +393,12 @@ class FileManager {
 
     public function canWriteFolder(int $folderId, int $userId, bool $isAdmin = false): bool {
         if ($folderId <= 0 || !$this->getFolderById($folderId)) return false;
-        if ($isAdmin) return true;
         $permission = $this->getFolderPermission($folderId, $userId);
         return in_array($permission, ['owner', 'write'], true);
     }
 
     public function canAccessFolder(array $folder, int $userId, bool $isAdmin = false): bool {
-        if ($isAdmin || (int)$folder['user_id'] === $userId) return true;
+        if ((int)$folder['user_id'] === $userId) return true;
         return $this->getFolderPermission((int)$folder['id'], $userId) !== null;
     }
 
@@ -377,14 +416,15 @@ class FileManager {
     
 
     public function getAllFolders(): array {
-        return $this->db->fetchAll(
+        return array_map(fn(array $folder): array => $this->hydrateFolder($folder), $this->db->fetchAll(
             "SELECT f.*, u.pseudo as owner_name, (SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) as file_count
              FROM folders f LEFT JOIN users u ON f.user_id = u.id ORDER BY u.pseudo ASC, f.name ASC"
-        );
+        ));
     }
 
     public function getFolderById(int $id): ?array {
-        return $this->db->fetchOne("SELECT * FROM folders WHERE id = ?", [$id]);
+        $folder = $this->db->fetchOne("SELECT * FROM folders WHERE id = ?", [$id]);
+        return $folder === null ? null : $this->hydrateFolder($folder);
     }
 
     public function deleteFolder(int $folderId, int $userId): bool {
@@ -401,7 +441,7 @@ class FileManager {
 
     public function createFolderShare(int $folderId, int $ownerId, string $recipientPseudo, string $permission, bool $isAdmin = false): array {
         $folder = $this->getFolderById($folderId);
-        if (!$folder || ((int)$folder['user_id'] !== $ownerId && !$isAdmin)) throw new Exception('Dossier introuvable');
+        if (!$folder || (int)$folder['user_id'] !== $ownerId) throw new Exception('Dossier introuvable');
         if (!in_array($permission, ['read', 'write'], true)) throw new Exception('Permission invalide');
         $recipientPseudo = trim($recipientPseudo);
         if ($recipientPseudo === '' || strlen($recipientPseudo) > 50) throw new Exception('Compte destinataire invalide');
@@ -470,7 +510,7 @@ class FileManager {
 
     public function searchFolderShareCandidates(int $folderId, int $actorId, string $prefix, bool $isAdmin = false): array {
         $folder = $this->getFolderById($folderId);
-        if (!$folder || ((int)$folder['user_id'] !== $actorId && !$isAdmin)) throw new Exception('Dossier introuvable.');
+        if (!$folder || (int)$folder['user_id'] !== $actorId) throw new Exception('Dossier introuvable.');
         $prefix = trim($prefix);
         $length = function_exists('mb_strlen') ? mb_strlen($prefix, 'UTF-8') : strlen($prefix);
         if ($length < 2) return [];
@@ -487,7 +527,7 @@ class FileManager {
 
     public function getFolderSharesForFolder(int $folderId, int $actorId, bool $isAdmin = false): array {
         $folder = $this->getFolderById($folderId);
-        if (!$folder || ((int)$folder['user_id'] !== $actorId && !$isAdmin)) throw new Exception('Dossier introuvable.');
+        if (!$folder || (int)$folder['user_id'] !== $actorId) throw new Exception('Dossier introuvable.');
         return $this->db->fetchAll(
             "SELECT fs.id, fs.recipient_id, fs.permission, fs.created_at, fs.updated_at, recipient.pseudo AS recipient_name
              FROM folder_shares fs JOIN users recipient ON recipient.id = fs.recipient_id
@@ -499,14 +539,14 @@ class FileManager {
     public function updateFolderShare(int $shareId, int $actorId, string $permission, bool $isAdmin = false): bool {
         if (!in_array($permission, ['read', 'write'], true)) throw new Exception('Permission invalide');
         $share = $this->db->fetchOne('SELECT id, owner_id FROM folder_shares WHERE id = ?', [$shareId]);
-        if (!$share || ((int)$share['owner_id'] !== $actorId && !$isAdmin)) throw new Exception('Partage introuvable');
+        if (!$share || (int)$share['owner_id'] !== $actorId) throw new Exception('Partage introuvable');
         $this->db->execute('UPDATE folder_shares SET permission = ?, updated_at = NOW() WHERE id = ?', [$permission, $shareId]);
         return true;
     }
 
     public function deleteFolderShare(int $shareId, int $actorId, bool $isAdmin = false): bool {
         $share = $this->db->fetchOne('SELECT id, owner_id, recipient_id FROM folder_shares WHERE id = ?', [$shareId]);
-        if (!$share || ((int)$share['owner_id'] !== $actorId && !$isAdmin)) throw new Exception('Partage introuvable');
+        if (!$share || (int)$share['owner_id'] !== $actorId) throw new Exception('Partage introuvable');
         $this->db->execute('DELETE FROM folder_shares WHERE id = ?', [$shareId]);
         return true;
     }
@@ -527,7 +567,7 @@ class FileManager {
     public function createShare(int $fileId, int $userId, int $hours = 24, bool $isAdmin = false, string $password = '', ?int $downloadLimit = null): array {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
-        if ((int)$file['user_id'] !== $userId && !$isAdmin) throw new Exception('Permission refusée');
+        if ((int)$file['user_id'] !== $userId) throw new Exception('Permission refusée');
         if (!in_array($hours, SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
         $this->validateShareSettings($password, $downloadLimit);
 
@@ -638,9 +678,9 @@ class FileManager {
     }
 
     public function getUserShares(int $userId): array {
-        return $this->db->fetchAll(
+        $shares = $this->db->fetchAll(
             "SELECT s.id, s.token, s.file_id, s.expires_at, s.created_at,
-                    f.original_name, f.file_extension, f.file_size, f.deleted_at AS file_deleted_at,
+                    f.original_name, f.original_name_encrypted, f.filename, f.encryption_state, f.file_extension, f.file_size, f.deleted_at AS file_deleted_at,
                     s.download_limit, s.download_count, (s.password_hash IS NOT NULL) AS password_protected
              FROM shares s
              LEFT JOIN files f ON f.id = s.file_id
@@ -648,6 +688,7 @@ class FileManager {
              ORDER BY s.created_at DESC",
             [$userId]
         );
+        return array_map(fn(array $share): array => empty($share['file_deleted_at']) ? $this->hydrateFile($share) : $share, $shares);
     }
 
     public function updateShareExpiry(int $shareId, int $userId, int $hours): bool {
@@ -676,26 +717,26 @@ class FileManager {
 
     public function getShareByToken(string $token): ?array {
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.original_name, f.filename, f.file_extension, f.file_size, u.pseudo as owner_name
+            "SELECT s.*, f.original_name, f.original_name_encrypted, f.filename, f.encryption_state, f.encrypted_dek, f.encryption_version, f.encryption_block_size, f.plain_sha256, f.file_extension, f.file_size, u.pseudo as owner_name
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
              WHERE s.token = ? AND s.expires_at > NOW()",
             [$token]
         );
-        return $share;
+        return $share === null ? null : $this->hydrateFile($share);
     }
 
     public function getShareByTokenForDisplay(string $token): ?array {
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.original_name, f.filename, f.file_extension, f.file_size, u.pseudo as owner_name, s.expires_at
+            "SELECT s.*, f.original_name, f.original_name_encrypted, f.filename, f.encryption_state, f.encrypted_dek, f.encryption_version, f.encryption_block_size, f.plain_sha256, f.file_extension, f.file_size, u.pseudo as owner_name, s.expires_at
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
              WHERE s.token = ?",
             [$token]
         );
-        return $share;
+        return $share === null ? null : $this->hydrateFile($share);
     }
 
     public function getFileShares(int $fileId): array {
@@ -740,7 +781,7 @@ class FileManager {
         $sql = "SELECT DISTINCT file_extension, COUNT(*) AS count FROM files WHERE deleted_at IS NULL";
         $params = [];
         $withSharedFolders = '';
-        if ($userId !== null && !$isAdmin) {
+        if ($userId !== null) {
             $withSharedFolders = "WITH RECURSIVE shared_folders(id) AS (
                 SELECT folder_id FROM folder_shares WHERE recipient_id = ?
                 UNION
@@ -754,7 +795,28 @@ class FileManager {
         return $this->db->fetchAll($withSharedFolders . $sql, $params);
     }
 
-    
+    /** @param array<string,mixed> $file @return array<string,mixed> */
+    private function hydrateFile(array $file): array {
+        if (($file['encryption_state'] ?? '') === 'encrypted') {
+            $file['original_name'] = CryptoManager::decryptName(
+                isset($file['original_name_encrypted']) ? (string)$file['original_name_encrypted'] : null,
+                'file:' . (string)$file['filename']
+            );
+        } elseif (CryptoManager::isRequired()) {
+            throw new RuntimeException('Ce fichier doit être migré vers le stockage chiffré avant utilisation.');
+        }
+        return $file;
+    }
+
+    /** @param array<string,mixed> $folder @return array<string,mixed> */
+    private function hydrateFolder(array $folder): array {
+        if (!empty($folder['name_encrypted'])) {
+            $folder['name'] = CryptoManager::decryptName((string)$folder['name_encrypted'], 'folder:' . (int)$folder['id']);
+        } elseif (CryptoManager::isRequired()) {
+            throw new RuntimeException('Ce dossier doit être migré vers le stockage chiffré avant utilisation.');
+        }
+        return $folder;
+    }
 
     // ── HELPERS ───────────────────────────────────────────────────
 

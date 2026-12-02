@@ -22,7 +22,7 @@ $parentId = filter_var($payload['parent_id'] ?? 0, FILTER_VALIDATE_INT);
 if ($parentId === false || $parentId < 0) JsonResponse::error('Dossier parent invalide.', 400);
 try {
     $manager = new FileManager();
-    $folderId = $manager->createFolder($name, (int)$_SESSION['user_id'], $parentId, Auth::isAdmin());
+    $folderId = $manager->createFolder($name, (int)$_SESSION['user_id'], $parentId);
     JsonResponse::success(['folder' => ['id' => $folderId, 'name' => $name, 'parent_id' => $parentId]], 201);
 } catch (PDOException $e) {
     error_log('CloudDrop folder creation failed: ' . $e->getMessage());

@@ -8,6 +8,7 @@ require_once __DIR__ . '/../includes/Auth.php';
 Auth::requireLogin();
 
 require_once __DIR__ . '/../includes/FileManager.php';
+require_once __DIR__ . '/../includes/FileStream.php';
 
 $fm = new FileManager();
 $fileId = (int)($_GET['id'] ?? 0);
@@ -15,8 +16,7 @@ $file = $fm->getFileById($fileId);
 
 if (!$file || !$fm->canAccessFile(
     $file,
-    Auth::isLoggedIn() ? (int)$_SESSION['user_id'] : null,
-    Auth::isAdmin()
+    Auth::isLoggedIn() ? (int)$_SESSION['user_id'] : null
 )) {
     render_error_page(404);
 }
@@ -26,8 +26,11 @@ $type = FileManager::getPreviewType($ext);
 
 if ($type === 'none') { header('Location: /php/download_file.php?id=' . $fileId); exit; }
 
-$filePath = UPLOAD_DIR . $file['filename'];
-if (!file_exists($filePath)) { render_error_page(404); }
+try {
+    FileStream::plainSize($file, FileStream::resolvePath($file));
+} catch (Throwable) {
+    render_error_page(404);
+}
 
 // Servir le fichier via PHP (pas d'accès direct /uploads/)
 $fileUrl = '/php/preview_serve.php?id=' . $fileId;
@@ -37,9 +40,10 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <?= Ui::themeBootstrap() ?>
     <title>Aperçu - <?= Ui::escape($file['original_name']) ?></title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous" rel="stylesheet">
+    <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
+    <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
     <style>
         .preview-container { max-width:100%; max-height:75vh; display:flex; align-items:center; justify-content:center; }
@@ -91,7 +95,7 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
     </div>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+<script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <?php if ($type === 'text'): ?>
 <script>
