@@ -111,7 +111,7 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                             <div class="meta">
                                 <span><?= FileManager::formatBytes($file['file_size']) ?></span>
                                 <span>Par <?= htmlspecialchars($file['uploader_name'] ?? 'Inconnu') ?></span>
-                                <span><?= date('d/m/Y H:i', strtotime($file['uploaded_at'])) ?></span>
+                                <span><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></span>
                             </div>
                         </div>
                         <div class="file-actions">

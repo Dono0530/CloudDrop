@@ -15,7 +15,7 @@
                         <td data-label="État">
                             <?php if ($userBanned): ?>
                                 <span class="badge-modern badge-danger"><?= empty($u['banned_until']) ? 'Banni définitivement' : 'Banni temporairement' ?></span>
-                                <small class="d-block text-muted"><?= Ui::escape(SiteControl::banTimeRemaining($u['banned_until'] ?? null, isset($u['ban_seconds_remaining']) ? (int)$u['ban_seconds_remaining'] : null, $u['ban_until_display'] ?? null)) ?></small>
+                                <small class="d-block text-muted"><?= Ui::escape(SiteControl::banTimeRemaining($u['banned_until'] ?? null, isset($u['ban_seconds_remaining']) ? (int)$u['ban_seconds_remaining'] : null, Ui::formatDate($u['banned_until'] ?? null, 'd/m/Y à H:i'))) ?></small>
                                 <?php if (!empty($u['ban_reason'])): ?><small class="d-block text-muted">Motif : <?= Ui::escape($u['ban_reason']) ?></small><?php endif; ?>
                             <?php else: ?><span class="badge-modern badge-success">Actif</span><?php endif; ?>
                         </td>

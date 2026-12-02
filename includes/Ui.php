@@ -31,9 +31,23 @@ final class Ui
 
     public static function formatDate(?string $value, string $format = 'd/m/Y H:i'): string
     {
-        if ($value === null || trim($value) === '') return '—';
-        $timestamp = strtotime($value);
-        return $timestamp === false ? '—' : date($format, $timestamp);
+        $date = self::databaseDate($value);
+        return $date === null ? '—' : $date->setTimezone(new DateTimeZone('Europe/Paris'))->format($format);
+    }
+
+    public static function timestamp(?string $value): ?int
+    {
+        return self::databaseDate($value)?->getTimestamp();
+    }
+
+    private static function databaseDate(?string $value): ?DateTimeImmutable
+    {
+        if ($value === null || trim($value) === '') return null;
+        try {
+            return new DateTimeImmutable(trim($value), new DateTimeZone('UTC'));
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     public static function setFlash(string $type, string $message): void

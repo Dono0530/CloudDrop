@@ -1953,6 +1953,26 @@ select.form-control-modern {
     transform-origin: center;
 }
 
+.turnstile-login-status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 1.5rem;
+    margin: 0.6rem 0 0;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+}
+
+.turnstile-login-status.is-valid { color: var(--success); }
+.turnstile-login-status.is-error { color: var(--danger); }
+
+#loginSubmit:disabled {
+    cursor: not-allowed;
+    opacity: 0.58;
+    filter: grayscale(0.2);
+}
+
 /* Strong, theme-aware contrast for recent file rows and action buttons. */
 .file-item:hover,
 .file-item:hover .file-info .name,

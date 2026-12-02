@@ -154,6 +154,21 @@ test('l’aperçu d’un lien partagé utilise un lecteur adapté au fichier', (
   assert.doesNotMatch(preview, /Content-Security-Policy: sandbox/);
 });
 
+test('la connexion attend Turnstile et les dates sont affichées en heure française', () => {
+  const login = source('auth/login.php');
+  const ui = source('includes/Ui.php');
+  assert.match(login, /id="loginSubmit"/);
+  assert.match(login, /disabled aria-describedby="loginTurnstileStatus"/);
+  assert.match(login, /cloudDropTurnstileSuccess/);
+  assert.match(login, /button\.disabled = !valid/);
+  assert.match(source('config/Database.php'), /SET time_zone = '\+00:00'/);
+  assert.match(ui, /new DateTimeZone\('UTC'\)/);
+  assert.match(ui, /new DateTimeZone\('Europe\/Paris'\)/);
+  assert.match(source('index.php'), /Ui::formatDate\(\$file\['uploaded_at'\]/);
+  assert.match(source('php/shares.php'), /Ui::timestamp\(\$share\['expires_at'\]\)/);
+  assert.match(source('php/share.php'), /replace\(' ', 'T'\) \+ 'Z'/);
+});
+
 test('Ui::asset valide les chemins avec des slashs sans erreur de délimiteur PCRE', () => {
   const ui = source('includes/Ui.php');
   assert.ok(ui.includes("preg_match('~"));

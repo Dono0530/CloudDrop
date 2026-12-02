@@ -59,8 +59,8 @@
                                     <?php if (empty($u['banned_until'])): ?>
                                         <span class="badge-modern badge-danger">Aucune date de fin</span>
                                     <?php else: ?>
-                                        <strong><?= Ui::escape($u['ban_until_display'] ?? $u['banned_until']) ?></strong>
-                                        <small class="d-block text-muted"><?= Ui::escape(SiteControl::banTimeRemaining($u['banned_until'], (int)($u['ban_seconds_remaining'] ?? 0), $u['ban_until_display'] ?? null)) ?></small>
+                                        <strong><?= Ui::escape(Ui::formatDate($u['banned_until'], 'd/m/Y à H:i')) ?></strong>
+                                        <small class="d-block text-muted"><?= Ui::escape(SiteControl::banTimeRemaining($u['banned_until'], (int)($u['ban_seconds_remaining'] ?? 0), Ui::formatDate($u['banned_until'], 'd/m/Y à H:i'))) ?></small>
                                     <?php endif; ?>
                                 </td>
                                 <td data-label="Motif"><?= Ui::escape(trim((string)($u['ban_reason'] ?? '')) !== '' ? $u['ban_reason'] : 'Aucun motif indiqué') ?></td>

@@ -147,7 +147,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script>
 document.querySelectorAll('.countdown').forEach(function(el) {
-    const expires = new Date(el.dataset.expires.replace(' ', 'T')).getTime();
+    const expires = new Date(el.dataset.expires.replace(' ', 'T') + 'Z').getTime();
     function update() {
         const now = Date.now();
         const diff = expires - now;

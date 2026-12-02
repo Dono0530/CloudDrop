@@ -86,16 +86,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                            placeholder="Votre mot de passe" required>
                 </div>
 
-                <button type="submit" class="btn-modern btn-primary-modern btn-lg w-100" style="justify-content:center;">
-                    <i class="bi bi-box-arrow-in-right"></i> Se connecter
-                </button>
-
                 <?php if (defined('TURNSTILE_ENABLED') && TURNSTILE_ENABLED): ?>
                 <div class="turnstile-container" style="margin-top:1rem;display:flex;justify-content:center;">
+                    <script>
+                    window.cloudDropTurnstileValid = false;
+                    window.updateCloudDropTurnstileLogin = function (valid, text) {
+                        window.cloudDropTurnstileValid = valid;
+                        var apply = function () {
+                            var button = document.getElementById('loginSubmit');
+                            var status = document.getElementById('loginTurnstileStatus');
+                            if (!button || !status) return;
+                            button.disabled = !valid;
+                            status.textContent = text;
+                            status.classList.toggle('is-valid', valid);
+                            status.classList.toggle('is-error', !valid && text.indexOf('impossible') !== -1);
+                        };
+                        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, { once: true });
+                        else apply();
+                    };
+                    window.cloudDropTurnstileSuccess = function () { window.updateCloudDropTurnstileLogin(true, 'Vérification anti-robot validée.'); };
+                    window.cloudDropTurnstileExpired = function () { window.updateCloudDropTurnstileLogin(false, 'La vérification a expiré. Veuillez la refaire.'); };
+                    window.cloudDropTurnstileError = function () { window.updateCloudDropTurnstileLogin(false, 'Vérification impossible. Rechargez la page.'); };
+                    </script>
                     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-                    <div class="cf-turnstile" data-sitekey="<?= Ui::escape(TURNSTILE_SITE_KEY) ?>"></div>
+                    <div class="cf-turnstile" data-sitekey="<?= Ui::escape(TURNSTILE_SITE_KEY) ?>" data-callback="cloudDropTurnstileSuccess" data-expired-callback="cloudDropTurnstileExpired" data-error-callback="cloudDropTurnstileError"></div>
                 </div>
+                <p id="loginTurnstileStatus" class="turnstile-login-status" role="status" aria-live="polite"><i class="bi bi-shield-check" aria-hidden="true"></i> Vérification anti-robot en attente…</p>
                 <?php endif; ?>
+
+                <button id="loginSubmit" type="submit" class="btn-modern btn-primary-modern btn-lg w-100" style="justify-content:center;" <?= defined('TURNSTILE_ENABLED') && TURNSTILE_ENABLED ? 'disabled aria-describedby="loginTurnstileStatus"' : '' ?>>
+                    <i class="bi bi-box-arrow-in-right"></i> Se connecter
+                </button>
             </form>
 
             <p style="text-align:center; margin-top:1.25rem; font-size:0.9rem; color:var(--text-muted);">

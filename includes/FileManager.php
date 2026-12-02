@@ -592,26 +592,27 @@ class FileManager {
 
     private function resolveShareExpiry(int $hours, ?string $customExpiryAt = null): string {
         $customExpiryAt = trim((string)$customExpiryAt);
+        $timezone = new DateTimeZone(date_default_timezone_get());
+        $utc = new DateTimeZone('UTC');
+        $now = new DateTimeImmutable('now', $timezone);
         if ($customExpiryAt === '') {
             if (!in_array($hours, SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
-            return date('Y-m-d H:i:s', time() + ($hours * 3600));
+            return $now->modify('+' . $hours . ' hours')->setTimezone($utc)->format('Y-m-d H:i:s');
         }
 
-        $timezone = new DateTimeZone(date_default_timezone_get());
         $expiry = DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i', $customExpiryAt, $timezone);
         $errors = DateTimeImmutable::getLastErrors();
         if ($expiry === false || (is_array($errors) && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
             throw new Exception('Date d’expiration invalide.');
         }
 
-        $now = new DateTimeImmutable('now', $timezone);
         if ($expiry <= $now->modify('+5 minutes')) {
             throw new Exception('L’expiration personnalisée doit être fixée au moins 5 minutes dans le futur.');
         }
         if ($expiry > $now->modify('+' . SHARE_MAX_DURATION_HOURS . ' hours')) {
             throw new Exception('L’expiration personnalisée ne peut pas dépasser un an.');
         }
-        return $expiry->format('Y-m-d H:i:s');
+        return $expiry->setTimezone($utc)->format('Y-m-d H:i:s');
     }
 
     public function updateShareSettings(int $shareId, int $userId, string $password, bool $removePassword, ?int $downloadLimit): bool {

@@ -45,7 +45,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
             <?php foreach ($shares as $share): ?>
                 <?php
                     $fileDeleted = !empty($share['file_deleted_at']) || empty($share['original_name']);
-                    $expiresAt = (int)strtotime((string)$share['expires_at']);
+                    $expiresAt = Ui::timestamp($share['expires_at']) ?? 0;
                     $isExpired = $expiresAt <= time();
                 ?>
                 <article class="card-modern share-management-card <?= $fileDeleted ? 'share-management-unavailable' : '' ?>">

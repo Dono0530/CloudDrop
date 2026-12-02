@@ -52,9 +52,7 @@ class SiteControl {
             return Database::getInstance()->fetchOne(
                 "SELECT is_banned, banned_until, ban_reason,
                         CASE WHEN banned_until IS NULL THEN NULL
-                             ELSE GREATEST(TIMESTAMPDIFF(SECOND, NOW(), banned_until), 0) END AS ban_seconds_remaining,
-                        CASE WHEN banned_until IS NULL THEN NULL
-                             ELSE DATE_FORMAT(banned_until, '%d/%m/%Y à %H:%i') END AS ban_until_display
+                             ELSE GREATEST(TIMESTAMPDIFF(SECOND, NOW(), banned_until), 0) END AS ban_seconds_remaining
                  FROM users
                  WHERE id = ? AND LOWER(pseudo) <> 'dono0530' AND is_banned = 1 AND (banned_until IS NULL OR banned_until > NOW())",
                 [$userId]
@@ -71,7 +69,7 @@ class SiteControl {
     ): string {
         if ($bannedUntil === null || $bannedUntil === '') return 'sans date de fin';
         // Utilise la durée renvoyée par MySQL, la même horloge que celle du contrôle de bannissement.
-        $seconds = $remainingSeconds ?? max(0, strtotime($bannedUntil) - time());
+        $seconds = $remainingSeconds ?? max(0, (Ui::timestamp($bannedUntil) ?? 0) - time());
         if ($seconds <= 0) return 'bannissement expiré';
         $days = intdiv($seconds, 86400);
         $hours = intdiv($seconds % 86400, 3600);
@@ -80,7 +78,7 @@ class SiteControl {
         if ($days > 0) $parts[] = $days . ' j';
         if ($hours > 0) $parts[] = $hours . ' h';
         if ($minutes > 0 || !$parts) $parts[] = max(1, $minutes) . ' min';
-        $endDate = $displayUntil ?? $bannedUntil;
+        $endDate = $displayUntil ?? Ui::formatDate($bannedUntil, 'd/m/Y à H:i');
         return 'fin le ' . $endDate . ' · reste ' . implode(' ', $parts);
     }
 

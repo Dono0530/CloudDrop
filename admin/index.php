@@ -171,8 +171,7 @@ $globalStats = $tab === 'overview' ? $fm->getGlobalStats() : ['total_files' => 0
 $activity = in_array($tab, ['overview', 'activity'], true) ? $fm->getRecentActivity(30) : [];
 $users = $db->fetchAll("SELECT u.id, u.pseudo, u.role, u.is_banned, u.banned_until, u.ban_reason, u.created_at,
     COUNT(f.id) AS file_count, COALESCE(SUM(f.file_size), 0) AS total_size,
-    CASE WHEN u.banned_until IS NULL THEN NULL ELSE GREATEST(TIMESTAMPDIFF(SECOND, NOW(), u.banned_until), 0) END AS ban_seconds_remaining,
-    CASE WHEN u.banned_until IS NULL THEN NULL ELSE DATE_FORMAT(u.banned_until, '%d/%m/%Y à %H:%i') END AS ban_until_display
+    CASE WHEN u.banned_until IS NULL THEN NULL ELSE GREATEST(TIMESTAMPDIFF(SECOND, NOW(), u.banned_until), 0) END AS ban_seconds_remaining
     FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL
     GROUP BY u.id, u.pseudo, u.role, u.is_banned, u.banned_until, u.ban_reason, u.created_at ORDER BY u.id");
 $storageUsers = $tab === 'files' ? $db->fetchAll("SELECT u.id, u.pseudo, u.role, COUNT(f.id) AS file_count, COALESCE(SUM(f.file_size), 0) AS total_size, MAX(f.uploaded_at) AS last_upload

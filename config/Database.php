@@ -20,6 +20,8 @@ class Database {
 
         try {
             $this->pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+            // Les valeurs DATETIME sont toujours enregistrées en UTC puis affichées en Europe/Paris.
+            $this->pdo->exec("SET time_zone = '+00:00'");
         } catch (PDOException $e) {
             error_log("DB Error: " . $e->getMessage());
             throw new RuntimeException("Erreur de connexion à la base de données");
