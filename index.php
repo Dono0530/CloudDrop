@@ -36,11 +36,11 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
 
 <main class="container-fluid px-4 py-5">
     <div class="row justify-content-center mb-5">
-        <div class="col-lg-8 text-center fade-in">
-            <h1 style="font-size:2.75rem;font-weight:800;margin-bottom:1rem;background:linear-gradient(135deg,var(--primary),var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;">
+        <div class="col-lg-8 fade-in home-hero">
+            <h1 class="home-hero-title">
                 Partagez vos fichiers,<br>en toute simplicité
             </h1>
-            <p style="font-size:1.15rem;color:var(--text-muted);max-width:550px;margin:0 auto 2rem;">
+            <p class="home-hero-copy">
                 Un espace de stockage partagé sécurisé. Uploadez, organisez et téléchargez vos fichiers depuis n'importe où.
             </p>
             <?php if ($loggedIn): ?>
