@@ -60,6 +60,14 @@ test('un lien de partage valide reste la seule voie anonyme vers les fichiers', 
   assert.match(tokenPage, /token/);
 });
 
+test('le dashboard inclut les fichiers accessibles dans les dossiers partagés', () => {
+  const dashboard = source('php/dashboard.php');
+  assert.match(dashboard, /visible_to_user_id/);
+  assert.doesNotMatch(dashboard.slice(0, dashboard.indexOf('?>')), /getFiles\(\['user_id'/);
+  const manager = source('includes/FileManager.php');
+  assert.match(manager, /f\.folder_id IN \(SELECT id FROM shared_folders\)/);
+});
+
 test('les menus mobiles utilisent les mêmes points de rupture et des contrôles accessibles', () => {
   const css = source('css/modern.css');
   const header = source('includes/SiteHeader.php');

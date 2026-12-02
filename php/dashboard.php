@@ -8,13 +8,13 @@ require_once __DIR__ . '/../includes/FileManager.php';
 $fm = new FileManager();
 $userId = $_SESSION['user_id'];
 $userStats = $fm->getUserStats($userId);
-$myFiles = $fm->getFiles(['user_id' => $userId, 'limit' => 20]);
+$myFiles = $fm->getFiles(['visible_to_user_id' => $userId, 'limit' => 20]);
 $globalStats = $fm->getGlobalStats();
 
 $search = trim($_GET['q'] ?? '');
 $sort = $_GET['sort'] ?? 'date_desc';
 if ($search) {
-    $myFiles = $fm->getFiles(['user_id' => $userId, 'search' => $search, 'sort' => $sort, 'limit' => 50]);
+    $myFiles = $fm->getFiles(['visible_to_user_id' => $userId, 'search' => $search, 'sort' => $sort, 'limit' => 50]);
 }
 ?>
 <!DOCTYPE html>
