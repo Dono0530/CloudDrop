@@ -9,6 +9,7 @@ require_once __DIR__ . '/../config/Database.php';
 class FileManager {
 
     private Database $db;
+    private ?bool $fileCryptoColumnsAvailable = null;
 
     private const PREVIEWABLE = ['jpg','jpeg','png','gif','bmp','svg','webp','mp4','webm','ogg','mp3','wav','pdf','txt','json','xml','html','css','js','csv','md'];
 
@@ -678,9 +679,10 @@ class FileManager {
     }
 
     public function getUserShares(int $userId): array {
+        $cryptoFields = $this->fileCryptoFields('f');
         $shares = $this->db->fetchAll(
             "SELECT s.id, s.token, s.file_id, s.expires_at, s.created_at,
-                    f.original_name, f.original_name_encrypted, f.filename, f.encryption_state, f.file_extension, f.file_size, f.deleted_at AS file_deleted_at,
+                    f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.deleted_at AS file_deleted_at,
                     s.download_limit, s.download_count, (s.password_hash IS NOT NULL) AS password_protected
              FROM shares s
              LEFT JOIN files f ON f.id = s.file_id
@@ -716,8 +718,9 @@ class FileManager {
     }
 
     public function getShareByToken(string $token): ?array {
+        $cryptoFields = $this->fileCryptoFields('f');
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.original_name, f.original_name_encrypted, f.filename, f.encryption_state, f.encrypted_dek, f.encryption_version, f.encryption_block_size, f.plain_sha256, f.file_extension, f.file_size, u.pseudo as owner_name
+            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, u.pseudo as owner_name
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
@@ -728,8 +731,9 @@ class FileManager {
     }
 
     public function getShareByTokenForDisplay(string $token): ?array {
+        $cryptoFields = $this->fileCryptoFields('f');
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.original_name, f.original_name_encrypted, f.filename, f.encryption_state, f.encrypted_dek, f.encryption_version, f.encryption_block_size, f.plain_sha256, f.file_extension, f.file_size, u.pseudo as owner_name, s.expires_at
+            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, u.pseudo as owner_name, s.expires_at
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
@@ -816,6 +820,32 @@ class FileManager {
             throw new RuntimeException('Ce dossier doit être migré vers le stockage chiffré avant utilisation.');
         }
         return $folder;
+    }
+
+    /**
+     * La migration de chiffrement est volontairement indépendante du déploiement.
+     * Ce sélecteur évite de mettre les liens existants hors service entre les deux.
+     */
+    private function fileCryptoFields(string $alias): string {
+        if ($this->hasFileCryptoColumns()) {
+            return "{$alias}.original_name_encrypted, {$alias}.encryption_state, {$alias}.encrypted_dek, {$alias}.encryption_version, {$alias}.encryption_block_size, {$alias}.plain_sha256";
+        }
+        return "NULL AS original_name_encrypted, 'legacy' AS encryption_state, NULL AS encrypted_dek, NULL AS encryption_version, NULL AS encryption_block_size, NULL AS plain_sha256";
+    }
+
+    private function hasFileCryptoColumns(): bool {
+        if ($this->fileCryptoColumnsAvailable !== null) return $this->fileCryptoColumnsAvailable;
+        try {
+            $result = $this->db->fetchOne(
+                "SELECT COUNT(*) AS column_count FROM information_schema.columns
+                 WHERE table_schema = DATABASE() AND table_name = 'files'
+                 AND column_name IN ('original_name_encrypted', 'encryption_state', 'encryption_version', 'encryption_block_size', 'encrypted_dek', 'plain_sha256')"
+            );
+            return $this->fileCryptoColumnsAvailable = (int)($result['column_count'] ?? 0) === 6;
+        } catch (Throwable) {
+            // Une base restrictive reste utilisable en mode historique jusqu'à la migration.
+            return $this->fileCryptoColumnsAvailable = false;
+        }
     }
 
     // ── HELPERS ───────────────────────────────────────────────────
