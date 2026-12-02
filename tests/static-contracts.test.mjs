@@ -249,6 +249,7 @@ test('les avatars sont affichés dans les listes connectées et l’upload cible
   const manager = source('includes/FileManager.php');
   const header = source('includes/SiteHeader.php');
   const files = source('php/download.php');
+  const styles = source('css/modern.css');
   assert.match(source('includes/Avatar.php'), /public static function render/);
   assert.match(manager, /u\.avatar_filename as uploader_avatar_filename/);
   assert.match(manager, /u\.id, u\.pseudo, u\.avatar_filename/);
@@ -257,6 +258,8 @@ test('les avatars sont affichés dans les listes connectées et l’upload cible
   assert.match(files, /\/php\/upload\.php/);
   assert.match(files, /Avatar::render/);
   assert.match(source('php/dashboard.php'), /Avatar::render/);
+  assert.match(styles, /\.site-nav-avatar \.avatar\s*\{[^}]*width:\s*22px/);
+  assert.match(styles, /\.file-meta-user \.avatar\s*\{[^}]*width:\s*20px/);
 });
 
 test('un upload interrompu se reprend uniquement par son propriétaire pendant cinq minutes', () => {
