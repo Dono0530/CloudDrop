@@ -91,6 +91,7 @@ test('l’accueil applique les mêmes droits de visibilité aux administrateurs'
   const home = source('index.php');
   assert.match(home, /if \(\$loggedIn\) \{\s*\$recentFilters\['visible_to_user_id'\]/);
   assert.doesNotMatch(home, /\$loggedIn && !\$isAdmin/);
+  assert.match(home, /Ui::escape\(\$file\['original_name'\]\)/);
 });
 
 test('les filtres de fichiers utilisent une interface dédiée et responsive', () => {
@@ -150,6 +151,14 @@ test('le chiffrement par blocs et le refus d’accès admin sont câblés côté
   assert.match(source('admin/views/files.php'), /sans accès aux noms, contenus, aperçus ni téléchargements/i);
 });
 
+test('la clé maître de chiffrement est refusée dans le webroot ou avec des droits Unix trop ouverts', () => {
+  const crypto = source('includes/CryptoManager.php');
+  assert.match(crypto, /realpath\(ABSPATH\)/);
+  assert.match(crypto, /La clé maître doit être stockée hors du webroot/);
+  assert.match(crypto, /fileperms/);
+  assert.match(crypto, /0o077/);
+});
+
 test('les actions super-admin demandent le mot de passe dans une fenêtre dédiée', () => {
   const admin = source('admin/index.php');
   const admins = source('admin/views/admins.php');
@@ -204,7 +213,44 @@ test('l’aperçu d’un lien partagé utilise un lecteur adapté au fichier', (
   assert.match(share, /<audio controls/);
   assert.match(share, /share-link-preview-content/);
   assert.doesNotMatch(share, /sandbox="allow-same-origin"/);
-  assert.doesNotMatch(preview, /Content-Security-Policy: sandbox/);
+  assert.match(preview, /Content-Security-Policy: sandbox/);
+  assert.match(preview, /form-action 'none'/);
+  assert.match(preview, /Cross-Origin-Resource-Policy: same-origin/);
+});
+
+test('les scripts internes et les contrats de test ne sont jamais servis par HTTP', () => {
+  const rootRules = source('.htaccess');
+  assert.match(rootRules, /config\|includes\|bin\|tests\|uploads/);
+  assert.match(rootRules, /\[F,NC,L\]/);
+  for (const file of ['bin/.htaccess', 'tests/.htaccess']) {
+    assert.match(source(file), /Require all denied/, file);
+  }
+  for (const file of ['bin/generate_master_key.php', 'bin/migrate_encryption.php']) {
+    const guard = source(file).slice(0, 500);
+    assert.match(guard, /PHP_SAPI !== 'cli'/, file);
+    assert.match(guard, /http_response_code\(404\)/, file);
+  }
+});
+
+test('les confirmations de mot de passe sensibles sont freinées côté serveur', () => {
+  const auth = source('includes/Auth.php');
+  const config = source('config/init.php');
+  const example = source('config/config.example.php');
+  assert.match(config, /SENSITIVE_PASSWORD_IP_MAX_ATTEMPTS/);
+  assert.match(config, /SENSITIVE_PASSWORD_ACCOUNT_MAX_ATTEMPTS/);
+  assert.match(example, /SENSITIVE_PASSWORD_IP_MAX_ATTEMPTS/);
+  assert.match(auth, /reauth:/);
+  assert.match(auth, /SENSITIVE_PASSWORD_IP_MAX_ATTEMPTS/);
+  assert.match(auth, /SENSITIVE_PASSWORD_ACCOUNT_MAX_ATTEMPTS/);
+  assert.match(auth, /isSensitivePasswordRateLimited/);
+  assert.match(source('admin/index.php'), /Trop de tentatives de confirmation/);
+  assert.match(source('php/profile.php'), /Trop de tentatives\. Réessayez plus tard/);
+});
+
+test('le bannissement n’interpole plus de valeur dans la requête SQL', () => {
+  const admin = source('admin/index.php');
+  assert.match(admin, /banned_until = \?, ban_reason = \? WHERE id = \?/);
+  assert.doesNotMatch(admin, /\$untilSql/);
 });
 
 test('la connexion attend Turnstile et les dates sont affichées en heure française', () => {

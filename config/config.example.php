@@ -53,6 +53,9 @@ define('SHARE_DOWNLOAD_LIMITS', [1, 5, 10, 25, 50, 100]);
 define('CSRF_TOKEN_NAME', '_csrf_token');
 define('LOGIN_MAX_ATTEMPTS', 5);
 define('LOGIN_ACCOUNT_MAX_ATTEMPTS', 10);
+// Confirmation de mot de passe pour une action sensible (superadmin, changement de mot de passe).
+define('SENSITIVE_PASSWORD_IP_MAX_ATTEMPTS', 5);
+define('SENSITIVE_PASSWORD_ACCOUNT_MAX_ATTEMPTS', 10);
 define('SESSION_COOKIE_SECURE', null); // null = détection HTTPS directe ou Cloudflare
 define('LOGIN_LOCKOUT_TIME', 900);
 define('BCRYPT_COST', 12);

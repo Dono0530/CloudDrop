@@ -109,7 +109,7 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                     <div class="file-item">
                         <div class="file-icon"><?= FileManager::getFileIcon($file['file_extension']) ?></div>
                         <div class="file-info">
-                            <div class="name"><?= htmlspecialchars($file['original_name']) ?></div>
+                            <div class="name"><?= Ui::escape($file['original_name']) ?></div>
                             <div class="meta">
                                 <span><?= FileManager::formatBytes($file['file_size']) ?></span>
                                 <span class="file-meta-user"><?= Avatar::render($file['uploader_avatar_filename'] ?? null, (int)($file['user_id'] ?? 0), (string)($file['uploader_name'] ?? 'Inconnu'), 'avatar avatar-sm') ?> Par <?= Ui::escape($file['uploader_name'] ?? 'Inconnu') ?></span>

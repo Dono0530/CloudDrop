@@ -144,7 +144,7 @@ Un lien est un secret : toute personne qui le possède peut l’utiliser avant s
 
 CloudDrop chiffre chaque nouveau fichier par blocs AES-256-GCM de 64 Kio. Chaque fichier possède une clé de données distincte, elle-même chiffrée par une clé maître hors du dépôt et hors du webroot. Cela protège les fichiers contre le vol du disque, des sauvegardes ou d’un dump SQL ; cela ne protège pas une personne disposant d’un accès root au serveur et à la clé maître.
 
-**La perte de la clé maître rend tous les fichiers définitivement irrécupérables.** Sauvegardez-la hors ligne, chiffrée et séparée de la base et des uploads. Ne la placez jamais dans Git, dans `config/config.php`, ni dans une sauvegarde de base MySQL.
+**La perte de la clé maître rend tous les fichiers définitivement irrécupérables.** Sauvegardez-la hors ligne, chiffrée et séparée de la base et des uploads. Ne la placez jamais dans Git, dans `config/config.php`, ni dans une sauvegarde de base MySQL. CloudDrop refuse une clé située dans le webroot ou, sous Linux, lisible par le groupe ou les autres comptes.
 
 Après avoir importé `config/migrations/20261202_encryption_roles.sql`, créez la clé hors webroot puis donnez-lui les droits du processus Apache :
 
@@ -193,9 +193,10 @@ Pour réellement masquer l’adresse IP de l’origine, configurez le pare-feu d
 ## Sécurité et sauvegardes
 
 - Le cookie de session est HttpOnly, SameSite=Lax et Secure sous HTTPS. Les sessions expirent après leur durée configurée.
-- Les contrôles d’accès sont vérifiés sur le serveur. Les formulaires qui changent l’état utilisent CSRF et les requêtes SQL utilisent PDO préparé.
+- Les contrôles d’accès sont vérifiés sur le serveur. Les formulaires qui changent l’état utilisent CSRF et les requêtes SQL utilisent PDO préparé. Les confirmations de mot de passe pour une action sensible sont aussi limitées à 5 essais par IP et 10 essais par compte sur la fenêtre `LOGIN_LOCKOUT_TIME` (15 minutes par défaut).
 - En production, `APP_DEBUG` est désactivé : PHP n’affiche pas les erreurs au visiteur et les écrit dans le journal configuré par l’hébergement.
 - Le quota cumulé par compte est de 100 Go par défaut (`USER_STORAGE_QUOTA`) ; l’écran d’envoi affiche l’espace consommé et restant. Les transferts actifs réservent leur taille dans ce quota. Un upload interrompu peut être repris pendant cinq minutes en sélectionnant à nouveau le même fichier après reconnexion ; les morceaux expirés sont supprimés par `php/maintenance/purge_uploads.php` (CLI uniquement). Planifiez-le toutes les cinq minutes : `*/5 * * * * php84 /var/www/clouddrop/php/maintenance/purge_uploads.php >/dev/null 2>&1`. Les fichiers stockés ne sont pas servis directement. Les aperçus et les téléchargements authentifiés utilisent des types contrôlés, diffusent les gros fichiers en flux et prennent en charge Range. Les liens de partage utilisant un jeton diffusent le fichier en flux avec prise en charge des requêtes Range.
+- Apache refuse explicitement l’accès HTTP à `config/`, `includes/`, `bin/`, `tests/` et `uploads/`. Si vous utilisez Nginx, reproduisez ce refus dans le vhost : `location ~ ^/(?:config|includes|bin|tests|uploads)(?:/|$) { deny all; return 404; }`.
 - Bootstrap et Bootstrap Icons sont épinglés à une version et vérifiés par SRI. La CSP autorise encore les scripts inline hérités du projet ; une politique avec nonce nécessitera une harmonisation ultérieure du JavaScript.
 - Stockez les sauvegardes hors du webroot et testez leur restauration. Les fichiers uploadés et les journaux peuvent contenir des données privées.
 
@@ -222,7 +223,7 @@ Les tests visuels doivent être effectués sur une instance PHP de test, en clai
 - [ ] Téléverser des fichiers autorisés et un fichier à extension dangereuse ; vérifier la limite de deux transferts, la réservation du quota de 100 Go et la reprise/erreur d’un transfert interrompu.
 - [ ] Vérifier l’aperçu, le téléchargement, les liens de partage, leurs mots de passe, leur expiration, leur quota et leur révocation.
 - [ ] Bloquer puis réactiver les uploads et downloads depuis l’administration ; vérifier que les pages et endpoints affichent le bon refus.
-- [ ] Vérifier le nettoyage après expiration avec `php/maintenance/purge_uploads.php`, les logs, les permissions Cloudflare et l’impossibilité d’ouvrir directement `uploads/`, `config/`, `includes/` et `.git/`.
+- [ ] Vérifier le nettoyage après expiration avec `php/maintenance/purge_uploads.php`, les logs, les permissions Cloudflare et l’impossibilité d’ouvrir directement `uploads/`, `config/`, `includes/`, `bin/`, `tests/` et `.git/`.
 
 La revue de sécurité détaillée, ses limites et le tableau des harmonisations sont dans [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 

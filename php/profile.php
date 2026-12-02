@@ -142,7 +142,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $newPassword = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
         $confirmation = is_string($_POST['confirm_new_password'] ?? null) ? $_POST['confirm_new_password'] : '';
         $passwordLength = function_exists('mb_strlen') ? mb_strlen($newPassword, 'UTF-8') : strlen($newPassword);
-        if (!Auth::verifyCurrentPassword($currentPassword)) profile_redirect('error', 'Mot de passe actuel incorrect.');
+        if (!Auth::verifyCurrentPassword($currentPassword)) {
+            profile_redirect('error', Auth::isSensitivePasswordRateLimited()
+                ? 'Trop de tentatives. Réessayez plus tard.'
+                : 'Mot de passe actuel incorrect.');
+        }
         if ($passwordLength < 12) profile_redirect('error', 'Le nouveau mot de passe doit faire au moins 12 caractères.');
         if (strlen($newPassword) > 72) profile_redirect('error', 'Le mot de passe ne peut pas dépasser 72 octets.');
         if ($newPassword !== $confirmation) profile_redirect('error', 'Les nouveaux mots de passe ne correspondent pas.');

@@ -30,7 +30,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'delete_user') {
                 if (!Auth::isSuperAdmin()) throw new Exception('Seul le super administrateur peut supprimer un compte.');
                 if (!Auth::verifyCurrentPassword((string)($_POST['current_password'] ?? ''))) {
-                    throw new Exception('Mot de passe du super administrateur incorrect.');
+                    throw new Exception(Auth::isSensitivePasswordRateLimited()
+                        ? 'Trop de tentatives de confirmation. Réessayez plus tard.'
+                        : 'Mot de passe du super administrateur incorrect.');
                 }
                 $uid = (int)($_POST['user_id'] ?? 0);
                 if ($uid <= 0 || $uid === (int)$_SESSION['user_id']) {
@@ -76,7 +78,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($action === 'change_user_role') {
                 if (!Auth::isSuperAdmin()) throw new Exception('Action réservée au superadmin.');
                 if (!Auth::verifyCurrentPassword((string)($_POST['current_password'] ?? ''))) {
-                    throw new Exception('Mot de passe du super administrateur incorrect.');
+                    throw new Exception(Auth::isSensitivePasswordRateLimited()
+                        ? 'Trop de tentatives de confirmation. Réessayez plus tard.'
+                        : 'Mot de passe du super administrateur incorrect.');
                 }
                 $uid = (int)($_POST['user_id'] ?? 0);
                 $role = (string)($_POST['role'] ?? '');
@@ -114,10 +118,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $reason = trim((string)($_POST['ban_reason'] ?? ''));
                 $reason = function_exists('mb_substr') ? mb_substr($reason, 0, 255, 'UTF-8') : substr($reason, 0, 255);
                 $seconds = $durations[$duration];
-                $untilSql = $seconds > 0 ? 'DATE_ADD(NOW(), INTERVAL ' . $seconds . ' SECOND)' : 'NULL';
+                $bannedUntil = $seconds > 0 ? gmdate('Y-m-d H:i:s', time() + $seconds) : null;
                 Database::getInstance()->execute(
-                    "UPDATE users SET is_banned = 1, banned_until = {$untilSql}, ban_reason = ? WHERE id = ? AND role <> 'super_admin' AND LOWER(pseudo) <> 'dono0530'",
-                    [$reason !== '' ? $reason : null, $uid]
+                    "UPDATE users SET is_banned = 1, banned_until = ?, ban_reason = ? WHERE id = ? AND role <> 'super_admin' AND LOWER(pseudo) <> 'dono0530'",
+                    [$bannedUntil, $reason !== '' ? $reason : null, $uid]
                 );
                 Database::getInstance()->execute(
                     'INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, ?, ?, ?, NOW())',

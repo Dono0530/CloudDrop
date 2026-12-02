@@ -246,7 +246,22 @@ final class CryptoManager
         if (!is_string($path) || $path === '' || !is_file($path) || is_link($path) || !is_readable($path)) {
             throw new RuntimeException('Clé maître absente ou inaccessible.');
         }
-        $value = @file_get_contents($path);
+        $resolvedPath = realpath($path);
+        if ($resolvedPath === false || is_link($resolvedPath)) {
+            throw new RuntimeException('Chemin de clé maître invalide.');
+        }
+        $webRoot = realpath(ABSPATH);
+        $webRootPrefix = $webRoot === false ? '' : rtrim($webRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if ($webRootPrefix !== '' && str_starts_with($resolvedPath, $webRootPrefix)) {
+            throw new RuntimeException('La clé maître doit être stockée hors du webroot.');
+        }
+        // Sur les serveurs Unix, la clé doit rester lisible uniquement par le
+        // compte qui exécute PHP. Windows ne propose pas ces bits POSIX.
+        $permissions = @fileperms($resolvedPath);
+        if (DIRECTORY_SEPARATOR === '/' && $permissions !== false && ($permissions & 0o077) !== 0) {
+            throw new RuntimeException('Les permissions de la clé maître sont trop ouvertes.');
+        }
+        $value = @file_get_contents($resolvedPath);
         if (!is_string($value)) throw new RuntimeException('Lecture de la clé maître impossible.');
         $value = trim($value);
         $key = base64_decode($value, true);

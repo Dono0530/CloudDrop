@@ -196,8 +196,45 @@ class Auth {
     /** Demande le mot de passe courant avant une action sensible. */
     public static function verifyCurrentPassword(string $password): bool {
         if (!self::isLoggedIn() || $password === '') return false;
-        $user = Database::getInstance()->fetchOne('SELECT mdp FROM users WHERE id = ?', [(int)$_SESSION['user_id']]);
-        return $user !== null && password_verify($password, (string)$user['mdp']);
+        $db = Database::getInstance();
+        $userId = (int)$_SESSION['user_id'];
+        // Le préfixe ne peut pas entrer en collision avec un pseudo valide et
+        // permet de réutiliser la table de rate limiting existante sans exposer
+        // un mot de passe ni modifier le schéma de production.
+        $attemptKey = 'reauth:' . $userId;
+        $ip = clouddrop_client_ip();
+        $ipAttempts = $db->fetchOne(
+            'SELECT COUNT(*) AS attempts FROM login_attempts WHERE ip_address = ? AND username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)',
+            [$ip, $attemptKey, LOGIN_LOCKOUT_TIME]
+        );
+        $accountAttempts = $db->fetchOne(
+            'SELECT COUNT(*) AS attempts FROM login_attempts WHERE username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)',
+            [$attemptKey, LOGIN_LOCKOUT_TIME]
+        );
+        if ((int)($ipAttempts['attempts'] ?? 0) >= SENSITIVE_PASSWORD_IP_MAX_ATTEMPTS
+            || (int)($accountAttempts['attempts'] ?? 0) >= SENSITIVE_PASSWORD_ACCOUNT_MAX_ATTEMPTS) {
+            $_SESSION['sensitive_password_rate_limited_until'] = time() + LOGIN_LOCKOUT_TIME;
+            return false;
+        }
+
+        $user = $db->fetchOne('SELECT mdp FROM users WHERE id = ?', [$userId]);
+        if ($user === null || !password_verify($password, (string)$user['mdp'])) {
+            $db->execute(
+                'INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())',
+                [$ip, $attemptKey]
+            );
+            return false;
+        }
+
+        // Une confirmation valide annule les essais précédents pour permettre
+        // au propriétaire légitime de reprendre immédiatement son action.
+        $db->execute('DELETE FROM login_attempts WHERE username = ?', [$attemptKey]);
+        unset($_SESSION['sensitive_password_rate_limited_until']);
+        return true;
+    }
+
+    public static function isSensitivePasswordRateLimited(): bool {
+        return (int)($_SESSION['sensitive_password_rate_limited_until'] ?? 0) > time();
     }
 
     /**

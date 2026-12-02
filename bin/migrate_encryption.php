@@ -3,8 +3,9 @@ declare(strict_types=1);
 
 /** Convertit les données legacy vers le format chiffré CloudDrop. */
 if (PHP_SAPI !== 'cli') {
-    fwrite(STDERR, "Ce script doit être exécuté en ligne de commande.\n");
-    exit(1);
+    // Ce garde reste nécessaire même avec le refus Apache du dossier /bin.
+    http_response_code(404);
+    exit;
 }
 
 require_once __DIR__ . '/../config/init.php';

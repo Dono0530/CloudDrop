@@ -20,6 +20,11 @@ RewriteEngine On
 # Bloquer les métadonnées et dépôts Git, même si les règles de fichiers cachés changent.
 RewriteRule (^|/)\.git(/|$) - [F,NC,L]
 
+# Ces dossiers ne contiennent que du code, des scripts d'exploitation ou des
+# contrats de test. Ils ne doivent jamais être exécutés ou lus par HTTP, même
+# si une règle .htaccess locale est omise lors d'un déploiement.
+RewriteRule ^(?:config|includes|bin|tests|uploads)(?:/|$) - [F,NC,L]
+
 # Empêcher l'accès aux fichiers cachés sur Apache 2.4 et anciens.
 <FilesMatch "^\.">
     <IfModule mod_authz_core.c>

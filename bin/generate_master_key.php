@@ -2,8 +2,10 @@
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
-    fwrite(STDERR, "Ce script doit être exécuté en ligne de commande.\n");
-    exit(1);
+    // STDERR n'est pas défini par les SAPIs web : ne pas produire un 500 si
+    // une configuration Apache expose accidentellement ce répertoire.
+    http_response_code(404);
+    exit;
 }
 
 $path = $argv[1] ?? '';
