@@ -181,7 +181,8 @@ switch ($action) {
                 (int)($_POST['expiry_hours'] ?? 24),
                 false,
                 (string)($_POST['share_password'] ?? ''),
-                $downloadLimit
+                $downloadLimit,
+                is_string($_POST['custom_expiry_at'] ?? null) ? $_POST['custom_expiry_at'] : null
             );
             $url = '/php/share.php?token=' . rawurlencode($share['token']);
             JsonResponse::success(['url' => $url, 'token' => $share['token'], 'expires_at' => $share['expires_at']]);
@@ -207,7 +208,8 @@ switch ($action) {
             $fm->updateShareExpiry(
                 (int)($_POST['share_id'] ?? 0),
                 (int)$_SESSION['user_id'],
-                (int)($_POST['expiry_hours'] ?? 0)
+                (int)($_POST['expiry_hours'] ?? 0),
+                is_string($_POST['custom_expiry_at'] ?? null) ? $_POST['custom_expiry_at'] : null
             );
             Ui::setFlash('success', 'Durée du lien mise à jour.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }

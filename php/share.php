@@ -38,6 +38,11 @@ $shareUnlocked = !$passwordProtected
     || (int)($_SESSION['share_link_access'][(int)$share['id']] ?? 0) > time();
 $canPreviewExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'mp4', 'webm', 'ogg', 'mp3', 'wav', 'pdf', 'txt', 'json', 'xml', 'csv', 'md', 'html', 'css', 'js'];
 $canPreviewShare = !$expired && in_array(strtolower((string)$share['file_extension']), $canPreviewExtensions, true);
+$previewExtension = strtolower((string)($share['file_extension'] ?? ''));
+$previewUrl = '/php/share_preview.php?token=' . rawurlencode($token);
+$previewIsImage = in_array($previewExtension, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'], true);
+$previewIsVideo = in_array($previewExtension, ['mp4', 'webm', 'ogg'], true);
+$previewIsAudio = in_array($previewExtension, ['mp3', 'wav'], true);
 $downloadLimitReached = !$expired && $share['download_limit'] !== null
     && (int)$share['download_count'] >= (int)$share['download_limit'];
 ?>
@@ -115,11 +120,19 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                 <?php endif; ?>
 
                 <?php if ($canPreviewShare): ?>
-                    <details class="mt-3">
-                        <summary style="cursor:pointer;font-weight:600;">Afficher l’aperçu</summary>
-                        <iframe title="Aperçu du fichier partagé" src="/php/share_preview.php?token=<?= rawurlencode($token) ?>"
-                            sandbox="allow-same-origin" referrerpolicy="no-referrer"
-                            style="width:100%;height:65vh;border:0;border-radius:12px;margin-top:1rem;background:#fff;"></iframe>
+                    <details class="share-link-preview mt-3">
+                        <summary><i class="bi bi-eye" aria-hidden="true"></i> Afficher l’aperçu</summary>
+                        <div class="share-link-preview-content">
+                            <?php if ($previewIsImage): ?>
+                                <img src="<?= $previewUrl ?>" alt="<?= Ui::escape($share['original_name']) ?>">
+                            <?php elseif ($previewIsVideo): ?>
+                                <video controls preload="metadata"><source src="<?= $previewUrl ?>">Votre navigateur ne supporte pas la vidéo.</video>
+                            <?php elseif ($previewIsAudio): ?>
+                                <audio controls preload="metadata" src="<?= $previewUrl ?>">Votre navigateur ne supporte pas l’audio.</audio>
+                            <?php else: ?>
+                                <iframe title="Aperçu du fichier partagé" src="<?= $previewUrl ?>" loading="lazy" referrerpolicy="no-referrer"></iframe>
+                            <?php endif; ?>
+                        </div>
                     </details>
                 <?php endif; ?>
             <?php endif; ?>

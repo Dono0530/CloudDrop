@@ -46,6 +46,7 @@ define('UPLOAD_EXTRA_EXTENSIONS', [
     'tgz', 'bz2', 'xz', 'zst', 'epub', 'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch'
 ]);
 define('SHARE_DURATIONS', [1, 24, 168, 720]); // heures
+define('SHARE_MAX_DURATION_HOURS', 8760); // échéance personnalisée : jusqu'à un an
 define('SHARE_DOWNLOAD_LIMITS', [1, 5, 10, 25, 50, 100]);
 
 // ── SÉCURITÉ ─────────────────────────────────────────────────────

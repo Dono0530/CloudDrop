@@ -125,6 +125,30 @@ test('la gestion des liens de partage reste compacte et responsive', () => {
   assert.match(css, /@media \(max-width: 575\.98px\)/);
 });
 
+test('les liens acceptent une échéance personnalisée avec des limites côté serveur', () => {
+  const manager = source('includes/FileManager.php');
+  const actions = source('php/actions.php');
+  assert.match(source('config/init.php'), /SHARE_MAX_DURATION_HOURS/);
+  assert.match(manager, /resolveShareExpiry/);
+  assert.match(manager, /\+5 minutes/);
+  assert.match(manager, /SHARE_MAX_DURATION_HOURS/);
+  assert.match(actions, /custom_expiry_at/);
+  for (const file of ['php/download.php', 'php/dashboard.php', 'php/shares.php']) {
+    assert.match(source(file), /custom_expiry_at|shareCustomExpiry/, file);
+  }
+});
+
+test('l’aperçu d’un lien partagé utilise un lecteur adapté au fichier', () => {
+  const share = source('php/share.php');
+  const preview = source('php/share_preview.php');
+  assert.match(share, /previewIsImage/);
+  assert.match(share, /<video controls/);
+  assert.match(share, /<audio controls/);
+  assert.match(share, /share-link-preview-content/);
+  assert.doesNotMatch(share, /sandbox="allow-same-origin"/);
+  assert.doesNotMatch(preview, /Content-Security-Policy: sandbox/);
+});
+
 test('Ui::asset valide les chemins avec des slashs sans erreur de délimiteur PCRE', () => {
   const ui = source('includes/Ui.php');
   assert.ok(ui.includes("preg_match('~"));

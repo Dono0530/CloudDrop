@@ -206,6 +206,11 @@ if ($search) {
                         <option value="720">30 jours</option>
                     </select>
                 </div>
+                <div class="form-group-modern">
+                    <label for="shareCustomExpiry">Ou choisir une date et une heure de fin</label>
+                    <input type="datetime-local" id="shareCustomExpiry" class="form-control-modern" aria-describedby="shareCustomExpiryHelp">
+                    <small id="shareCustomExpiryHelp" class="text-muted">Facultatif. Une date personnalisée remplace la durée choisie ci-dessus.</small>
+                </div>
                 <div id="shareResult" style="display:none;">
                     <label style="font-size:0.85rem;font-weight:500;margin-bottom:0.3rem;display:block;">Lien de partage</label>
                     <div class="input-group">
@@ -226,11 +231,23 @@ if ($search) {
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script>
 let shareFileId = 0;
+function formatLocalDateTimeInput(date) {
+    const pad = value => String(value).padStart(2, '0');
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
 function shareFile(id, name) {
     shareFileId = id;
     document.getElementById('shareFileName').textContent = name;
     document.getElementById('shareResult').style.display = 'none';
     document.getElementById('shareBtn').disabled = false;
+    const customExpiry = document.getElementById('shareCustomExpiry');
+    customExpiry.value = '';
+    const minimum = new Date();
+    minimum.setMinutes(minimum.getMinutes() + 6);
+    customExpiry.min = formatLocalDateTimeInput(minimum);
+    const maximum = new Date();
+    maximum.setFullYear(maximum.getFullYear() + 1);
+    customExpiry.max = formatLocalDateTimeInput(maximum);
     new bootstrap.Modal(document.getElementById('shareModal')).show();
 }
 async function createShare() {
@@ -240,6 +257,7 @@ async function createShare() {
     fd.append('action', 'create_share');
     fd.append('file_id', shareFileId);
     fd.append('expiry_hours', document.getElementById('shareExpiry').value);
+    fd.append('custom_expiry_at', document.getElementById('shareCustomExpiry').value);
     fd.append('_csrf_token', '<?= $_SESSION[CSRF_TOKEN_NAME] ?? '' ?>');
     const res = await fetch('/php/actions.php', { method: 'POST', body: fd });
     const data = await res.json();

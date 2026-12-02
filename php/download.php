@@ -432,6 +432,11 @@ $sortLabels = [
                     </select>
                 </div>
                 <div class="form-group-modern">
+                    <label for="shareCustomExpiry">Ou choisir une date et une heure de fin</label>
+                    <input type="datetime-local" id="shareCustomExpiry" class="form-control-modern" aria-describedby="shareCustomExpiryHelp">
+                    <small id="shareCustomExpiryHelp" class="text-muted">Facultatif. Une date personnalisée remplace la durée choisie ci-dessus.</small>
+                </div>
+                <div class="form-group-modern">
                     <label for="sharePassword">Mot de passe (facultatif, 8 caractères minimum)</label>
                     <input type="password" id="sharePassword" class="form-control-modern" minlength="8" maxlength="128" autocomplete="new-password">
                 </div>
@@ -598,11 +603,23 @@ function openMoveModal(fileId, fileName) {
 }
 
 let shareFileId = 0;
+function formatLocalDateTimeInput(date) {
+    const pad = value => String(value).padStart(2, '0');
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
 function shareFile(id, name) {
     shareFileId = id;
     document.getElementById('shareFileName').textContent = name;
     document.getElementById('shareResult').style.display = 'none';
     document.getElementById('shareBtn').disabled = false;
+    const customExpiry = document.getElementById('shareCustomExpiry');
+    customExpiry.value = '';
+    const now = new Date();
+    now.setMinutes(now.getMinutes() + 6);
+    customExpiry.min = formatLocalDateTimeInput(now);
+    const maximum = new Date();
+    maximum.setFullYear(maximum.getFullYear() + 1);
+    customExpiry.max = formatLocalDateTimeInput(maximum);
     new bootstrap.Modal(document.getElementById('shareModal')).show();
 }
 async function createShare() {
@@ -612,6 +629,7 @@ async function createShare() {
     fd.append('action', 'create_share');
     fd.append('file_id', shareFileId);
     fd.append('expiry_hours', document.getElementById('shareExpiry').value);
+    fd.append('custom_expiry_at', document.getElementById('shareCustomExpiry').value);
     fd.append('share_password', document.getElementById('sharePassword').value);
     fd.append('download_limit', document.getElementById('shareDownloadLimit').value);
     fd.append('_csrf_token', '<?= $_SESSION[CSRF_TOKEN_NAME] ?? '' ?>');

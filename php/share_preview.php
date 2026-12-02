@@ -44,7 +44,8 @@ header('Content-Disposition: inline');
 header('Content-Length: ' . $size);
 header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'");
+header("Content-Security-Policy: default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'");
+header('X-Frame-Options: SAMEORIGIN');
 header('Accept-Ranges: bytes');
 
 if (isset($_SERVER['HTTP_RANGE'])) {

@@ -565,15 +565,14 @@ class FileManager {
 
     // ── PARTAGES ──────────────────────────────────────────────────
 
-    public function createShare(int $fileId, int $userId, int $hours = 24, bool $isAdmin = false, string $password = '', ?int $downloadLimit = null): array {
+    public function createShare(int $fileId, int $userId, int $hours = 24, bool $isAdmin = false, string $password = '', ?int $downloadLimit = null, ?string $customExpiryAt = null): array {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
         if ((int)$file['user_id'] !== $userId) throw new Exception('Permission refusée');
-        if (!in_array($hours, SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
         $this->validateShareSettings($password, $downloadLimit);
 
         $token = bin2hex(random_bytes(32));
-        $expiresAt = date('Y-m-d H:i:s', time() + ($hours * 3600));
+        $expiresAt = $this->resolveShareExpiry($hours, $customExpiryAt);
         $passwordHash = $password === '' ? null : password_hash($password, PASSWORD_DEFAULT);
         $id = $this->db->insert(
             "INSERT INTO shares (token, file_id, user_id, expires_at, password_hash, download_limit) VALUES (?, ?, ?, ?, ?, ?)",
@@ -589,6 +588,30 @@ class FileManager {
         if ($downloadLimit !== null && !in_array($downloadLimit, SHARE_DOWNLOAD_LIMITS, true)) {
             throw new Exception('Limite de téléchargements invalide');
         }
+    }
+
+    private function resolveShareExpiry(int $hours, ?string $customExpiryAt = null): string {
+        $customExpiryAt = trim((string)$customExpiryAt);
+        if ($customExpiryAt === '') {
+            if (!in_array($hours, SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
+            return date('Y-m-d H:i:s', time() + ($hours * 3600));
+        }
+
+        $timezone = new DateTimeZone(date_default_timezone_get());
+        $expiry = DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i', $customExpiryAt, $timezone);
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($expiry === false || (is_array($errors) && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            throw new Exception('Date d’expiration invalide.');
+        }
+
+        $now = new DateTimeImmutable('now', $timezone);
+        if ($expiry <= $now->modify('+5 minutes')) {
+            throw new Exception('L’expiration personnalisée doit être fixée au moins 5 minutes dans le futur.');
+        }
+        if ($expiry > $now->modify('+' . SHARE_MAX_DURATION_HOURS . ' hours')) {
+            throw new Exception('L’expiration personnalisée ne peut pas dépasser un an.');
+        }
+        return $expiry->format('Y-m-d H:i:s');
     }
 
     public function updateShareSettings(int $shareId, int $userId, string $password, bool $removePassword, ?int $downloadLimit): bool {
@@ -693,8 +716,7 @@ class FileManager {
         return array_map(fn(array $share): array => empty($share['file_deleted_at']) ? $this->hydrateFile($share) : $share, $shares);
     }
 
-    public function updateShareExpiry(int $shareId, int $userId, int $hours): bool {
-        if (!in_array($hours, SHARE_DURATIONS, true)) throw new Exception('Durée de partage invalide');
+    public function updateShareExpiry(int $shareId, int $userId, int $hours, ?string $customExpiryAt = null): bool {
         $share = $this->db->fetchOne(
             "SELECT s.id FROM shares s
              JOIN files f ON f.id = s.file_id AND f.deleted_at IS NULL
@@ -703,7 +725,7 @@ class FileManager {
         );
         if (!$share) throw new Exception('Lien de partage introuvable');
 
-        $expiresAt = date('Y-m-d H:i:s', time() + ($hours * 3600));
+        $expiresAt = $this->resolveShareExpiry($hours, $customExpiryAt);
         $this->db->execute("UPDATE shares SET expires_at = ? WHERE id = ? AND user_id = ?", [$expiresAt, $shareId, $userId]);
         return true;
     }

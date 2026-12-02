@@ -10,6 +10,8 @@ $shares = $fm->getUserShares($userId);
 $folderShares = $fm->getFolderSharesForUser($userId);
 $flashMarkup = Ui::renderFlashMessages();
 $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jours'];
+$customExpiryMin = date('Y-m-d\\TH:i', time() + 360);
+$customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600));
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -78,6 +80,7 @@ $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jo
                                     <select name="expiry_hours" class="form-control-modern" aria-label="Nouvelle durée du lien">
                                         <?php foreach ($durations as $hours => $label): ?><option value="<?= $hours ?>"><?= Ui::escape($label) ?></option><?php endforeach; ?>
                                     </select>
+                                    <input type="datetime-local" name="custom_expiry_at" class="form-control-modern share-custom-expiry" min="<?= $customExpiryMin ?>" max="<?= $customExpiryMax ?>" aria-label="Date et heure de fin personnalisées" title="Une date personnalisée remplace la durée choisie">
                                     <button class="btn-modern btn-outline-modern btn-sm" type="submit">Modifier durée</button>
                                 </form>
                             <?php endif; ?>
