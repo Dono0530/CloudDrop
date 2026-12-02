@@ -258,7 +258,7 @@ switch ($action) {
 
     case 'delete_folder_share':
         try {
-            $fm->deleteFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id]);
+            $fm->deleteFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Accès au dossier révoqué.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
         header('Location: ' . $redirect); exit;
