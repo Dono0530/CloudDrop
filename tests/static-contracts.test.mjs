@@ -28,9 +28,6 @@ test('la politique d’upload accepte largement sans exposer de format serveur n
   assert.match(policy, /'exe'/);
   assert.match(policy, /'apk'/);
   assert.match(upload, /UploadPolicy::isForbiddenExtension/);
-  assert.match(upload, /VirusScanner::start/);
-  assert.match(source('includes/VirusScanner.php'), /zINSTREAM\\0/);
-  assert.match(source('includes/VirusScanner.php'), /MalwareDetectedException/);
   assert.match(preview, /UploadPolicy::previewMime/);
   assert.match(sharedPreview, /UploadPolicy::previewMime/);
   assert.doesNotMatch(policy, /'svg'\s*=>\s*'image\/svg\+xml'/);

@@ -28,11 +28,6 @@ defined('UPLOAD_EXTRA_EXTENSIONS') || define('UPLOAD_EXTRA_EXTENSIONS', [
     'tgz', 'bz2', 'xz', 'zst', 'epub', 'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch'
 ]);
 defined('UPLOAD_BLOCKED_EXTENSIONS') || define('UPLOAD_BLOCKED_EXTENSIONS', []);
-defined('ANTIVIRUS_ENABLED') || define('ANTIVIRUS_ENABLED', false);
-defined('ANTIVIRUS_SOCKET') || define('ANTIVIRUS_SOCKET', 'unix:///run/clamav/clamd.ctl');
-defined('ANTIVIRUS_CONNECT_TIMEOUT') || define('ANTIVIRUS_CONNECT_TIMEOUT', 3);
-defined('ANTIVIRUS_TIMEOUT') || define('ANTIVIRUS_TIMEOUT', 30);
-defined('ANTIVIRUS_MAX_SCAN_BYTES') || define('ANTIVIRUS_MAX_SCAN_BYTES', MAX_FILE_SIZE);
 defined('LOGIN_ACCOUNT_MAX_ATTEMPTS') || define('LOGIN_ACCOUNT_MAX_ATTEMPTS', 10);
 defined('SESSION_COOKIE_SECURE') || define('SESSION_COOKIE_SECURE', null);
 defined('SHARE_DURATIONS') || define('SHARE_DURATIONS', [1, 24, 168, 720]);

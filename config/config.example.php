@@ -34,12 +34,6 @@ define('USER_STORAGE_QUOTA', 100 * 1024 * 1024 * 1024); // Quota cumulé par com
 define('CHUNK_SIZE', 10 * 1024 * 1024); // 10 Mo
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
 define('UPLOAD_RESUME_TTL', 300); // Reprise d'un upload interrompu pendant 5 minutes
-// Activez seulement après avoir configuré clamd sur un socket local non exposé.
-define('ANTIVIRUS_ENABLED', false);
-define('ANTIVIRUS_SOCKET', 'unix:///run/clamav/clamd.ctl');
-define('ANTIVIRUS_CONNECT_TIMEOUT', 3);
-define('ANTIVIRUS_TIMEOUT', 30);
-define('ANTIVIRUS_MAX_SCAN_BYTES', MAX_FILE_SIZE); // Doit être <= StreamMaxLength de clamd.
 // Chiffrement applicatif : activez-le seulement après avoir exécuté la migration CLI.
 // La clé est un fichier base64 de 32 octets, hors webroot et hors dépôt Git.
 define('ENCRYPTION_REQUIRED', true);

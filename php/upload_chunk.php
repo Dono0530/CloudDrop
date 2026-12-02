@@ -11,7 +11,6 @@ require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/UploadPolicy.php';
 require_once __DIR__ . '/../includes/CryptoManager.php';
-require_once __DIR__ . '/../includes/VirusScanner.php';
 
 function upload_response(int $status, array $payload): void {
     JsonResponse::send($payload, $status);
@@ -65,10 +64,6 @@ foreach ($segments as $segment) {
 if (!UploadPolicy::extensionAllowed($extension)) {
     upload_response(403, ['success' => false, 'error' => 'Type de fichier non autorisé']);
 }
-if (VirusScanner::isEnabled() && $fileSize > VirusScanner::maximumScannableBytes()) {
-    upload_response(413, ['success' => false, 'error' => 'Le fichier dépasse la taille maximale analysable par l’antivirus.']);
-}
-
 $expectedChunkSize = min(CHUNK_SIZE, $fileSize - ($chunkIndex * CHUNK_SIZE));
 $rawBody = file_get_contents('php://input', false, null, 0, CHUNK_SIZE + 1);
 if (!is_string($rawBody) || strlen($rawBody) !== $expectedChunkSize) {
@@ -239,13 +234,6 @@ $assemblyFailed = false;
 $plainSample = '';
 $fileCrypto = null;
 $encryptedWriter = null;
-$virusScanner = null;
-try {
-    $virusScanner = VirusScanner::start();
-} catch (Throwable $e) {
-    error_log('CloudDrop antivirus unavailable: ' . $e->getMessage());
-    upload_response(503, ['success' => false, 'error' => 'Analyse antivirus temporairement indisponible. Réessayez plus tard.']);
-}
 try {
     if ($encryptionRequired) {
         $fileCrypto = CryptoManager::newDataKey('file:' . $storageName);
@@ -273,7 +261,6 @@ for ($i = 0; $i < $totalChunks; $i++) {
             : $chunkPayload;
         if (strlen($plainChunk) !== $expectedLength) throw new RuntimeException('Longueur de chunk invalide');
         if (strlen($plainSample) < 1048576) $plainSample .= substr($plainChunk, 0, 1048576 - strlen($plainSample));
-        $virusScanner?->write($plainChunk);
         if ($encryptionRequired) {
             $encryptedWriter->write($plainChunk);
         } else {
@@ -296,24 +283,8 @@ try {
     $cryptoResult = null;
 }
 if ($assemblyFailed || $written !== $fileSize || !is_file($finalPath)) {
-    $virusScanner?->abort();
     @unlink($finalPath);
     upload_response(500, ['success' => false, 'error' => 'Assemblage du fichier incomplet']);
-}
-try {
-    $virusScanner?->finish();
-} catch (MalwareDetectedException $e) {
-    @unlink($finalPath);
-    foreach (glob($tempPrefix . '*') ?: [] as $chunkPath) if (is_file($chunkPath) && !is_link($chunkPath)) @unlink($chunkPath);
-    @unlink($metaPath);
-    error_log('CloudDrop malware rejected during upload for user ' . $userId);
-    upload_response(422, ['success' => false, 'error' => 'Le fichier a été refusé par l’analyse antivirus.']);
-} catch (Throwable $e) {
-    @unlink($finalPath);
-    foreach (glob($tempPrefix . '*') ?: [] as $chunkPath) if (is_file($chunkPath) && !is_link($chunkPath)) @unlink($chunkPath);
-    @unlink($metaPath);
-    error_log('CloudDrop antivirus scan failed: ' . $e->getMessage());
-    upload_response(503, ['success' => false, 'error' => 'Analyse antivirus temporairement indisponible. Réessayez plus tard.']);
 }
 if (($encryptionRequired && !UploadPolicy::mimeAllowedContent($plainSample, $extension))
     || (!$encryptionRequired && !UploadPolicy::mimeAllowed($finalPath, $extension))) {
