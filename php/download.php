@@ -169,22 +169,28 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                     </div>
                     <div class="file-filter-field">
                         <label for="fileSort">Trier par</label>
-                        <select id="fileSort" name="sort" class="form-control-modern">
-                        <?php foreach ($sortLabels as $val => $label): ?>
-                            <option value="<?= $val ?>" <?= $sort === $val ? 'selected' : '' ?>><?= $label ?></option>
-                        <?php endforeach; ?>
-                        </select>
+                        <div class="file-filter-select">
+                            <i class="bi bi-sort-down" aria-hidden="true"></i>
+                            <select id="fileSort" name="sort" class="form-control-modern">
+                            <?php foreach ($sortLabels as $val => $label): ?>
+                                <option value="<?= $val ?>" <?= $sort === $val ? 'selected' : '' ?>><?= $label ?></option>
+                            <?php endforeach; ?>
+                            </select>
+                        </div>
                     </div>
                     <div class="file-filter-field">
                         <label for="fileExtension">Type de fichier</label>
-                        <select id="fileExtension" name="ext" class="form-control-modern">
-                        <option value="">Tous les types</option>
-                        <?php foreach ($extensions as $e): ?>
-                            <option value="<?= Ui::escape($e['file_extension']) ?>" <?= $ext === $e['file_extension'] ? 'selected' : '' ?>>
-                                .<?= Ui::escape($e['file_extension']) ?> (<?= $e['count'] ?>)
-                            </option>
-                        <?php endforeach; ?>
-                        </select>
+                        <div class="file-filter-select">
+                            <i class="bi bi-file-earmark" aria-hidden="true"></i>
+                            <select id="fileExtension" name="ext" class="form-control-modern">
+                            <option value="">Tous les types</option>
+                            <?php foreach ($extensions as $e): ?>
+                                <option value="<?= Ui::escape($e['file_extension']) ?>" <?= $ext === $e['file_extension'] ? 'selected' : '' ?>>
+                                    .<?= Ui::escape($e['file_extension']) ?> (<?= $e['count'] ?>)
+                                </option>
+                            <?php endforeach; ?>
+                            </select>
+                        </div>
                     </div>
                     <div class="file-filter-actions">
                         <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-funnel" aria-hidden="true"></i> Appliquer</button>

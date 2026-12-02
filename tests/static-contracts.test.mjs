@@ -80,8 +80,10 @@ test('les filtres de fichiers utilisent une interface dédiée et responsive', (
   assert.match(files, /file-filters-grid/);
   assert.match(files, /fileSort/);
   assert.match(files, /fileExtension/);
+  assert.match(files, /file-filter-select/);
   assert.match(files, /Réinitialiser/);
   assert.match(css, /\.file-filters-grid/);
+  assert.match(css, /\.file-filter-select/);
   assert.match(css, /\.file-filter-actions/);
   assert.match(css, /@media \(max-width: 575\.98px\)/);
 });
