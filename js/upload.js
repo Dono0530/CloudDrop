@@ -16,6 +16,66 @@ const ALLOWED_EXTENSIONS = new Set((uploadConfig.allowed_extensions || []).map(e
 const FILE_ICON_CLASSES = readJsonConfig('fileIconConfig');
 const MAX_RETRIES = 3;
 const ENDPOINT = '/php/upload_chunk.php';
+const RESUME_ENDPOINT = '/php/upload_resume.php';
+const RESUME_STORAGE_KEY = 'clouddrop-upload-resume-v1';
+const RESUME_TTL_MS = Math.max(60, Number(uploadConfig.resume_ttl_seconds) || 300) * 1000;
+const RESUME_OWNER_ID = Math.max(0, Number(uploadConfig.user_id) || 0);
+
+function resumeStorageKey() {
+    return `${RESUME_STORAGE_KEY}:${RESUME_OWNER_ID}`;
+}
+
+function validResumeTransfer(value) {
+    return value && typeof value === 'object'
+        && /^[a-f0-9]{32}$/.test(String(value.id || ''))
+        && typeof value.name === 'string' && value.name.length > 0
+        && Number.isInteger(value.size) && value.size > 0
+        && Number.isInteger(value.lastModified) && value.lastModified >= 0
+        && Number.isInteger(value.totalChunks) && value.totalChunks > 0
+        && Number.isInteger(value.folderId) && value.folderId >= 0
+        && Number.isFinite(value.updatedAt);
+}
+
+function readResumeTransfers() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(resumeStorageKey()) || '[]');
+        const now = Date.now();
+        const transfers = Array.isArray(parsed)
+            ? parsed.filter(validResumeTransfer).filter(transfer => transfer.updatedAt + RESUME_TTL_MS > now)
+            : [];
+        localStorage.setItem(resumeStorageKey(), JSON.stringify(transfers));
+        return transfers;
+    } catch {
+        return [];
+    }
+}
+
+function writeResumeTransfers(transfers) {
+    try { localStorage.setItem(resumeStorageKey(), JSON.stringify(transfers)); } catch {}
+}
+
+function findResumeTransfer(file) {
+    return readResumeTransfers().find(transfer => transfer.name === file.name
+        && transfer.size === file.size && transfer.lastModified === file.lastModified) || null;
+}
+
+function persistResumeTransfer(item) {
+    const transfers = readResumeTransfers().filter(transfer => transfer.id !== item.id);
+    transfers.push({
+        id: item.id,
+        name: item.file.name,
+        size: item.file.size,
+        lastModified: item.file.lastModified,
+        totalChunks: item.totalChunks,
+        folderId: item.folderId,
+        updatedAt: Date.now(),
+    });
+    writeResumeTransfers(transfers);
+}
+
+function forgetResumeTransfer(id) {
+    writeResumeTransfers(readResumeTransfers().filter(transfer => transfer.id !== id));
+}
 
 function fmtBytes(b) {
     if (b === 0) return '0 o';
@@ -50,11 +110,13 @@ function escapeHtml(t) { const d = document.createElement('div'); d.textContent 
 
 // ── UploadItem ────────────────────────────────────────────────
 class UploadItem {
-    constructor(file, index, folderId) {
+    constructor(file, index, folderId, resumeSession = null) {
         this.file = file;
         this.index = index;
-        this.folderId = folderId || 0;
-        this.id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+        this.resumeSession = resumeSession;
+        this.keepResumeDestination = resumeSession !== null;
+        this.folderId = resumeSession ? resumeSession.folderId : (folderId || 0);
+        this.id = resumeSession?.id || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
         this.totalChunks = Math.ceil(file.size / CHUNK_SIZE);
         this.uploaded = 0;
         this.status = 'pending';
@@ -70,9 +132,41 @@ class UploadItem {
     async upload(onProgress) {
         this.status = 'uploading';
         this.startTime = Date.now();
+        const receivedChunks = new Set();
+
+        // Le fichier reste dans le navigateur : on mémorise uniquement les
+        // caractéristiques nécessaires pour retrouver le transfert temporaire.
+        persistResumeTransfer(this);
+        if (this.resumeSession) {
+            const resumed = await this._loadResumeState();
+            if (!resumed.ok) {
+                if (resumed.clear) forgetResumeTransfer(this.id);
+                this.status = 'error';
+                this.error = resumed.error;
+                onProgress(this);
+                return;
+            }
+            if (resumed.complete) {
+                this.uploaded = this.file.size;
+                this.progress = 100;
+                this.status = 'done';
+                forgetResumeTransfer(this.id);
+                onProgress(this);
+                return;
+            }
+            resumed.received.forEach(index => receivedChunks.add(index));
+            this._setProgressFromChunks(receivedChunks);
+            persistResumeTransfer(this);
+            onProgress(this);
+        }
+
         let chunk = 0;
 
         while (chunk < this.totalChunks && this.status === 'uploading') {
+            if (receivedChunks.has(chunk)) {
+                chunk++;
+                continue;
+            }
             const result = await this._sendChunk(chunk);
             if (!result.ok) {
                 if (this.status === 'cancelled') {
@@ -96,19 +190,65 @@ class UploadItem {
                 return;
             }
             this.retries = 0;
+            receivedChunks.add(chunk);
             chunk++;
-            this.uploaded = Math.min(chunk * CHUNK_SIZE, this.file.size);
-            this.progress = (this.uploaded / this.file.size) * 100;
+            this._setProgressFromChunks(receivedChunks);
             const elapsed = (Date.now() - this.startTime) / 1000;
             this.speed = this.uploaded / elapsed;
             this.eta = (this.file.size - this.uploaded) / this.speed;
+            persistResumeTransfer(this);
             onProgress(this);
         }
 
         if (this.status === 'uploading') {
             this.status = 'done';
             this.progress = 100;
+            forgetResumeTransfer(this.id);
             onProgress(this);
+        }
+    }
+
+    _setProgressFromChunks(chunks) {
+        this.uploaded = Array.from(chunks).reduce((total, index) => {
+            const start = index * CHUNK_SIZE;
+            return total + Math.min(CHUNK_SIZE, this.file.size - start);
+        }, 0);
+        this.progress = (this.uploaded / this.file.size) * 100;
+    }
+
+    async _loadResumeState() {
+        try {
+            const response = await fetch(RESUME_ENDPOINT, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                },
+                body: JSON.stringify({
+                    file_id: this.id,
+                    name: this.file.name,
+                    file_size: this.file.size,
+                    total_chunks: this.totalChunks,
+                    folder_id: this.folderId,
+                }),
+            });
+            let data = null;
+            try { data = await response.json(); } catch {}
+            if (!response.ok || !data?.success) {
+                const clear = [404, 409, 410].includes(response.status) || Boolean(data?.expired);
+                return { ok: false, clear, error: data?.error || `Reprise impossible (${response.status})` };
+            }
+            if (data.complete) return { ok: true, complete: true, received: [] };
+            if (!Array.isArray(data.received_chunks)) {
+                return { ok: false, clear: false, error: 'Réponse de reprise invalide' };
+            }
+            const received = data.received_chunks.filter(index => Number.isInteger(index)
+                && index >= 0 && index < this.totalChunks);
+            return { ok: true, complete: false, received };
+        } catch (error) {
+            return { ok: false, clear: false, error: 'Réseau : ' + (error.message || 'reprise indisponible') };
         }
     }
 
@@ -193,17 +333,20 @@ class UploadQueue {
             showToast(file.name + ' : fichier vide', 'error');
             return null;
         }
-        const item = new UploadItem(file, this.items.length, folderId);
+        const resumeSession = findResumeTransfer(file);
+        const item = new UploadItem(file, this.items.length, folderId, resumeSession);
         this.items.push(item);
         return item;
     }
 
     remove(index) {
+        if (this.items[index]) forgetResumeTransfer(this.items[index].id);
         this.items.splice(index, 1);
         this.items.forEach((it, i) => it.index = i);
     }
 
     clear() {
+        this.items.forEach(item => forgetResumeTransfer(item.id));
         this.items = [];
     }
 
@@ -262,6 +405,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const dropZone       = document.getElementById('dropZone');
     const fileInput      = document.getElementById('fileInput');
     const chooseFilesBtn = document.getElementById('chooseFilesBtn');
+    const resumeChooseFilesBtn = document.getElementById('resumeChooseFilesBtn');
+    const uploadResumeNotice = document.getElementById('uploadResumeNotice');
     const folderSelect = document.getElementById('folderSelect');
     const inlineFolderForm = document.getElementById('inlineFolderForm');
     const inlineFolderName = document.getElementById('inlineFolderName');
@@ -283,6 +428,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let isUploading = false;
     let uploadsDisabled = document.querySelector('.card-modern[data-uploads-disabled]')?.dataset.uploadsDisabled === '1';
     const uploadDisabledNotice = document.getElementById('uploadDisabledNotice');
+
+    function renderResumeNotice() {
+        if (uploadResumeNotice) uploadResumeNotice.hidden = readResumeTransfers().length === 0;
+    }
 
     function initFolderPicker(select) {
         if (!select) return null;
@@ -399,6 +548,9 @@ document.addEventListener('DOMContentLoaded', () => {
         event.stopPropagation();
         if (!uploadsDisabled) fileInput.click();
     });
+    resumeChooseFilesBtn?.addEventListener('click', () => {
+        if (!uploadsDisabled) fileInput.click();
+    });
     fileInput.addEventListener('change', () => { addFiles(Array.from(fileInput.files)); fileInput.value = ''; });
 
     toggleInlineFolderForm?.addEventListener('click', () => {
@@ -461,7 +613,13 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('Les uploads sont temporairement désactivés.', 'error');
             return;
         }
-        files.forEach(f => queue.add(f, 0));
+        let resumed = 0;
+        files.forEach(file => {
+            const item = queue.add(file, 0);
+            if (item?.resumeSession) resumed++;
+        });
+        if (resumed > 0) showToast(`${resumed} transfert(s) prêt(s) à reprendre`, 'info');
+        renderResumeNotice();
         render();
     }
 
@@ -488,6 +646,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? `<span class="upload-meta" style="color:var(--success);">${fmtBytes(item.file.size)} · Terminé</span>`
                 : item.status === 'error'
                 ? `<span class="upload-meta" style="color:var(--danger);">${escapeHtml(item.error)}</span>`
+                : item.resumeSession
+                ? `<span class="upload-meta">${fmtBytes(item.file.size)} · Reprise prête</span>`
                 : `<span class="upload-meta">${fmtBytes(item.file.size)}</span>`;
 
             const removeBtn = (item.status === 'pending' || item.status === 'error') && !isUploading
@@ -530,7 +690,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const folderEl = document.getElementById('folderSelect');
         const folderId = folderEl ? parseInt(folderEl.value) || 0 : 0;
-        queue.items.forEach(item => { item.folderId = folderId; });
+        queue.items.forEach(item => {
+            if (!item.keepResumeDestination) item.folderId = folderId;
+        });
         if (folderSelect) folderSelect.disabled = true;
         if (toggleInlineFolderForm) toggleInlineFolderForm.disabled = true;
 
@@ -578,8 +740,9 @@ document.addEventListener('DOMContentLoaded', () => {
         render();
 
         if (g.done > 0) {
+            const completedFolder = queue.items.find(item => item.status === 'done')?.folderId || folderId;
             setTimeout(() => {
-                window.location.href = '/php/download.php' + (folderId > 0 ? '?folder=' + folderId : '');
+                window.location.href = '/php/download.php' + (completedFolder > 0 ? '?folder=' + completedFolder : '');
             }, 1500);
         }
     });
@@ -592,7 +755,7 @@ document.addEventListener('DOMContentLoaded', () => {
         cancelBtn.style.display = 'none';
         uploadBtn.style.display = '';
         globalLabel.textContent = 'Annulé';
-        showToast('Upload annulé', 'info');
+        showToast('Upload interrompu. Vous pouvez le reprendre pendant cinq minutes.', 'info');
         render();
     });
 
@@ -603,5 +766,12 @@ document.addEventListener('DOMContentLoaded', () => {
         render();
     });
 
+    window.addEventListener('beforeunload', event => {
+        if (!isUploading) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+
+    renderResumeNotice();
     render();
 });

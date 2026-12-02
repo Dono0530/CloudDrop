@@ -50,6 +50,8 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
         'chunk_size' => CHUNK_SIZE,
         'max_file_size' => MAX_FILE_SIZE,
         'concurrent_limit' => UPLOAD_CONCURRENT_LIMIT,
+        'resume_ttl_seconds' => UPLOAD_RESUME_TTL,
+        'user_id' => (int)$_SESSION['user_id'],
         'allowed_extensions' => UploadPolicy::allowedExtensions(),
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <script type="application/json" id="fileIconConfig"><?= json_encode(FileManager::getFileIconClasses(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
@@ -84,6 +86,15 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     <div id="uploadDisabledNotice" class="alert-modern alert-warning-modern mb-4" role="status" <?= $uploadsDisabled ? '' : 'hidden' ?>>
         <i class="bi bi-pause-circle-fill"></i>
         <div><strong>Uploads temporairement désactivés.</strong> L’envoi reprendra lorsque l’administrateur les réactivera.</div>
+    </div>
+
+    <div id="uploadResumeNotice" class="alert-modern alert-info-modern mb-4" role="status" hidden>
+        <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+        <div>
+            <strong>Un envoi interrompu peut être repris.</strong>
+            Sélectionnez à nouveau le même fichier dans les cinq minutes pour reprendre là où il s'est arrêté.
+            <button type="button" id="resumeChooseFilesBtn" class="btn-modern btn-ghost btn-sm ms-2">Choisir le même fichier</button>
+        </div>
     </div>
 
     <div class="card-modern fade-in fade-in-delay-1" data-uploads-disabled="<?= $uploadsDisabled ? '1' : '0' ?>">
@@ -176,7 +187,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <div>
                     <strong>Bon à savoir :</strong>
                     L'upload se fait par morceaux de 10 Mo. Les fichiers sont uploadés en parallèle (<?= (int)UPLOAD_CONCURRENT_LIMIT ?> simultanés).
-                    La progression est mise à jour en temps réel avec le débit et le temps restant estimé.
+                    Si vous quittez la page, vous avez cinq minutes pour vous reconnecter et sélectionner le même fichier afin de reprendre l'envoi.
                 </div>
             </div>
         </div>

@@ -8,7 +8,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../../config/config.php';
 
-$ttl = defined('UPLOAD_SESSION_TTL') ? max(3600, (int)UPLOAD_SESSION_TTL) : 86400;
+$ttl = defined('UPLOAD_RESUME_TTL') ? max(60, (int)UPLOAD_RESUME_TTL) : 300;
 $tempDirectory = realpath(TEMP_DIR);
 if ($tempDirectory === false || !is_dir($tempDirectory)) {
     fwrite(STDOUT, "Aucun dossier temporaire à nettoyer.\n");

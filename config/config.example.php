@@ -32,7 +32,7 @@ define('MAX_FILE_SIZE', 100 * 1024 * 1024 * 1024); // 100 Go par fichier
 define('USER_STORAGE_QUOTA', 100 * 1024 * 1024 * 1024); // Quota cumulé par compte
 define('CHUNK_SIZE', 10 * 1024 * 1024); // 10 Mo
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
-define('UPLOAD_SESSION_TTL', 86400); // Durée avant nettoyage d'un transfert abandonné
+define('UPLOAD_RESUME_TTL', 300); // Reprise d'un upload interrompu pendant 5 minutes
 // Chiffrement applicatif : activez-le seulement après avoir exécuté la migration CLI.
 // La clé est un fichier base64 de 32 octets, hors webroot et hors dépôt Git.
 define('ENCRYPTION_REQUIRED', true);

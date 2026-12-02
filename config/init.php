@@ -19,7 +19,9 @@ if (!APP_DEBUG) {
 // Valeurs par défaut compatibles avec les anciens fichiers config.php ignorés par Git.
 defined('UPLOAD_CONCURRENT_LIMIT') || define('UPLOAD_CONCURRENT_LIMIT', 2);
 defined('USER_STORAGE_QUOTA') || define('USER_STORAGE_QUOTA', MAX_FILE_SIZE);
-defined('UPLOAD_SESSION_TTL') || define('UPLOAD_SESSION_TTL', 86400);
+// Les fragments d'un upload interrompu restent disponibles cinq minutes afin
+// que la même personne puisse reprendre son transfert après une reconnexion.
+defined('UPLOAD_RESUME_TTL') || define('UPLOAD_RESUME_TTL', 300);
 defined('UPLOAD_EXTRA_EXTENSIONS') || define('UPLOAD_EXTRA_EXTENSIONS', [
     'avif', 'heic', 'tif', 'tiff', 'webm', 'm4v', '3gp', 'ogg', 'oga', 'm4a', 'aac', 'opus',
     'tgz', 'bz2', 'xz', 'zst', 'epub', 'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch'

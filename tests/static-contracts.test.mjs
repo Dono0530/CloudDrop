@@ -188,3 +188,26 @@ test('les pages PHP démarrent sans BOM avant l’initialisation de session', ()
     'php/download.php', 'php/preview.php', 'php/profile.php', 'php/upload.php'];
   for (const file of files) assert.notEqual(source(file).charCodeAt(0), 0xFEFF, file);
 });
+
+test('un upload interrompu se reprend uniquement par son propriétaire pendant cinq minutes', () => {
+  const resume = source('php/upload_resume.php');
+  const chunk = source('php/upload_chunk.php');
+  const upload = source('js/upload.js');
+  assert.match(source('config/init.php'), /UPLOAD_RESUME_TTL[^\n]*300/);
+  assert.match(source('config/config.example.php'), /UPLOAD_RESUME_TTL[^\n]*300/);
+  assert.match(resume, /REQUEST_METHOD[^\n]*POST/);
+  assert.match(resume, /Auth::isLoggedIn/);
+  assert.match(resume, /Auth::validateCsrf/);
+  assert.match(resume, /\^\[a-f0-9\]\{32\}/);
+  assert.match(resume, /\$_SESSION\['user_id'\]/);
+  assert.match(resume, /UPLOAD_RESUME_TTL/);
+  assert.match(resume, /received_chunks/);
+  assert.match(upload, /RESUME_ENDPOINT/);
+  assert.match(upload, /RESUME_STORAGE_KEY/);
+  assert.match(upload, /beforeunload/);
+  assert.match(upload, /_loadResumeState/);
+  assert.match(chunk, /if \(!touch\(\$metaPath\)\)/);
+  const purge = source('php/maintenance/purge_uploads.php');
+  assert.match(purge, /UPLOAD_RESUME_TTL/);
+  assert.doesNotMatch(purge, /max\(3600/);
+});

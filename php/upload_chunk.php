@@ -100,7 +100,7 @@ if ($lockHandle === false || !flock($lockHandle, LOCK_EX)) {
 
 $now = time();
 foreach (glob($tempDir . $userId . '_*.meta') ?: [] as $staleMeta) {
-    if (is_file($staleMeta) && !is_link($staleMeta) && $now - (int)filemtime($staleMeta) > UPLOAD_SESSION_TTL) {
+    if (is_file($staleMeta) && !is_link($staleMeta) && $now - (int)filemtime($staleMeta) > UPLOAD_RESUME_TTL) {
         $base = substr($staleMeta, 0, -5);
         foreach (glob($base . '_*') ?: [] as $staleChunk) {
             if (is_file($staleChunk) && !is_link($staleChunk)) @unlink($staleChunk);
@@ -109,7 +109,7 @@ foreach (glob($tempDir . $userId . '_*.meta') ?: [] as $staleMeta) {
     }
 }
 foreach (glob($tempDir . $userId . '_*.done') ?: [] as $staleDone) {
-    if (is_file($staleDone) && !is_link($staleDone) && $now - (int)filemtime($staleDone) > UPLOAD_SESSION_TTL) @unlink($staleDone);
+    if (is_file($staleDone) && !is_link($staleDone) && $now - (int)filemtime($staleDone) > UPLOAD_RESUME_TTL) @unlink($staleDone);
 }
 $transferData = [
     'file_size' => $fileSize,
@@ -211,6 +211,10 @@ if (file_put_contents($tempFile, $chunkPayload, LOCK_EX) !== strlen($chunkPayloa
     upload_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du morceau']);
 }
 @chmod($tempFile, 0600);
+// La date de l'envoi effectif sert de référence pour la fenêtre de reprise.
+if (!touch($metaPath)) {
+    upload_response(500, ['success' => false, 'error' => 'Impossible de renouveler la réservation du transfert']);
+}
 if ($chunkIndex !== $totalChunks - 1) {
     upload_response(200, ['success' => true, 'complete' => false, 'chunkIndex' => $chunkIndex]);
 }
