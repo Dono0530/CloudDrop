@@ -190,7 +190,7 @@ class Auth {
     public static function getUser(): ?array {
         if (!self::isLoggedIn()) return null;
         $db = Database::getInstance();
-        return $db->fetchOne("SELECT id, pseudo, role, created_at FROM users WHERE id = ?", [$_SESSION['user_id']]);
+        return $db->fetchOne("SELECT id, pseudo, role, avatar_filename, created_at FROM users WHERE id = ?", [$_SESSION['user_id']]);
     }
 
     /** Demande le mot de passe courant avant une action sensible. */

@@ -4,7 +4,7 @@ CloudDrop est une application auto-hébergée de dépôt, d’organisation et de
 
 ## Fonctionnalités
 
-- Comptes avec inscription ouverte, profil et connexion protégée contre les tentatives répétées.
+- Comptes avec inscription ouverte, profil complet (photo privée, stockage, statistiques et sécurité) et connexion protégée contre les tentatives répétées.
 - Téléversement découpé en morceaux de 10 Mo, jusqu’à 100 Go par fichier et 100 Go cumulés par compte, extensions autorisées avec contrôle MIME et deux transferts simultanés par compte.
 - Les fichiers restent privés. Seuls leur propriétaire, les personnes auxquelles le dossier a été partagé et les détenteurs d’un lien valide peuvent les lire. Les administrateurs n’ont pas accès au contenu.
 - Dossiers personnels et partages nominatifs entre comptes CloudDrop. Un partage donne accès en lecture seule ou en lecture et écriture ; il s’étend aux sous-dossiers.
@@ -63,11 +63,11 @@ Le mot de passe doit comporter au moins 12 caractères et au plus 72 octets. Le 
 
 ### 5. Préparer le stockage
 
-Le processus PHP doit pouvoir écrire dans `uploads/` et `uploads/temp/`. Le stockage reste dans ces dossiers et les règles Apache bloquent l’accès HTTP direct. Attribuez leur propriétaire au compte du serveur web et n’accordez pas d’écriture à tous les utilisateurs. Par exemple, adaptez ces commandes à l’hébergeur :
+Le processus PHP doit pouvoir écrire dans `uploads/`, `uploads/temp/` et `uploads/avatars/`. Le stockage reste dans ces dossiers et les règles Apache bloquent l’accès HTTP direct. Les photos de profil sont servies uniquement à leur propriétaire connecté via `php/avatar.php`. Attribuez leur propriétaire au compte du serveur web et n’accordez pas d’écriture à tous les utilisateurs. Par exemple, adaptez ces commandes à l’hébergeur :
 
 ~~~bash
-mkdir -p uploads/temp
-chmod 750 uploads uploads/temp
+mkdir -p uploads/temp uploads/avatars
+chmod 750 uploads uploads/temp uploads/avatars
 ~~~
 
 ### 6. Configurer le serveur et les limites PHP
@@ -104,7 +104,7 @@ Puis exécutez la migration dédiée au chiffrement et aux rôles :
 mysql -u UTILISATEUR -p NOM_BASE < config/migrations/20261202_encryption_roles.sql
 ~~~
 
-La migration est relançable. Elle couvre les changements de schéma historiques, les bannissements, les contrôles du site, le rôle superadmin et la table de partages nominatifs de dossiers. Avec phpMyAdmin, sélectionnez la base puis importez ce même fichier. Ne lancez pas en parallèle les anciennes migrations individuelles.
+La migration est relançable. Elle couvre les changements de schéma historiques, les bannissements, les contrôles du site, le rôle superadmin, la table de partages nominatifs de dossiers et la photo de profil privée. Avec phpMyAdmin, sélectionnez la base puis importez ce même fichier. Ne lancez pas en parallèle les anciennes migrations individuelles.
 
 La migration unifiée rend également privés tous les anciens fichiers publics puis retire le champ de visibilité. Pour une base qui a déjà reçu `migrate_all.sql`, vous pouvez exécuter uniquement `config/migrations/20261201_private_file_sharing.sql`. Sauvegardez la base avant l’exécution ; aucun fichier n’est supprimé.
 

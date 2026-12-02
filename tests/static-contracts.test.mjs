@@ -217,6 +217,33 @@ test('les pages PHP démarrent sans BOM avant l’initialisation de session', ()
   for (const file of files) assert.notEqual(source(file).charCodeAt(0), 0xFEFF, file);
 });
 
+test('le profil gère une photo privée avec validation serveur et migration idempotente', () => {
+  const profile = source('php/profile.php');
+  const avatar = source('php/avatar.php');
+  const helper = source('includes/Avatar.php');
+  const migration = source('config/migrations/20261203_profile_avatar.sql');
+  assert.match(profile, /enctype="multipart\/form-data"/);
+  assert.match(profile, /Auth::validateCsrf/);
+  assert.match(profile, /finfo\(FILEINFO_MIME_TYPE\)/);
+  assert.match(profile, /getimagesize/);
+  assert.match(profile, /move_uploaded_file/);
+  assert.match(profile, /Avatar::MAX_BYTES/);
+  assert.match(profile, /remove_avatar/);
+  assert.match(profile, /session_regenerate_id\(true\)/);
+  assert.match(avatar, /Auth::isLoggedIn/);
+  assert.match(avatar, /Avatar::validFilename/);
+  assert.doesNotMatch(avatar, /\$_GET\['id'\]/);
+  assert.match(helper, /image\/jpeg/);
+  assert.match(helper, /image\/png/);
+  assert.match(helper, /image\/webp/);
+  assert.doesNotMatch(helper, /image\/svg/);
+  assert.match(source('config/schema.sql'), /avatar_filename/);
+  assert.match(source('config/migrate_all.sql'), /avatar_filename/);
+  assert.match(migration, /information_schema\.COLUMNS/);
+  assert.match(source('js/profile.js'), /profileAvatarInput/);
+  assert.match(source('css/modern.css'), /\.profile-avatar-shell/);
+});
+
 test('un upload interrompu se reprend uniquement par son propriétaire pendant cinq minutes', () => {
   const resume = source('php/upload_resume.php');
   const chunk = source('php/upload_chunk.php');

@@ -1,63 +1,178 @@
 <?php
+declare(strict_types=1);
+
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 Auth::requireLogin();
 
+require_once __DIR__ . '/../includes/Avatar.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 
-$fm = new FileManager();
-$user = Auth::getUser();
-$userStats = $fm->getUserStats($_SESSION['user_id']);
+/** Redirige après une action de profil pour éviter la soumission répétée au rechargement. */
+function profile_redirect(string $type, string $message): never
+{
+    Ui::setFlash($type, $message);
+    header('Location: /php/profile.php');
+    exit;
+}
 
-$success = '';
-$error = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? '')) {
-        $error = 'Jeton de sécurité invalide.';
-    } else {
-        $action = $_POST['action'] ?? '';
-        if ($action === 'update_profile') {
-            $newPseudo = is_string($_POST['new_pseudo'] ?? null) ? trim($_POST['new_pseudo']) : '';
-            $isRootAccount = ($user['role'] ?? '') === 'super_admin'
-                || strcasecmp((string)($user['pseudo'] ?? ''), 'Dono0530') === 0;
-            if ($isRootAccount && strcasecmp($newPseudo, 'Dono0530') !== 0) {
-                $error = 'Le pseudo du superadmin ne peut pas être modifié.';
-            } elseif (!$isRootAccount && strcasecmp($newPseudo, 'Dono0530') === 0) {
-                $error = 'Ce pseudo est réservé.';
-            } elseif (strlen($newPseudo) < 3 || strlen($newPseudo) > 30) {
-                $error = 'Le pseudo doit faire entre 3 et 30 caractères.';
-            } elseif (!preg_match('/^[a-zA-Z0-9_-]+$/', $newPseudo)) {
-                $error = 'Caractères autorisés : lettres, chiffres, tirets et underscores.';
-            } else {
-                $db = Database::getInstance();
-                $exists = $db->fetchOne("SELECT id FROM users WHERE pseudo = ? AND id != ?", [$newPseudo, $_SESSION['user_id']]);
-                if ($exists) { $error = 'Ce pseudo est déjà pris.'; }
-                else {
-                    $db->execute("UPDATE users SET pseudo = ? WHERE id = ?", [$newPseudo, $_SESSION['user_id']]);
-                    $_SESSION['username'] = $newPseudo;
-                    $success = 'Profil mis à jour.'; $user = Auth::getUser();
-                }
-            }
-        }
-        if ($action === 'change_password') {
-            $currentPw = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
-            $newPw = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
-            $confirmPw = is_string($_POST['confirm_new_password'] ?? null) ? $_POST['confirm_new_password'] : '';
-            $db = Database::getInstance();
-            $row = $db->fetchOne("SELECT mdp FROM users WHERE id = ?", [$_SESSION['user_id']]);
-            if (!password_verify($currentPw, $row['mdp'])) { $error = 'Mot de passe actuel incorrect.'; }
-            elseif ((function_exists('mb_strlen') ? mb_strlen($newPw, 'UTF-8') : strlen($newPw)) < 12) { $error = 'Le nouveau mot de passe doit faire au moins 12 caractères.'; }
-            elseif (strlen($newPw) > 72) { $error = 'Le mot de passe ne peut pas dépasser 72 octets.'; }
-            elseif ($newPw !== $confirmPw) { $error = 'Les nouveaux mots de passe ne correspondent pas.'; }
-            else {
-                $hashed = password_hash($newPw, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
-                $db->execute("UPDATE users SET mdp = ? WHERE id = ?", [$hashed, $_SESSION['user_id']]);
-                $success = 'Mot de passe modifié avec succès.';
-            }
-        }
+/** Journalise l'action sans inclure de donnée personnelle ou de secret. */
+function profile_log(Database $db, int $userId, string $action, string $details): void
+{
+    try {
+        $db->execute(
+            "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, ?, ?, ?, NOW())",
+            [$userId, $action, $details, clouddrop_client_ip()]
+        );
+    } catch (Throwable $exception) {
+        error_log('CloudDrop profile activity logging failed: ' . $exception->getMessage());
     }
 }
+
+$userId = (int)$_SESSION['user_id'];
+$db = Database::getInstance();
+$user = Auth::getUser();
+if ($user === null) {
+    Auth::logout();
+    header('Location: /auth/login.php');
+    exit;
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    if (!Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? '')) {
+        profile_redirect('error', 'Jeton de sécurité invalide. Rechargez la page.');
+    }
+
+    $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    if ($action === 'update_profile') {
+        $newPseudo = is_string($_POST['new_pseudo'] ?? null) ? trim($_POST['new_pseudo']) : '';
+        $isRootAccount = ($user['role'] ?? '') === 'super_admin'
+            || strcasecmp((string)($user['pseudo'] ?? ''), 'Dono0530') === 0;
+        if ($isRootAccount && strcasecmp($newPseudo, 'Dono0530') !== 0) {
+            profile_redirect('error', 'Le pseudo du superadmin ne peut pas être modifié.');
+        }
+        if (!$isRootAccount && strcasecmp($newPseudo, 'Dono0530') === 0) {
+            profile_redirect('error', 'Ce pseudo est réservé.');
+        }
+        if (strlen($newPseudo) < 3 || strlen($newPseudo) > 30) {
+            profile_redirect('error', 'Le pseudo doit faire entre 3 et 30 caractères.');
+        }
+        if (!preg_match('/^[a-zA-Z0-9_-]+$/D', $newPseudo)) {
+            profile_redirect('error', 'Caractères autorisés : lettres, chiffres, tirets et underscores.');
+        }
+        $exists = $db->fetchOne('SELECT id FROM users WHERE pseudo = ? AND id != ?', [$newPseudo, $userId]);
+        if ($exists !== null) profile_redirect('error', 'Ce pseudo est déjà pris.');
+
+        if ($newPseudo !== (string)$user['pseudo']) {
+            $db->execute('UPDATE users SET pseudo = ? WHERE id = ?', [$newPseudo, $userId]);
+            $_SESSION['username'] = $newPseudo;
+            profile_log($db, $userId, 'profile', 'Profil mis à jour');
+        }
+        profile_redirect('success', 'Informations du profil enregistrées.');
+    }
+
+    if ($action === 'update_avatar') {
+        $upload = $_FILES['avatar'] ?? null;
+        if (!is_array($upload)) profile_redirect('error', 'Sélectionnez une photo de profil.');
+        $uploadError = (int)($upload['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($uploadError !== UPLOAD_ERR_OK) {
+            $messages = [
+                UPLOAD_ERR_INI_SIZE => 'La photo dépasse la limite autorisée par le serveur.',
+                UPLOAD_ERR_FORM_SIZE => 'La photo dépasse 2 Mo.',
+                UPLOAD_ERR_PARTIAL => 'La photo n’a été envoyée que partiellement.',
+                UPLOAD_ERR_NO_FILE => 'Sélectionnez une photo de profil.',
+            ];
+            profile_redirect('error', $messages[$uploadError] ?? 'L’envoi de la photo a échoué.');
+        }
+
+        $temporaryPath = is_string($upload['tmp_name'] ?? null) ? $upload['tmp_name'] : '';
+        $fileSize = (int)($upload['size'] ?? 0);
+        if ($temporaryPath === '' || !is_uploaded_file($temporaryPath) || $fileSize < 1 || $fileSize > Avatar::MAX_BYTES) {
+            profile_redirect('error', 'La photo doit être une image valide de 2 Mo maximum.');
+        }
+
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($temporaryPath);
+        $rule = is_string($mime) ? (Avatar::allowedMimes()[$mime] ?? null) : null;
+        $image = @getimagesize($temporaryPath);
+        if ($rule === null || !is_array($image)
+            || (int)($image[2] ?? 0) !== $rule['image_type']
+            || (int)($image[0] ?? 0) < 1 || (int)($image[1] ?? 0) < 1
+            || (int)$image[0] > Avatar::MAX_DIMENSION || (int)$image[1] > Avatar::MAX_DIMENSION
+            || (int)$image[0] * (int)$image[1] > Avatar::MAX_PIXELS
+        ) {
+            profile_redirect('error', 'Utilisez une image JPEG, PNG ou WebP valide, de dimensions raisonnables.');
+        }
+
+        try {
+            $filename = Avatar::newFilename($mime);
+            if ($filename === null) throw new RuntimeException('Format de photo non autorisé.');
+            $directory = Avatar::ensureDirectory();
+            $target = $directory . DIRECTORY_SEPARATOR . $filename;
+            if (!move_uploaded_file($temporaryPath, $target)) {
+                throw new RuntimeException('Impossible d’enregistrer la photo.');
+            }
+            @chmod($target, 0600);
+            $oldFilename = is_string($user['avatar_filename'] ?? null) ? $user['avatar_filename'] : '';
+            try {
+                $db->execute('UPDATE users SET avatar_filename = ? WHERE id = ?', [$filename, $userId]);
+            } catch (Throwable $exception) {
+                Avatar::delete($filename);
+                throw $exception;
+            }
+            if (Avatar::validFilename($oldFilename)) Avatar::delete($oldFilename);
+            profile_log($db, $userId, 'avatar', 'Photo de profil mise à jour');
+            profile_redirect('success', 'Photo de profil mise à jour.');
+        } catch (Throwable $exception) {
+            error_log('CloudDrop avatar update failed: ' . $exception->getMessage());
+            profile_redirect('error', 'Impossible de mettre à jour la photo de profil.');
+        }
+    }
+
+    if ($action === 'remove_avatar') {
+        $oldFilename = is_string($user['avatar_filename'] ?? null) ? $user['avatar_filename'] : '';
+        if (!Avatar::validFilename($oldFilename)) profile_redirect('error', 'Aucune photo de profil à supprimer.');
+        $db->execute('UPDATE users SET avatar_filename = NULL WHERE id = ?', [$userId]);
+        Avatar::delete($oldFilename);
+        profile_log($db, $userId, 'avatar', 'Photo de profil supprimée');
+        profile_redirect('success', 'Photo de profil supprimée.');
+    }
+
+    if ($action === 'change_password') {
+        $currentPassword = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        $newPassword = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+        $confirmation = is_string($_POST['confirm_new_password'] ?? null) ? $_POST['confirm_new_password'] : '';
+        $passwordLength = function_exists('mb_strlen') ? mb_strlen($newPassword, 'UTF-8') : strlen($newPassword);
+        if (!Auth::verifyCurrentPassword($currentPassword)) profile_redirect('error', 'Mot de passe actuel incorrect.');
+        if ($passwordLength < 12) profile_redirect('error', 'Le nouveau mot de passe doit faire au moins 12 caractères.');
+        if (strlen($newPassword) > 72) profile_redirect('error', 'Le mot de passe ne peut pas dépasser 72 octets.');
+        if ($newPassword !== $confirmation) profile_redirect('error', 'Les nouveaux mots de passe ne correspondent pas.');
+
+        $hash = password_hash($newPassword, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
+        $db->execute('UPDATE users SET mdp = ? WHERE id = ?', [$hash, $userId]);
+        session_regenerate_id(true);
+        $_SESSION['last_regeneration'] = time();
+        profile_log($db, $userId, 'password', 'Mot de passe modifié');
+        profile_redirect('success', 'Mot de passe modifié avec succès.');
+    }
+
+    profile_redirect('error', 'Action de profil inconnue.');
+}
+
+$fm = new FileManager();
+$userStats = $fm->getUserStats($userId);
+$storageQuota = max(1, (int)USER_STORAGE_QUOTA);
+$storageUsed = max(0, (int)$userStats['total_size']);
+$storagePercent = min(100, (int)floor(($storageUsed / $storageQuota) * 100));
+$fileTypes = array_slice($userStats['by_extension'], 0, 5);
+$hasAvatar = Avatar::validFilename(is_string($user['avatar_filename'] ?? null) ? $user['avatar_filename'] : null);
+$initial = function_exists('mb_substr')
+    ? mb_strtoupper(mb_substr((string)$user['pseudo'], 0, 1, 'UTF-8'), 'UTF-8')
+    : strtoupper(substr((string)$user['pseudo'], 0, 1));
+$roleLabel = match ((string)$user['role']) {
+    'super_admin' => 'Superadministrateur',
+    'admin' => 'Administrateur',
+    default => 'Utilisateur',
+};
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -65,7 +180,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <?= Ui::themeBootstrap() ?>
-    <title>Profil - CloudDrop</title>
+    <meta name="csrf-token" content="<?= Ui::escape($_SESSION[CSRF_TOKEN_NAME]) ?>">
+    <title>Mon profil - CloudDrop</title>
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
@@ -74,109 +190,157 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 
-<main class="container-fluid px-4 py-4" style="max-width:800px;">
-    <div class="page-header fade-in">
-        <h1><i class="bi bi-person-circle"></i> Mon profil</h1>
-        <p>Gérez votre compte et vos paramètres</p>
+<main class="container-fluid px-3 px-sm-4 py-4 profile-page">
+    <?= Ui::renderFlashMessages() ?>
+
+    <div class="page-header fade-in profile-page-heading">
+        <div>
+            <span class="profile-kicker"><i class="bi bi-person-vcard" aria-hidden="true"></i> Espace personnel</span>
+            <h1>Mon profil</h1>
+            <p>Gérez votre identité, votre stockage et la sécurité de votre compte.</p>
+        </div>
+        <a href="/php/shares.php" class="btn-modern btn-outline-modern"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens</a>
     </div>
 
-    <?php if ($success): ?>
-        <div class="alert-modern alert-success-modern fade-in"><i class="bi bi-check-circle-fill"></i> <?= Ui::escape($success) ?></div>
-    <?php endif; ?>
-    <?php if ($error): ?>
-        <div class="alert-modern alert-danger-modern fade-in"><i class="bi bi-exclamation-triangle-fill"></i> <?= Ui::escape($error) ?></div>
-    <?php endif; ?>
-
-    <div class="row g-4 mb-4 fade-in fade-in-delay-1">
-        <div class="col-md-6">
-            <div class="card-modern">
-                <div class="card-header-modern"><i class="bi bi-bar-chart"></i> Statistiques</div>
-                <div class="card-body-modern">
-                    <div class="d-flex align-items-center gap-3 mb-3">
-                        <div class="avatar avatar-lg"><?= strtoupper(substr($user['pseudo'], 0, 1)) ?></div>
-                        <div>
-                            <div style="font-size:1.1rem;font-weight:600;"><?= Ui::escape($user['pseudo']) ?></div>
-                            <span class="badge-modern badge-primary"><?= Ui::escape($user['role']) ?></span>
-                        </div>
-                    </div>
-                    <div style="font-size:0.9rem;color:var(--text-muted);">
-                        <div class="mb-2"><i class="bi bi-file-earmark"></i> <strong><?= $userStats['total_uploads'] ?></strong> fichiers uploadés</div>
-                        <div class="mb-2"><i class="bi bi-hdd"></i> <strong><?= FileManager::formatBytes($userStats['total_size']) ?></strong> utilisés</div>
-                        <?php if ($user['created_at']): ?>
-                        <div class="mb-2"><i class="bi bi-calendar3"></i> Membre depuis le <strong><?= Ui::formatDate($user['created_at'], 'd/m/Y') ?></strong></div>
-                        <?php endif; ?>
-                        <?php if ($userStats['last_upload']): ?>
-                        <div><i class="bi bi-clock"></i> Dernier upload : <strong><?= Ui::formatDate($userStats['last_upload'], 'd/m/Y H:i') ?></strong></div>
-                        <?php endif; ?>
-                    </div>
+    <section class="card-modern profile-hero fade-in fade-in-delay-1" aria-labelledby="profileIdentityTitle">
+        <div class="profile-identity">
+            <div class="profile-avatar-shell">
+                <?php if ($hasAvatar): ?>
+                    <img id="profileAvatarPreview" class="profile-avatar-image" src="/php/avatar.php?v=<?= rawurlencode((string)$user['avatar_filename']) ?>" alt="Photo de profil de <?= Ui::escape($user['pseudo']) ?>">
+                    <span id="profileAvatarFallback" class="profile-avatar-fallback" hidden><?= Ui::escape($initial) ?></span>
+                <?php else: ?>
+                    <img id="profileAvatarPreview" class="profile-avatar-image" alt="" hidden>
+                    <span id="profileAvatarFallback" class="profile-avatar-fallback"><?= Ui::escape($initial) ?></span>
+                <?php endif; ?>
+            </div>
+            <div class="profile-identity-copy">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h2 id="profileIdentityTitle"><?= Ui::escape($user['pseudo']) ?></h2>
+                    <span class="badge-modern badge-primary"><?= Ui::escape($roleLabel) ?></span>
+                </div>
+                <p>Membre depuis le <?= Ui::formatDate($user['created_at'] ?? null, 'd/m/Y') ?></p>
+                <div class="profile-quick-stats" aria-label="Résumé du compte">
+                    <span><strong><?= (int)$userStats['total_uploads'] ?></strong> fichier(s)</span>
+                    <span><strong><?= FileManager::formatBytes($storageUsed) ?></strong> utilisés</span>
+                    <?php if (!empty($userStats['last_upload'])): ?><span>Actif le <?= Ui::formatDate($userStats['last_upload'], 'd/m') ?></span><?php endif; ?>
                 </div>
             </div>
         </div>
-        <div class="col-md-6">
-            <div class="card-modern">
-                <div class="card-header-modern"><i class="bi bi-pie-chart"></i> Par type de fichier</div>
+
+        <div class="profile-avatar-tools">
+            <form method="POST" enctype="multipart/form-data" class="profile-avatar-form">
+                <?= Auth::csrfField() ?>
+                <input type="hidden" name="action" value="update_avatar">
+                <input id="profileAvatarInput" name="avatar" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+                <label for="profileAvatarInput" class="btn-modern btn-outline-modern"><i class="bi bi-camera" aria-hidden="true"></i> Choisir une photo</label>
+                <button id="profileAvatarSubmit" type="submit" class="btn-modern btn-primary-modern" disabled><i class="bi bi-check-lg" aria-hidden="true"></i> Enregistrer</button>
+                <small id="profileAvatarStatus" class="profile-avatar-status">JPEG, PNG ou WebP · 2 Mo maximum</small>
+            </form>
+            <?php if ($hasAvatar): ?>
+                <form method="POST" onsubmit="return confirm('Supprimer votre photo de profil ?');">
+                    <?= Auth::csrfField() ?>
+                    <input type="hidden" name="action" value="remove_avatar">
+                    <button type="submit" class="btn-modern btn-ghost btn-sm"><i class="bi bi-trash3" aria-hidden="true"></i> Supprimer la photo</button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </section>
+
+    <div class="row g-4 profile-layout">
+        <div class="col-lg-7">
+            <section class="card-modern profile-section fade-in fade-in-delay-2" aria-labelledby="accountSettingsTitle">
+                <div class="card-header-modern">
+                    <div><i class="bi bi-person-gear" aria-hidden="true"></i> <span id="accountSettingsTitle">Informations du compte</span></div>
+                    <span class="profile-section-hint">Identité visible sur vos fichiers</span>
+                </div>
                 <div class="card-body-modern">
-                    <?php if (empty($userStats['by_extension'])): ?>
-                        <p style="color:var(--text-muted);font-size:0.9rem;">Aucun fichier uploadé.</p>
-                    <?php else: ?>
-                        <?php foreach ($userStats['by_extension'] as $ext): ?>
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span style="font-size:0.9rem;"><?= FileManager::getFileIcon($ext['file_extension']) ?> .<?= Ui::escape($ext['file_extension']) ?></span>
-                            <span class="badge-modern badge-primary"><?= $ext['count'] ?></span>
+                    <form method="POST" class="profile-form">
+                        <?= Auth::csrfField() ?>
+                        <input type="hidden" name="action" value="update_profile">
+                        <div class="form-group-modern mb-0">
+                            <label for="profilePseudo">Pseudo</label>
+                            <div class="profile-field-row">
+                                <input id="profilePseudo" type="text" name="new_pseudo" class="form-control-modern" value="<?= Ui::escape($user['pseudo']) ?>" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_-]+" autocomplete="username">
+                                <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-save" aria-hidden="true"></i> Enregistrer</button>
+                            </div>
+                            <small>3 à 30 caractères : lettres, chiffres, tirets et underscores.</small>
                         </div>
-                        <?php endforeach; ?>
+                    </form>
+                </div>
+            </section>
+
+            <section class="card-modern profile-section fade-in fade-in-delay-3" aria-labelledby="securitySettingsTitle">
+                <div class="card-header-modern">
+                    <div><i class="bi bi-shield-lock" aria-hidden="true"></i> <span id="securitySettingsTitle">Sécurité</span></div>
+                    <span class="profile-section-hint">Votre mot de passe protège votre espace</span>
+                </div>
+                <div class="card-body-modern">
+                    <form method="POST" class="profile-form">
+                        <?= Auth::csrfField() ?>
+                        <input type="hidden" name="action" value="change_password">
+                        <div class="form-group-modern">
+                            <label for="currentPassword">Mot de passe actuel</label>
+                            <input id="currentPassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="newPassword">Nouveau mot de passe</label>
+                            <input id="newPassword" type="password" name="new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="profilePasswordHelp">
+                            <div class="profile-password-strength" data-profile-password-strength hidden aria-live="polite">
+                                <div class="profile-password-strength-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                                <span data-profile-password-label></span>
+                            </div>
+                            <small id="profilePasswordHelp">Au moins 12 caractères, 72 octets maximum.</small>
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="confirmPassword">Confirmer le nouveau mot de passe</label>
+                            <input id="confirmPassword" type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
+                        </div>
+                        <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key" aria-hidden="true"></i> Modifier le mot de passe</button>
+                    </form>
+                </div>
+            </section>
+        </div>
+
+        <aside class="col-lg-5">
+            <section class="card-modern profile-section profile-storage fade-in fade-in-delay-2" aria-labelledby="storageTitle">
+                <div class="card-header-modern"><i class="bi bi-hdd-stack" aria-hidden="true"></i> <span id="storageTitle">Mon stockage</span></div>
+                <div class="card-body-modern">
+                    <div class="profile-storage-value"><strong><?= FileManager::formatBytes($storageUsed) ?></strong><span>sur <?= FileManager::formatBytes($storageQuota) ?></span></div>
+                    <div class="progress-modern" role="progressbar" aria-label="Espace de stockage utilisé" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $storagePercent ?>">
+                        <div class="progress-bar-modern" style="width:<?= $storagePercent ?>%"></div>
+                    </div>
+                    <p><?= FileManager::formatBytes(max(0, $storageQuota - $storageUsed)) ?> disponibles</p>
+                    <a href="/php/upload.php" class="btn-modern btn-outline-modern w-100"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Ajouter des fichiers</a>
+                </div>
+            </section>
+
+            <section class="card-modern profile-section fade-in fade-in-delay-3" aria-labelledby="fileTypesTitle">
+                <div class="card-header-modern"><i class="bi bi-pie-chart" aria-hidden="true"></i> <span id="fileTypesTitle">Mes types de fichiers</span></div>
+                <div class="card-body-modern">
+                    <?php if ($fileTypes === []): ?>
+                        <div class="profile-empty"><i class="bi bi-inbox" aria-hidden="true"></i><p>Vos prochains fichiers apparaîtront ici.</p></div>
+                    <?php else: ?>
+                        <ul class="profile-file-types">
+                            <?php foreach ($fileTypes as $extension): ?>
+                                <li><span><?= FileManager::getFileIcon((string)$extension['file_extension']) ?> .<?= Ui::escape($extension['file_extension']) ?></span><strong><?= (int)$extension['count'] ?></strong></li>
+                            <?php endforeach; ?>
+                        </ul>
+                        <a href="/php/download.php" class="profile-subtle-link">Voir tous mes fichiers <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                     <?php endif; ?>
                 </div>
-            </div>
-        </div>
-    </div>
+            </section>
 
-    <div class="card-modern mb-4 fade-in fade-in-delay-2">
-        <div class="card-header-modern"><i class="bi bi-pencil-square"></i> Modifier le pseudo</div>
-        <div class="card-body-modern">
-            <form method="POST">
-                <?= Auth::csrfField() ?>
-                <input type="hidden" name="action" value="update_profile">
-                <div class="row g-3 align-items-end">
-                    <div class="col-md-8">
-                        <label class="form-label" style="font-size:0.9rem;">Nouveau pseudo</label>
-                        <input type="text" name="new_pseudo" class="form-control-modern" value="<?= Ui::escape($user['pseudo']) ?>" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_-]+">
-                    </div>
-                    <div class="col-md-4">
-                        <button type="submit" class="btn-modern btn-primary-modern w-100"><i class="bi bi-check-lg"></i> Enregistrer</button>
-                    </div>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <div class="card-modern fade-in fade-in-delay-3">
-        <div class="card-header-modern"><i class="bi bi-shield-lock"></i> Changer le mot de passe</div>
-        <div class="card-body-modern">
-            <form method="POST">
-                <?= Auth::csrfField() ?>
-                <input type="hidden" name="action" value="change_password">
-                <div class="form-group-modern">
-                    <label>Mot de passe actuel</label>
-                    <input type="password" name="current_password" class="form-control-modern" required>
-                </div>
-                <div class="form-group-modern">
-                    <label>Nouveau mot de passe (12 caractères minimum, 72 octets maximum)</label>
-                    <input type="password" name="new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
-                </div>
-                <div class="form-group-modern">
-                    <label>Confirmer le nouveau mot de passe</label>
-                    <input type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
-                </div>
-                <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key"></i> Modifier le mot de passe</button>
-            </form>
-        </div>
+            <section class="profile-safety-note fade-in fade-in-delay-4">
+                <i class="bi bi-shield-check" aria-hidden="true"></i>
+                <div><strong>Compte protégé</strong><p>Votre photo reste dans un stockage privé et n’est jamais exposée directement.</p></div>
+            </section>
+        </aside>
     </div>
 </main>
 
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
+<script src="<?= Ui::asset('/js/profile.js') ?>" defer></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>
 </html>
-

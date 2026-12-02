@@ -70,6 +70,14 @@ SET @sql = IF(
 );
 PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
 
+-- Photo de profil privée (le fichier reste dans uploads/avatars et est servi via PHP).
+SET @sql = IF(
+    (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'users' AND COLUMN_NAME = 'avatar_filename') = 0,
+    'ALTER TABLE users ADD COLUMN avatar_filename VARCHAR(80) DEFAULT NULL',
+    'SELECT 1'
+);
+PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
+
 -- Options de maintenance et contrôles du service
 CREATE TABLE IF NOT EXISTS site_settings (
     setting_key VARCHAR(100) PRIMARY KEY,
