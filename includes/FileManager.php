@@ -56,7 +56,7 @@ class FileManager {
             $params[] = (int)$filters['folder_id'];
         }
         if ($visibleUserId !== null) {
-            $sql .= " AND (f.user_id = ? OR f.folder_id IN (SELECT id FROM shared_folders))";
+            $sql .= " AND (f.user_id = ? OR f.folder_id IN (SELECT id FROM accessible_folders))";
             $params[] = $visibleUserId;
         }
         if (!empty($filters['search']) && !$searchInMemory) {
@@ -82,12 +82,14 @@ class FileManager {
             $params[] = (int)($filters['offset'] ?? 0);
         }
         if ($visibleUserId !== null) {
-            $sql = "WITH RECURSIVE shared_folders(id) AS (
+            $sql = "WITH RECURSIVE accessible_folders(id) AS (
+                        SELECT id FROM folders WHERE user_id = ?
+                        UNION
                         SELECT folder_id FROM folder_shares WHERE recipient_id = ?
                         UNION
-                        SELECT child.id FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+                        SELECT child.id FROM folders child INNER JOIN accessible_folders parent ON child.parent_id = parent.id
                     ) " . $sql;
-            array_unshift($params, $visibleUserId);
+            array_unshift($params, $visibleUserId, $visibleUserId);
         }
         $files = array_map(fn(array $file): array => $this->hydrateFile($file), $this->db->fetchAll($sql, $params));
         if ($searchInMemory) {
@@ -128,7 +130,7 @@ class FileManager {
             $params[] = (int)$filters['folder_id'];
         }
         if ($visibleUserId !== null) {
-            $sql .= " AND (user_id = ? OR folder_id IN (SELECT id FROM shared_folders))";
+            $sql .= " AND (user_id = ? OR folder_id IN (SELECT id FROM accessible_folders))";
             $params[] = $visibleUserId;
         }
         if (!empty($filters['search'])) {
@@ -142,12 +144,14 @@ class FileManager {
             $params[] = $filters['extension'];
         }
         if ($visibleUserId !== null) {
-            $sql = "WITH RECURSIVE shared_folders(id) AS (
+            $sql = "WITH RECURSIVE accessible_folders(id) AS (
+                        SELECT id FROM folders WHERE user_id = ?
+                        UNION
                         SELECT folder_id FROM folder_shares WHERE recipient_id = ?
                         UNION
-                        SELECT child.id FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+                        SELECT child.id FROM folders child INNER JOIN accessible_folders parent ON child.parent_id = parent.id
                     ) " . $sql;
-            array_unshift($params, $visibleUserId);
+            array_unshift($params, $visibleUserId, $visibleUserId);
         }
         return (int)($this->db->fetchOne($sql, $params)['total'] ?? 0);
     }
@@ -350,24 +354,26 @@ class FileManager {
 
     public function getFoldersVisibleToUser(int $userId, bool $isAdmin = false): array {
         return array_map(fn(array $folder): array => $this->hydrateFolder($folder), $this->db->fetchAll(
-            "WITH RECURSIVE shared_folders(id, permission) AS (
+            "WITH RECURSIVE accessible_folders(id, permission) AS (
+                SELECT id, 'owner' FROM folders WHERE user_id = ?
+                UNION
                 SELECT folder_id, permission FROM folder_shares WHERE recipient_id = ?
                 UNION
                 SELECT child.id, parent.permission
-                FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+                FROM folders child INNER JOIN accessible_folders parent ON child.parent_id = parent.id
              )
              SELECT f.*, u.pseudo AS owner_name,
                     (SELECT COUNT(*) FROM files folder_file
                      WHERE folder_file.folder_id = f.id AND folder_file.deleted_at IS NULL) AS file_count,
-                    CASE WHEN f.user_id = ? THEN 'owner'
-                         ELSE (SELECT CASE WHEN SUM(sf.permission = 'read') > 0 THEN 'read' ELSE 'write' END
-                               FROM shared_folders sf WHERE sf.id = f.id)
+                    CASE WHEN EXISTS (SELECT 1 FROM accessible_folders af WHERE af.id = f.id AND af.permission = 'owner') THEN 'owner'
+                         WHEN EXISTS (SELECT 1 FROM accessible_folders af WHERE af.id = f.id AND af.permission = 'read') THEN 'read'
+                         ELSE 'write'
                     END AS shared_permission,
                     CASE WHEN f.user_id = ? THEN 1 ELSE 0 END AS can_manage_share
              FROM folders f LEFT JOIN users u ON u.id = f.user_id
-             WHERE f.user_id = ? OR EXISTS (SELECT 1 FROM shared_folders sf WHERE sf.id = f.id)
+             WHERE EXISTS (SELECT 1 FROM accessible_folders af WHERE af.id = f.id)
              ORDER BY f.name ASC",
-            [$userId, $userId, $userId, $userId]
+            [$userId, $userId, $userId]
         ));
     }
 
@@ -378,16 +384,20 @@ class FileManager {
         if ((int)$folder['user_id'] === $userId) return 'owner';
 
         $result = $this->db->fetchOne(
-            "WITH RECURSIVE ancestors(id, parent_id) AS (
-                SELECT id, parent_id FROM folders WHERE id = ?
+            "WITH RECURSIVE ancestors(id, parent_id, user_id) AS (
+                SELECT id, parent_id, user_id FROM folders WHERE id = ?
                 UNION
-                SELECT parent.id, parent.parent_id
+                SELECT parent.id, parent.parent_id, parent.user_id
                 FROM folders parent INNER JOIN ancestors child ON child.parent_id = parent.id
              )
-             SELECT CASE WHEN COUNT(fs.id) = 0 THEN NULL WHEN SUM(fs.permission = 'read') > 0 THEN 'read' ELSE 'write' END AS permission
-             FROM folder_shares fs INNER JOIN ancestors a ON a.id = fs.folder_id
-             WHERE fs.recipient_id = ?",
-            [$folderId, $userId]
+             SELECT CASE WHEN SUM(a.user_id = ?) > 0 THEN 'owner'
+                         WHEN COUNT(fs.id) = 0 THEN NULL
+                         WHEN SUM(fs.permission = 'read') > 0 THEN 'read'
+                         ELSE 'write'
+                    END AS permission
+             FROM ancestors a
+             LEFT JOIN folder_shares fs ON fs.folder_id = a.id AND fs.recipient_id = ?",
+            [$folderId, $userId, $userId]
         );
         return $result['permission'] ?? null;
     }
@@ -807,19 +817,22 @@ class FileManager {
     public function getAvailableExtensions(?int $userId = null, bool $isAdmin = false): array {
         $sql = "SELECT DISTINCT file_extension, COUNT(*) AS count FROM files WHERE deleted_at IS NULL";
         $params = [];
-        $withSharedFolders = '';
+        $withAccessibleFolders = '';
         if ($userId !== null) {
-            $withSharedFolders = "WITH RECURSIVE shared_folders(id) AS (
+            $withAccessibleFolders = "WITH RECURSIVE accessible_folders(id) AS (
+                SELECT id FROM folders WHERE user_id = ?
+                UNION
                 SELECT folder_id FROM folder_shares WHERE recipient_id = ?
                 UNION
-                SELECT child.id FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+                SELECT child.id FROM folders child INNER JOIN accessible_folders parent ON child.parent_id = parent.id
             ) ";
             $params[] = $userId;
-            $sql .= " AND (user_id = ? OR folder_id IN (SELECT id FROM shared_folders))";
+            $params[] = $userId;
+            $sql .= " AND (user_id = ? OR folder_id IN (SELECT id FROM accessible_folders))";
             $params[] = $userId;
         }
         $sql .= " GROUP BY file_extension ORDER BY count DESC";
-        return $this->db->fetchAll($withSharedFolders . $sql, $params);
+        return $this->db->fetchAll($withAccessibleFolders . $sql, $params);
     }
 
     /** @param array<string,mixed> $file @return array<string,mixed> */

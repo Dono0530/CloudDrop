@@ -65,7 +65,9 @@ test('le dashboard inclut les fichiers accessibles dans les dossiers partagés',
   assert.match(dashboard, /visible_to_user_id/);
   assert.doesNotMatch(dashboard.slice(0, dashboard.indexOf('?>')), /getFiles\(\['user_id'/);
   const manager = source('includes/FileManager.php');
-  assert.match(manager, /f\.folder_id IN \(SELECT id FROM shared_folders\)/);
+  assert.match(manager, /f\.folder_id IN \(SELECT id FROM accessible_folders\)/);
+  assert.match(manager, /SELECT id FROM folders WHERE user_id = \?/);
+  assert.match(manager, /SUM\(a\.user_id = \?\) > 0 THEN 'owner'/);
 });
 
 test('l’accueil applique les mêmes droits de visibilité aux administrateurs', () => {
