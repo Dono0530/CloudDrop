@@ -347,3 +347,22 @@ test('un upload interrompu se reprend uniquement par son propriétaire pendant c
   assert.match(purge, /UPLOAD_RESUME_TTL/);
   assert.doesNotMatch(purge, /max\(3600/);
 });
+
+test('les fichiers absents sont signalés sans suppression automatique', () => {
+  const manager = source('includes/FileManager.php');
+  const check = source('bin/check_storage.php');
+  assert.match(manager, /public function isFileStored/);
+  assert.match(manager, /public function auditStorage/);
+  const audit = manager.slice(manager.indexOf('public function auditStorage'), manager.indexOf('public function canAccessFile'));
+  assert.doesNotMatch(audit, /unlink\(/);
+  assert.match(source('php/download.php'), /storage_available/);
+  assert.match(source('php/dashboard.php'), /storage_available/);
+  assert.match(source('index.php'), /storage_available/);
+  assert.match(source('admin/views/files.php'), /storageAudit/);
+  assert.match(check, /PHP_SAPI !== 'cli'/);
+  assert.match(check, /auditStorage\(\)/);
+  assert.match(check, /--purge-missing/);
+  assert.match(check, /--confirm/);
+  assert.match(check, /UPDATE files SET deleted_at = NOW\(\), deleted_by = NULL/);
+  assert.match(check, /exit\(\$audit\['missing'\] === \[\] \? 0 : 2\)/);
+});

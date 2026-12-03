@@ -221,11 +221,14 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                         </thead>
                         <tbody>
                             <?php foreach ($files as $file): ?>
-                            <tr>
+                            <tr class="<?= empty($file['storage_available']) ? 'file-row-unavailable' : '' ?>">
                                 <td>
                                     <div class="file-name">
                                         <span class="icon"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
                                         <span><?= Ui::escape($file['original_name']) ?></span>
+                                        <?php if (empty($file['storage_available'])): ?>
+                                            <span class="badge-modern badge-warning file-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Indisponible</span>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                                 <td><?= FileManager::formatBytes($file['file_size']) ?></td>
@@ -242,17 +245,19 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                     $canManageFile = (int)$file['user_id'] === $userId;
                                     ?>
                                     <div class="d-flex flex-wrap gap-1">
-                                        <?php if ($fm->isPreviewable($file['file_extension'])): ?>
+                                        <?php if (!empty($file['storage_available']) && $fm->isPreviewable($file['file_extension'])): ?>
                                             <a href="/php/preview.php?id=<?= (int)$file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
                                         <?php endif; ?>
-                                        <a href="/php/download_file.php?id=<?= (int)$file['id'] ?>" class="btn-modern btn-primary-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
-                                        <?php if ($canManageFile): ?>
+                                        <?php if (!empty($file['storage_available'])): ?>
+                                            <a href="/php/download_file.php?id=<?= (int)$file['id'] ?>" class="btn-modern btn-primary-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
+                                        <?php endif; ?>
+                                        <?php if (!empty($file['storage_available']) && $canManageFile): ?>
                                             <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Créer un lien de partage"
                                                 onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
                                                 <i class="bi bi-share"></i>
                                             </button>
                                         <?php endif; ?>
-                                        <?php if ($canWriteFile): ?>
+                                        <?php if (!empty($file['storage_available']) && $canWriteFile): ?>
                                             <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Renommer"
                                                 onclick="openRenameModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
                                                 <i class="bi bi-pencil"></i>
@@ -261,6 +266,8 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                 onclick="openMoveModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
                                                 <i class="bi bi-folder-symlink"></i>
                                             </button>
+                                        <?php endif; ?>
+                                        <?php if ($canWriteFile): ?>
                                             <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');">
                                                 <?= Auth::csrfField() ?>
                                                 <input type="hidden" name="action" value="delete_file">

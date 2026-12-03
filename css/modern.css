@@ -864,6 +864,24 @@ select.form-control-modern {
 .badge-warning { background: rgba(245, 158, 11, 0.1); color: var(--warning); }
 .badge-danger { background: rgba(239, 68, 68, 0.1); color: var(--danger); }
 
+.file-availability {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-left: 0.5rem;
+    vertical-align: middle;
+    font-size: 0.72rem;
+}
+
+.file-row-unavailable {
+    opacity: 0.72;
+}
+
+.file-row-unavailable .file-icon,
+.file-row-unavailable .icon {
+    filter: grayscale(1);
+}
+
 /* ── AVATAR ─────────────────────────────────────────────────── */
 .avatar {
     width: 36px;

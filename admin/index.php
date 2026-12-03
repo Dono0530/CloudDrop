@@ -181,6 +181,12 @@ $users = $db->fetchAll("SELECT u.id, u.pseudo, u.role, u.is_banned, u.banned_unt
 $storageUsers = $tab === 'files' ? $db->fetchAll("SELECT u.id, u.pseudo, u.role, COUNT(f.id) AS file_count, COALESCE(SUM(f.file_size), 0) AS total_size, MAX(f.uploaded_at) AS last_upload
     FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL
     GROUP BY u.id, u.pseudo, u.role ORDER BY total_size DESC, u.id ASC") : [];
+$storageAudit = $tab === 'files' ? $fm->auditStorage() : ['checked' => 0, 'missing' => []];
+$missingByUser = [];
+foreach ($storageAudit['missing'] as $missingFile) {
+    $ownerId = (int)$missingFile['user_id'];
+    $missingByUser[$ownerId] = ($missingByUser[$ownerId] ?? 0) + 1;
+}
 $activeBans = array_values(array_filter($users, static function (array $u): bool {
     return ($u['role'] === 'user' || Auth::isSuperAdmin()) && !empty($u['is_banned'])
         && (empty($u['banned_until']) || (int)($u['ban_seconds_remaining'] ?? 0) > 0);

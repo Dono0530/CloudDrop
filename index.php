@@ -106,10 +106,13 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                 </div>
                 <div class="card-body-modern p-0">
                     <?php foreach ($recentFiles as $file): ?>
-                    <div class="file-item">
+                    <div class="file-item <?= empty($file['storage_available']) ? 'file-row-unavailable' : '' ?>">
                         <div class="file-icon"><?= FileManager::getFileIcon($file['file_extension']) ?></div>
                         <div class="file-info">
                             <div class="name"><?= Ui::escape($file['original_name']) ?></div>
+                            <?php if (empty($file['storage_available'])): ?>
+                                <span class="badge-modern badge-warning file-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Indisponible</span>
+                            <?php endif; ?>
                             <div class="meta">
                                 <span><?= FileManager::formatBytes($file['file_size']) ?></span>
                                 <span class="file-meta-user"><?= Avatar::render($file['uploader_avatar_filename'] ?? null, (int)($file['user_id'] ?? 0), (string)($file['uploader_name'] ?? 'Inconnu'), 'avatar avatar-sm') ?> Par <?= Ui::escape($file['uploader_name'] ?? 'Inconnu') ?></span>
@@ -117,7 +120,9 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                             </div>
                         </div>
                         <div class="file-actions">
+                            <?php if (!empty($file['storage_available'])): ?>
                             <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
+                            <?php endif; ?>
                         </div>
                     </div>
                     <?php endforeach; ?>

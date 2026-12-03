@@ -170,6 +170,52 @@ class FileManager {
         return $file === null ? null : $this->hydrateFile($file);
     }
 
+    /**
+     * Vérifie qu'un enregistrement possède encore son contenu sur le disque.
+     * Cette vérification ne modifie jamais ni la base ni le stockage.
+     *
+     * @param array<string,mixed> $file
+     */
+    public function isFileStored(array $file): bool {
+        $uploadDirectory = realpath(UPLOAD_DIR);
+        $filename = basename((string)($file['filename'] ?? ''));
+        if ($uploadDirectory === false || $filename === '' || $filename === '.' || $filename === '..') {
+            return false;
+        }
+
+        $base = $uploadDirectory . DIRECTORY_SEPARATOR;
+        $candidate = $base . $filename;
+        $realPath = realpath($candidate);
+        return $realPath !== false
+            && !is_link($candidate)
+            && is_file($realPath)
+            && str_starts_with($realPath, $base);
+    }
+
+    /**
+     * Contrôle de cohérence non destructif pour l'administrateur système.
+     * Les noms privés ne sont volontairement pas renvoyés.
+     *
+     * @return array{checked:int,missing:list<array{id:int,user_id:int,file_size:int,uploaded_at:string}>}
+     */
+    public function auditStorage(): array {
+        $rows = $this->db->fetchAll(
+            'SELECT id, user_id, filename, file_size, uploaded_at FROM files WHERE deleted_at IS NULL ORDER BY id ASC'
+        );
+        $missing = [];
+        foreach ($rows as $row) {
+            if (!$this->isFileStored($row)) {
+                $missing[] = [
+                    'id' => (int)$row['id'],
+                    'user_id' => (int)$row['user_id'],
+                    'file_size' => (int)$row['file_size'],
+                    'uploaded_at' => (string)$row['uploaded_at'],
+                ];
+            }
+        }
+        return ['checked' => count($rows), 'missing' => $missing];
+    }
+
     public function canAccessFile(array $file, ?int $userId = null, bool $isAdmin = false): bool {
         // Le rôle d'administrateur ne donne jamais accès au contenu privé.
         if ($userId === null) return false;
@@ -842,6 +888,7 @@ class FileManager {
         } elseif (CryptoManager::isRequired()) {
             throw new RuntimeException('Ce fichier doit être migré vers le stockage chiffré avant utilisation.');
         }
+        $file['storage_available'] = $this->isFileStored($file);
         return $file;
     }
 

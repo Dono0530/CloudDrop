@@ -103,22 +103,27 @@ if ($search) {
                                 </thead>
                                 <tbody>
                                     <?php foreach ($myFiles as $file): ?>
-                                    <tr>
+                                    <tr class="<?= empty($file['storage_available']) ? 'file-row-unavailable' : '' ?>">
                                         <td>
                                             <div class="file-name">
                                                 <span class="icon"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
                                                 <?= Ui::escape($file['original_name']) ?>
+                                                <?php if (empty($file['storage_available'])): ?>
+                                                    <span class="badge-modern badge-warning file-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Indisponible</span>
+                                                <?php endif; ?>
                                             </div>
                                         </td>
                                         <td><?= FileManager::formatBytes($file['file_size']) ?></td>
                                         <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                         <td>
                                             <div class="d-flex gap-1">
-                                                <?php if ($fm->isPreviewable($file['file_extension'])): ?>
+                                                <?php if (!empty($file['storage_available']) && $fm->isPreviewable($file['file_extension'])): ?>
                                                 <a href="/php/preview.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
                                                 <?php endif; ?>
-                                                <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
-                                                <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><i class="bi bi-share"></i></button>
+                                                <?php if (!empty($file['storage_available'])): ?>
+                                                    <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
+                                                    <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><i class="bi bi-share"></i></button>
+                                                <?php endif; ?>
                                                 <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');" style="display:inline;">
                                                     <?= Auth::csrfField() ?>
                                                     <input type="hidden" name="action" value="delete_file">
