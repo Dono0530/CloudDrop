@@ -561,6 +561,26 @@ input.form-control-modern::placeholder {
     color: #94a3b8 !important;
 }
 
+/* Lien généré dans les fenêtres de partage. */
+.share-result-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    align-items: stretch;
+    width: 100%;
+}
+
+.share-result-row .form-control-modern {
+    min-width: 0;
+    font-size: 0.8rem;
+}
+
+.share-result-copy {
+    min-width: 5.75rem;
+    justify-content: center;
+    white-space: nowrap;
+}
+
 [data-theme="dark"] .form-control-modern::placeholder,
 [data-theme="dark"] input.form-control-modern::placeholder {
     color: #64748b !important;

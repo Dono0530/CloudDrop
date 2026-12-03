@@ -488,9 +488,11 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                 </div>
                 <div id="shareResult" style="display:none;">
                     <label style="font-size:0.85rem;font-weight:500;margin-bottom:0.3rem;display:block;">Lien de partage</label>
-                    <div style="display:flex;align-items:stretch;gap:.5rem;width:100%;flex-wrap:nowrap;">
-                        <input type="text" id="shareLink" class="form-control-modern" readonly style="font-size:0.8rem;min-width:0;flex:1;">
-                        <button class="btn-modern btn-primary-modern btn-sm" style="flex:0 0 auto;white-space:nowrap;" onclick="copyShareLink()"><i class="bi bi-clipboard"></i> Copier</button>
+                    <div class="share-result-row">
+                        <input type="text" id="shareLink" class="form-control-modern" readonly aria-label="Lien de partage créé">
+                        <button type="button" class="btn-modern btn-primary-modern share-result-copy" onclick="copyShareLink()" title="Copier le lien">
+                            <i class="bi bi-clipboard" aria-hidden="true"></i><span>Copier</span>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -672,13 +674,27 @@ async function createShare() {
     const res = await fetch('/php/actions.php', { method: 'POST', body: fd });
     const data = await res.json();
     if (data.success) {
-        document.getElementById('shareLink').value = new URL(data.url, window.location.origin).href;
+        const shareUrl = getAbsoluteShareUrl(data.url);
+        if (!shareUrl) {
+            showToast('Le lien créé est invalide. Réessayez.', 'error');
+            btn.disabled = false;
+            return;
+        }
+        document.getElementById('shareLink').value = shareUrl;
         document.getElementById('shareResult').style.display = 'block';
         showToast('Lien de partage créé', 'success');
     } else {
         showToast(data.error || 'Erreur', 'error');
     }
     btn.disabled = false;
+}
+function getAbsoluteShareUrl(rawUrl) {
+    try {
+        const url = new URL(String(rawUrl || ''), window.location.origin);
+        return url.origin === window.location.origin ? url.href : '';
+    } catch (_) {
+        return '';
+    }
 }
 function copyShareLink() {
     const input = document.getElementById('shareLink');
