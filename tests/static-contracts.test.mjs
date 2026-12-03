@@ -343,6 +343,10 @@ test('un upload interrompu se reprend uniquement par son propriétaire pendant c
   assert.match(upload, /beforeunload/);
   assert.match(upload, /_loadResumeState/);
   assert.match(chunk, /if \(!touch\(\$metaPath\)\)/);
+  assert.match(chunk, /disk_free_space\(\$tempDir\)/);
+  assert.match(chunk, /disk_free_space\(\$realUploadDir\)/);
+  assert.match(chunk, /upload_response\(507/);
+  assert.match(chunk, /Espace disque insuffisant/);
   const purge = source('php/maintenance/purge_uploads.php');
   assert.match(purge, /UPLOAD_RESUME_TTL/);
   assert.doesNotMatch(purge, /max\(3600/);

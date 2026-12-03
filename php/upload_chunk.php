@@ -168,6 +168,24 @@ if (is_file($metaPath)) {
         ]);
     }
 
+    // Le stockage par chunks conserve temporairement l'envoi complet avant
+    // de créer le fichier final. Refuser avant le premier octet évite un
+    // transfert partiel et des erreurs d'écriture peu compréhensibles.
+    $temporaryBytes = $fileSize + ($encryptionRequired ? (36 * $totalChunks) : 0);
+    $finalBytes = $fileSize + ($encryptionRequired
+        ? (32 + (16 * (int)ceil($fileSize / ENCRYPTION_BLOCK_SIZE)))
+        : 0);
+    $requiredBytes = $temporaryBytes + $finalBytes + 1048576;
+    $freeBytes = disk_free_space($tempDir);
+    if ($freeBytes === false || $freeBytes < $requiredBytes) {
+        flock($lockHandle, LOCK_UN);
+        fclose($lockHandle);
+        upload_response(507, [
+            'success' => false,
+            'error' => 'Espace disque insuffisant pour ce transfert. Libérez au moins ' . FileManager::formatBytes($requiredBytes) . ' sur le serveur.',
+        ]);
+    }
+
     $meta = ['created_at' => $now, 'transfer' => $transferData];
     if ($encryptionRequired) {
         $uploadKey = CryptoManager::newDataKey($uploadCryptoContext);
@@ -206,6 +224,10 @@ $tempFile = $tempPrefix . $chunkIndex;
 $chunkPayload = $encryptionRequired
     ? CryptoManager::encryptTemporaryChunk($rawBody, (string)$temporaryDek, $uploadCryptoContext, (int)$chunkIndex)
     : $rawBody;
+$freeBytes = disk_free_space($tempDir);
+if ($freeBytes === false || $freeBytes < strlen($chunkPayload) + 1048576) {
+    upload_response(507, ['success' => false, 'error' => 'Espace disque insuffisant pour enregistrer ce morceau. Libérez de l’espace puis réessayez.']);
+}
 if (file_put_contents($tempFile, $chunkPayload, LOCK_EX) !== strlen($chunkPayload)) {
     upload_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du morceau']);
 }
@@ -229,6 +251,13 @@ if ($realUploadDir === false) upload_response(500, ['success' => false, 'error' 
 $realUploadDir .= DIRECTORY_SEPARATOR;
 $storageName = bin2hex(random_bytes(32)) . ($extension !== '' ? '.' . $extension : '');
 $finalPath = $realUploadDir . $storageName;
+$finalBytes = $fileSize + ($encryptionRequired
+    ? (32 + (16 * (int)ceil($fileSize / ENCRYPTION_BLOCK_SIZE)))
+    : 0);
+$freeBytes = disk_free_space($realUploadDir);
+if ($freeBytes === false || $freeBytes < $finalBytes + 1048576) {
+    upload_response(507, ['success' => false, 'error' => 'Espace disque insuffisant pour finaliser le fichier. Libérez de l’espace puis relancez le transfert.']);
+}
 $written = 0;
 $assemblyFailed = false;
 $plainSample = '';
