@@ -6,23 +6,23 @@
 /* ── FONTS ──────────────────────────────────────────────────── */
 
 :root {
-    --primary: #3b5ccc;
-    --primary-dark: #2f4ba5;
-    --primary-light: #6d86dd;
-    --primary-bg: rgba(59, 92, 204, 0.10);
-    --accent: #3b5ccc;
-    --success: #16805c;
-    --danger: #c53c44;
-    --warning: #9a680c;
-    --dark: #111827;
-    --dark-2: #374151;
-    --dark-3: #6b7280;
-    --light: #f5f7fa;
-    --light-2: #ffffff;
-    --light-3: #eceff4;
-    --text: #111827;
-    --text-muted: #667085;
-    --border: #dce2eb;
+    --primary: #3f5fbc;
+    --primary-dark: #304b98;
+    --primary-light: #6e83ca;
+    --primary-bg: rgba(63, 95, 188, 0.10);
+    --accent: #3f5fbc;
+    --success: #25805f;
+    --danger: #c44949;
+    --warning: #a66e12;
+    --dark: #17202b;
+    --dark-2: #253242;
+    --dark-3: #3a4a5d;
+    --light: #fbfaf7;
+    --light-2: #f2f0eb;
+    --light-3: #e6e3dc;
+    --text: #243142;
+    --text-muted: #687483;
+    --border: #dedbd3;
     --shadow: 0 1px 2px rgba(20, 28, 40, 0.05);
     --shadow-lg: 0 8px 20px rgba(20, 28, 40, 0.08);
     --shadow-xl: 0 14px 32px rgba(20, 28, 40, 0.12);
@@ -38,18 +38,18 @@ html {
 }
 
 [data-theme="dark"] {
-    --dark: #eef0f5;
-    --dark-2: #c6ccd7;
-    --dark-3: #8b95a7;
-    --light: #0b0d14;
-    --light-2: #11141c;
-    --light-3: #1a1e28;
-    --text: #eef0f5;
-    --text-muted: #a3a9b8;
-    --border: #292f3c;
-    --shadow: none;
-    --shadow-lg: 0 8px 20px rgba(0,0,0,0.18);
-    --shadow-xl: 0 14px 32px rgba(0,0,0,0.24);
+    --dark: #f7f5ef;
+    --dark-2: #e8e5dc;
+    --dark-3: #d3d0c7;
+    --light: #17202b;
+    --light-2: #253242;
+    --light-3: #3a4a5d;
+    --text: #f4f1ea;
+    --text-muted: #aab3bf;
+    --border: #3a4a5d;
+    --shadow: 0 1px 2px rgba(0,0,0,0.18);
+    --shadow-lg: 0 8px 20px rgba(0,0,0,0.24);
+    --shadow-xl: 0 14px 32px rgba(0,0,0,0.30);
 }
 
 [data-theme="dark"] html,
@@ -81,12 +81,6 @@ body > main,
 body > .auth-page,
 body > .share-page {
     flex: 1 0 auto;
-}
-
-body > main.container-fluid {
-    width: 100%;
-    max-width: 1600px;
-    margin-inline: auto;
 }
 
 /* Bootstrap emploie sinon un gris fixe trop sombre dans notre thème nuit. */
@@ -160,18 +154,6 @@ body::before {
 .navbar-drive .nav-link-cta:hover {
     background: var(--primary-dark);
     color: #fff !important;
-}
-
-[data-theme="dark"] .navbar-drive .nav-link-cta,
-[data-theme="dark"] .btn-primary-modern {
-    background: #eef0f5;
-    color: #111827 !important;
-}
-
-[data-theme="dark"] .navbar-drive .nav-link-cta:hover,
-[data-theme="dark"] .btn-primary-modern:hover {
-    background: #ffffff;
-    color: #111827 !important;
 }
 
 .navbar-drive > .container-fluid {
@@ -361,7 +343,7 @@ body:has(> .site-footer) { padding-bottom: 0; }
 }
 
 .card-modern .card-header-modern {
-    padding: 1rem 1.25rem;
+    padding: 1.25rem 1.5rem;
     border-bottom: 1px solid var(--border);
     font-weight: 600;
     font-size: 1.1rem;
@@ -371,7 +353,7 @@ body:has(> .site-footer) { padding-bottom: 0; }
 }
 
 .card-modern .card-body-modern {
-    padding: 1.25rem;
+    padding: 1.5rem;
 }
 
 /* ── STAT CARDS ─────────────────────────────────────────────── */
@@ -380,8 +362,7 @@ body:has(> .site-footer) { padding-bottom: 0; }
     backdrop-filter: none;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    min-height: 124px;
-    padding: 1.25rem;
+    padding: 1.5rem;
     transition: var(--transition);
     position: relative;
     overflow: hidden;
@@ -406,7 +387,14 @@ body:has(> .site-footer) { padding-bottom: 0; }
 .stat-card.stat-warning::before { background: var(--border); }
 
 .stat-card .stat-icon {
-    display: none;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    margin-bottom: 1rem;
 }
 
 .stat-primary .stat-icon,
@@ -415,17 +403,16 @@ body:has(> .site-footer) { padding-bottom: 0; }
 .stat-warning .stat-icon { background: var(--primary-bg); color: var(--primary); }
 
 .stat-card .stat-value {
-    font-size: 2rem;
-    font-weight: 500;
+    font-size: 1.75rem;
+    font-weight: 700;
     line-height: 1.2;
-    margin-bottom: 0.5rem;
-    font-variant-numeric: tabular-nums;
+    margin-bottom: 0.25rem;
 }
 
 .stat-card .stat-label {
-    font-size: 0.875rem;
+    font-size: 0.85rem;
     color: var(--text-muted);
-    font-weight: 400;
+    font-weight: 500;
 }
 
 /* ── BOUTONS ────────────────────────────────────────────────── */
@@ -739,9 +726,9 @@ select.form-control-modern {
     text-align: left;
     padding: 0.75rem 1rem;
     font-size: 0.8rem;
-    font-weight: 500;
-    text-transform: none;
-    letter-spacing: 0;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
     color: var(--text-muted);
     border-bottom: 2px solid var(--border);
     white-space: nowrap;
@@ -903,9 +890,9 @@ select.form-control-modern {
     gap: .4rem;
     color: var(--primary);
     font-size: .78rem;
-    font-weight: 500;
-    letter-spacing: 0;
-    text-transform: none;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
 }
 
 .profile-hero {
@@ -1450,9 +1437,9 @@ select.form-control-modern {
     gap: .35rem;
     color: var(--primary);
     font-size: .78rem;
-    font-weight: 500;
-    letter-spacing: 0;
-    text-transform: none;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
 }
 
 .file-filters-grid {
