@@ -7,18 +7,18 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../../config/config.php';
+require_once __DIR__ . '/../../includes/UploadStorage.php';
 
-$ttl = defined('UPLOAD_RESUME_TTL') ? max(60, (int)UPLOAD_RESUME_TTL) : 300;
+$ttl = defined('UPLOAD_RESUME_TTL') ? max(3600, (int)UPLOAD_RESUME_TTL) : 86400;
 $tempDirectory = realpath(TEMP_DIR);
 if ($tempDirectory === false || !is_dir($tempDirectory)) {
     fwrite(STDOUT, "Aucun dossier temporaire à nettoyer.\n");
     exit(0);
 }
-
-$now = time();
-$cutoff = $now - $ttl;
-$removedFiles = 0;
+$tempDirectory = rtrim($tempDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+$cutoff = time() - $ttl;
 $removedTransfers = 0;
+$removedFiles = 0;
 $entries = scandir($tempDirectory);
 if (!is_array($entries)) {
     fwrite(STDERR, "Impossible de lire le dossier temporaire.\n");
@@ -26,44 +26,69 @@ if (!is_array($entries)) {
 }
 
 foreach ($entries as $entry) {
-    if (!preg_match('/^(\d{1,10})_([a-f0-9]{32})\.meta$/D', $entry, $matches)) continue;
-    $metaPath = $tempDirectory . DIRECTORY_SEPARATOR . $entry;
-    if (is_link($metaPath) || !is_file($metaPath)) continue;
-
-    $userId = $matches[1];
+    if (!preg_match('/^(\d{1,10})_([a-f0-9]{32,64})\.meta$/D', $entry, $matches)) continue;
+    $userId = (int)$matches[1];
     $fileId = $matches[2];
-    $lockPath = $tempDirectory . DIRECTORY_SEPARATOR . $userId . '.lock';
-    if (is_link($lockPath)) continue;
-    $lockHandle = @fopen($lockPath, 'c');
-    if ($lockHandle === false || !flock($lockHandle, LOCK_EX)) {
-        if (is_resource($lockHandle)) fclose($lockHandle);
+    $paths = UploadStorage::paths($userId, $fileId);
+    $meta = UploadStorage::readJson($paths['meta']);
+    if (!is_array($meta)) {
+        $modified = @filemtime($paths['meta']);
+        if ($modified === false || $modified > $cutoff) continue;
+    } elseif (max((int)($meta['updated_at'] ?? 0), (int)@filemtime($paths['meta'])) > $cutoff) {
         continue;
     }
-
-    clearstatcache(true, $metaPath);
-    if (!is_file($metaPath) || is_link($metaPath) || (int)filemtime($metaPath) > $cutoff) {
-        flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
+    $lock = UploadStorage::lock($paths['lock'], true);
+    if ($lock === false) continue;
+    clearstatcache(true, $paths['meta']);
+    $meta = UploadStorage::readJson($paths['meta']);
+    $modified = @filemtime($paths['meta']);
+    if (is_array($meta) && max((int)($meta['updated_at'] ?? 0), (int)$modified) > $cutoff) {
+        flock($lock, LOCK_UN);
+        fclose($lock);
         continue;
     }
-
-    foreach ($entries as $candidate) {
-        if (!preg_match('/^' . preg_quote($userId . '_' . $fileId . '_', '/') . '\d+$/D', $candidate)) continue;
-        $chunkPath = $tempDirectory . DIRECTORY_SEPARATOR . $candidate;
-        if (is_link($chunkPath) || !is_file($chunkPath)) continue;
-        if (@unlink($chunkPath)) $removedFiles++;
-    }
-    if (@unlink($metaPath)) $removedTransfers++;
-
-    flock($lockHandle, LOCK_UN);
-    fclose($lockHandle);
+    $removedFiles += UploadStorage::removeTransferFiles($paths['prefix']);
+    if (is_file($paths['meta']) && !is_link($paths['meta']) && @unlink($paths['meta'])) $removedTransfers++;
+    flock($lock, LOCK_UN);
+    fclose($lock);
 }
 
 foreach ($entries as $entry) {
-    if (!preg_match('/^\d{1,10}_[a-f0-9]{32}\.done$/D', $entry)) continue;
-    $donePath = $tempDirectory . DIRECTORY_SEPARATOR . $entry;
-    if (is_link($donePath) || !is_file($donePath) || (int)filemtime($donePath) > $cutoff) continue;
-    if (@unlink($donePath)) $removedFiles++;
+    if (preg_match('/^(\d{1,10})_([a-f0-9]{32,64})\.done$/D', $entry, $matches)) {
+        $path = $tempDirectory . $entry;
+        if (!is_link($path) && is_file($path) && (int)@filemtime($path) <= $cutoff && @unlink($path)) $removedFiles++;
+        continue;
+    }
+    if (!preg_match('/^(\d{1,10})_([a-f0-9]{32,64})_(.+)$/D', $entry, $matches)) continue;
+    $userId = (int)$matches[1];
+    $fileId = $matches[2];
+    $suffix = $matches[3];
+    $metaPath = $tempDirectory . $userId . '_' . $fileId . '.meta';
+    $path = $tempDirectory . $entry;
+    if ($suffix === 'lock' || str_ends_with($suffix, '.lock')) {
+        if (is_file($metaPath) || is_link($path) || !is_file($path) || (int)@filemtime($path) > $cutoff) continue;
+        $lock = UploadStorage::lock($path, true);
+        if ($lock === false) continue;
+        clearstatcache(true, $metaPath);
+        if (!is_file($metaPath) && is_file($path) && (int)@filemtime($path) <= $cutoff && @unlink($path)) $removedFiles++;
+        flock($lock, LOCK_UN);
+        fclose($lock);
+        continue;
+    }
+    if (is_file($metaPath)) continue;
+    if (is_link($path) || !is_file($path) || (int)@filemtime($path) > $cutoff) continue;
+    $lockPath = $tempDirectory . $userId . '_' . $fileId . '_lock';
+    $lock = UploadStorage::lock($lockPath, true);
+    if ($lock === false) continue;
+    if (!is_file($metaPath) && is_file($path) && !is_link($path) && (int)@filemtime($path) <= $cutoff && @unlink($path)) $removedFiles++;
+    flock($lock, LOCK_UN);
+    fclose($lock);
+}
+
+foreach ($entries as $entry) {
+    if (!preg_match('/^\d{1,10}_([a-f0-9]{32,64})\.meta\.[a-f0-9]+\.tmp$/D', $entry)) continue;
+    $path = $tempDirectory . $entry;
+    if (!is_link($path) && is_file($path) && (int)@filemtime($path) <= $cutoff && @unlink($path)) $removedFiles++;
 }
 
 fwrite(STDOUT, "Transferts abandonnés supprimés : {$removedTransfers}; fichiers temporaires supprimés : {$removedFiles}.\n");

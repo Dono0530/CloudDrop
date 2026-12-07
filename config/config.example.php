@@ -26,14 +26,15 @@ define('SESSION_LIFETIME', 7200);
 define('SESSION_REGEN_INTERVAL', 300);
 
 // ── UPLOADS ──────────────────────────────────────────────────────
-define('UPLOAD_DIR', ABSPATH . 'uploads/');
-define('TEMP_DIR', ABSPATH . 'uploads/temp/');
+define('UPLOAD_DIR', '/var/lib/clouddrop/files/'); // Hors du webroot
+define('TEMP_DIR', '/var/lib/clouddrop/temp/'); // Hors du webroot, même volume recommandé
 define('AVATAR_DIR', UPLOAD_DIR . 'avatars/'); // Photos de profil, servies uniquement via PHP
 define('MAX_FILE_SIZE', 100 * 1024 * 1024 * 1024); // 100 Go par fichier
 define('USER_STORAGE_QUOTA', 100 * 1024 * 1024 * 1024); // Quota cumulé par compte
-define('CHUNK_SIZE', 10 * 1024 * 1024); // 10 Mo
+define('CHUNK_SIZE', 8 * 1024 * 1024); // 8 Mio par requête
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
-define('UPLOAD_RESUME_TTL', 300); // Reprise d'un upload interrompu pendant 5 minutes
+define('UPLOAD_CHUNK_CONCURRENCY', 2); // Morceaux simultanés par fichier
+define('UPLOAD_RESUME_TTL', 86400); // Reprise d'un upload interrompu pendant 24 heures
 // Chiffrement applicatif : activez-le seulement après avoir exécuté la migration CLI.
 // La clé est un fichier base64 de 32 octets, hors webroot et hors dépôt Git.
 define('ENCRYPTION_REQUIRED', true);

@@ -17,22 +17,25 @@ class FileManager {
     // ── FICHIERS ──────────────────────────────────────────────────
 
     /** @param array{wrapped_dek?:string,version?:int,block_size?:int,sha256?:string} $crypto */
-    public function recordUpload(string $filename, int $userId, int $fileSize, string $originalName, int $folderId = 0, array $crypto = []): array {
+    public function recordUpload(string $filename, int $userId, int $fileSize, string $originalName, int $folderId = 0, array $crypto = [], string $mimeType = 'application/octet-stream'): array {
         $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
         $ip = clouddrop_client_ip();
         $encrypted = !empty($crypto['wrapped_dek']);
+        if (!preg_match('~^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$~iD', $mimeType)) {
+            throw new InvalidArgumentException('Type MIME invalide.');
+        }
         if (CryptoManager::isRequired() && !$encrypted) throw new RuntimeException('Le chiffrement du fichier est requis.');
         if ($encrypted) {
             $encryptedName = CryptoManager::encryptName($originalName, 'file:' . $filename);
             $id = $this->db->insert(
-                "INSERT INTO files (filename, original_name, original_name_encrypted, user_id, file_size, file_extension, ip_address, folder_id, uploaded_at, encryption_state, encryption_version, encryption_block_size, encrypted_dek, plain_sha256)
-                 VALUES (?, '[chiffré]', ?, ?, ?, ?, ?, ?, NOW(), 'encrypted', ?, ?, ?, ?)",
-                [$filename, $encryptedName, $userId, $fileSize, $ext, $ip, $folderId, (int)($crypto['version'] ?? 1), (int)($crypto['block_size'] ?? ENCRYPTION_BLOCK_SIZE), $crypto['wrapped_dek'], $crypto['sha256'] ?? null]
+                "INSERT INTO files (filename, original_name, original_name_encrypted, user_id, file_size, file_extension, mime_type, ip_address, folder_id, uploaded_at, encryption_state, encryption_version, encryption_block_size, encrypted_dek, plain_sha256)
+                 VALUES (?, '[chiffré]', ?, ?, ?, ?, ?, ?, ?, NOW(), 'encrypted', ?, ?, ?, ?)",
+                [$filename, $encryptedName, $userId, $fileSize, $ext, $mimeType, $ip, $folderId, (int)($crypto['version'] ?? 1), (int)($crypto['block_size'] ?? ENCRYPTION_BLOCK_SIZE), $crypto['wrapped_dek'], $crypto['sha256'] ?? null]
             );
         } else {
             $id = $this->db->insert(
-                "INSERT INTO files (filename, original_name, user_id, file_size, file_extension, ip_address, folder_id, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
-                [$filename, $originalName, $userId, $fileSize, $ext, $ip, $folderId]
+                "INSERT INTO files (filename, original_name, user_id, file_size, file_extension, mime_type, ip_address, folder_id, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+                [$filename, $originalName, $userId, $fileSize, $ext, $mimeType, $ip, $folderId]
             );
         }
         // Les journaux administratifs ne doivent jamais divulguer un nom de fichier privé.
@@ -267,6 +270,7 @@ class FileManager {
         if ($tempDirectory !== false) {
             $tempPrefix = $tempDirectory . DIRECTORY_SEPARATOR . $userId . '_';
             foreach (glob($tempPrefix . '*') ?: [] as $temporaryPath) {
+                if (str_ends_with($temporaryPath, '.lock')) continue;
                 if (is_file($temporaryPath) && !is_link($temporaryPath) && !unlink($temporaryPath)) {
                     throw new Exception('Impossible de nettoyer les transferts temporaires du compte');
                 }

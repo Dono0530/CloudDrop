@@ -111,7 +111,9 @@ if (isset($_GET['share'])) {
         http_response_code(206);
         header('Content-Range: bytes ' . $startByte . '-' . $endByte . '/' . $fileSize);
     }
-    header('Content-Type: application/octet-stream');
+    $storedMime = is_string($file['mime_type'] ?? null) && preg_match('~^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$~iD', $file['mime_type'])
+        ? $file['mime_type'] : 'application/octet-stream';
+    header('Content-Type: ' . $storedMime);
     header('Content-Disposition: attachment; filename="' . $asciiFileName . '"; filename*=UTF-8' . "''" . rawurlencode($displayName));
     header('Content-Length: ' . $length);
     header('Accept-Ranges: bytes');

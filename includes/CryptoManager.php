@@ -84,6 +84,90 @@ final class CryptoManager
         return $plain;
     }
 
+    /** Chiffre un morceau temporaire en blocs bornés, sans garder le morceau complet en mémoire. */
+    public static function encryptTemporaryChunkStream($input, $output, string $dek, string $context, int $index, int $expectedLength, int $blockSize = 65536, ?string &$sample = null): string
+    {
+        self::assertCryptoSupport();
+        self::assertBlockSize($blockSize);
+        if (!is_resource($input) || !is_resource($output) || strlen($dek) !== 32 || $index < 0 || $expectedLength < 1) {
+            throw new RuntimeException('Paramètres de chunk temporaire invalides.');
+        }
+        self::writeAll($output, "CDTMP02\0" . pack('N', $blockSize) . self::u64($expectedLength));
+        $hash = hash_init('sha256');
+        $sample ??= '';
+        $remaining = $expectedLength;
+        $blockIndex = 0;
+        while ($remaining > 0) {
+            $plain = self::readExact($input, min($blockSize, $remaining));
+            hash_update($hash, $plain);
+            if (strlen($sample) < 1048576) $sample .= substr($plain, 0, 1048576 - strlen($sample));
+            $nonce = random_bytes(12);
+            $tag = '';
+            $ciphertext = openssl_encrypt(
+                $plain,
+                'aes-256-gcm',
+                $dek,
+                OPENSSL_RAW_DATA,
+                $nonce,
+                $tag,
+                self::aad('upload', $context . ':' . $index . ':' . $blockIndex),
+                self::TAG_SIZE
+            );
+            if (!is_string($ciphertext) || strlen($tag) !== self::TAG_SIZE) {
+                throw new RuntimeException('Chiffrement du chunk temporaire impossible.');
+            }
+            self::writeAll($output, $nonce . $tag . $ciphertext);
+            $remaining -= strlen($plain);
+            $blockIndex++;
+        }
+        if (fread($input, 1) !== '') throw new RuntimeException('Le chunk reçu est plus long que prévu.');
+        return hash_final($hash);
+    }
+
+    /** Déchiffre un morceau temporaire CDTMP02 en flux et vérifie son SHA-256. */
+    public static function decryptTemporaryChunkStream($input, $output, string $dek, string $context, int $index, int $expectedLength, ?HashContext $wholeHash = null): string
+    {
+        self::assertCryptoSupport();
+        if (!is_resource($input) || !is_resource($output) || strlen($dek) !== 32 || $index < 0 || $expectedLength < 1) {
+            throw new RuntimeException('Paramètres de chunk temporaire invalides.');
+        }
+        $magic = self::readExact($input, 8);
+        $header = self::readExact($input, 12);
+        $blockSize = unpack('N', substr($header, 0, 4))[1] ?? 0;
+        $plainSize = self::u64Read(substr($header, 4, 8));
+        self::assertBlockSize((int)$blockSize);
+        if ($magic !== "CDTMP02\0" || $plainSize !== $expectedLength) throw new RuntimeException('Chunk temporaire chiffré invalide.');
+
+        $hash = hash_init('sha256');
+        $remaining = $expectedLength;
+        $blockIndex = 0;
+        while ($remaining > 0) {
+            $plainLength = min((int)$blockSize, $remaining);
+            $nonce = self::readExact($input, 12);
+            $tag = self::readExact($input, self::TAG_SIZE);
+            $ciphertext = self::readExact($input, $plainLength);
+            $plain = openssl_decrypt(
+                $ciphertext,
+                'aes-256-gcm',
+                $dek,
+                OPENSSL_RAW_DATA,
+                $nonce,
+                $tag,
+                self::aad('upload', $context . ':' . $index . ':' . $blockIndex)
+            );
+            if (!is_string($plain) || strlen($plain) !== $plainLength) {
+                throw new RuntimeException('Intégrité du chunk temporaire invalide.');
+            }
+            hash_update($hash, $plain);
+            if ($wholeHash !== null) hash_update($wholeHash, $plain);
+            self::writeAll($output, $plain);
+            $remaining -= $plainLength;
+            $blockIndex++;
+        }
+        if (fread($input, 1) !== '') throw new RuntimeException('Données supplémentaires dans le chunk temporaire.');
+        return hash_final($hash);
+    }
+
     public static function createWriter(string $destinationPath, string $dek, int $plainSize, ?int $blockSize = null): EncryptedFileWriter
     {
         self::assertCryptoSupport();
@@ -111,7 +195,7 @@ final class CryptoManager
     }
 
     /** @return array{plain_size:int,sha256:string,block_size:int} */
-    public static function encryptFile(string $sourcePath, string $destinationPath, string $dek, ?int $blockSize = null): array
+    public static function encryptFile(string $sourcePath, string $destinationPath, string $dek, ?int $blockSize = null, ?callable $onProgress = null): array
     {
         self::assertCryptoSupport();
         if (strlen($dek) !== 32 || !is_file($sourcePath) || is_link($sourcePath)) throw new RuntimeException('Source de chiffrement invalide.');
@@ -142,8 +226,10 @@ final class CryptoManager
                 hash_update($hash, $plain);
                 self::writeAll($output, self::encryptBlock($plain, $dek, $header, $index));
                 $index++;
+                if ($onProgress !== null) $onProgress(min((int)$plainSize, $index * $blockSize), (int)$plainSize);
             }
-            fflush($output);
+            if (!fflush($output)) throw new RuntimeException('Synchronisation du fichier chiffré impossible.');
+            if (function_exists('fsync') && !@fsync($output)) throw new RuntimeException('Synchronisation durable du fichier chiffré impossible.');
             return ['plain_size' => (int)$plainSize, 'sha256' => hash_final($hash), 'block_size' => $blockSize];
         } catch (Throwable $e) {
             @unlink($destinationPath);

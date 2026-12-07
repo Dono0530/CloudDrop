@@ -1,0 +1,112 @@
+<?php
+declare(strict_types=1);
+
+/** Petits utilitaires pour le stockage privé des blocs et de l'état d'upload. */
+final class UploadStorage
+{
+    public static function ensureDirectories(): void
+    {
+        foreach ([UPLOAD_DIR, TEMP_DIR] as $directory) {
+            $path = rtrim($directory, DIRECTORY_SEPARATOR);
+            if ($path === '' || is_link($path)) throw new RuntimeException('Chemin de stockage invalide.');
+            if (!is_dir($path) && !mkdir($path, 0700, true) && !is_dir($path)) {
+                throw new RuntimeException('Stockage indisponible.');
+            }
+            @chmod($path, 0700);
+            $resolved = realpath($path);
+            $webRoot = realpath(ABSPATH);
+            if ($resolved === false || $webRoot === false) throw new RuntimeException('Chemin de stockage inaccessible.');
+            $webRootPrefix = rtrim($webRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+            $resolvedPrefix = rtrim($resolved, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+            if (stripos($resolvedPrefix, $webRootPrefix) === 0) {
+                throw new RuntimeException('Le stockage doit être placé hors de la racine web.');
+            }
+        }
+    }
+
+    /** @return array{prefix:string,meta:string,done:string,lock:string,user_lock:string,assembled:string,assembled_part:string,cancel:string} */
+    public static function paths(int $userId, string $fileId): array
+    {
+        if ($userId <= 0 || !preg_match('/^[a-f0-9]{32,64}$/D', $fileId)) throw new InvalidArgumentException('Identifiant d’upload invalide.');
+        $directory = rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        $prefix = $directory . $userId . '_' . $fileId . '_';
+        return [
+            'prefix' => $prefix,
+            'meta' => $directory . $userId . '_' . $fileId . '.meta',
+            'done' => $directory . $userId . '_' . $fileId . '.done',
+            'lock' => $prefix . 'lock',
+            'user_lock' => $directory . $userId . '.lock',
+            'assembled' => $prefix . 'assembled',
+            'assembled_part' => $prefix . 'assembled.part',
+            'cancel' => $prefix . 'cancel',
+        ];
+    }
+
+    /** @return array<string,mixed>|null */
+    public static function readJson(string $path): ?array
+    {
+        if (!is_file($path) || is_link($path)) return null;
+        $json = @file_get_contents($path, false, null, 0, 32768);
+        if (!is_string($json)) return null;
+        try {
+            $value = json_decode($json, true, 32, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+        return is_array($value) ? $value : null;
+    }
+
+    /** Écriture atomique des petites métadonnées privées. @param array<string,mixed> $value */
+    public static function writeJson(string $path, array $value): void
+    {
+        $temporary = $path . '.' . bin2hex(random_bytes(6)) . '.tmp';
+        $json = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $handle = @fopen($temporary, 'xb');
+        if ($handle === false) throw new RuntimeException('Impossible d’écrire les métadonnées d’upload.');
+        @chmod($temporary, 0600);
+        try {
+            $offset = 0;
+            while ($offset < strlen($json)) {
+                $written = fwrite($handle, substr($json, $offset));
+                if ($written === false || $written === 0) throw new RuntimeException('Écriture des métadonnées incomplète.');
+                $offset += $written;
+            }
+            if (!fflush($handle)) throw new RuntimeException('Synchronisation des métadonnées impossible.');
+        } finally {
+            fclose($handle);
+        }
+        if (!@rename($temporary, $path)) {
+            @unlink($temporary);
+            throw new RuntimeException('Remplacement des métadonnées impossible.');
+        }
+        @chmod($path, 0600);
+    }
+
+    /** @return resource|false */
+    public static function lock(string $path, bool $nonBlocking = false)
+    {
+        if (is_link($path)) return false;
+        $handle = @fopen($path, 'c');
+        if ($handle === false) return false;
+        @chmod($path, 0600);
+        $operation = LOCK_EX | ($nonBlocking ? LOCK_NB : 0);
+        if (!flock($handle, $operation)) {
+            fclose($handle);
+            return false;
+        }
+        return $handle;
+    }
+
+    public static function removeTransferFiles(string $prefix, bool $keepMeta = false, bool $keepDone = false): int
+    {
+        $removed = 0;
+        foreach (glob($prefix . '*') ?: [] as $path) {
+            if (is_link($path) || !is_file($path)) continue;
+            if ($keepMeta && preg_match('/\.meta$/D', $path)) continue;
+            if ($keepDone && preg_match('/\.done$/D', $path)) continue;
+            if (str_ends_with($path, 'lock')) continue;
+            if (@unlink($path)) $removed++;
+        }
+        return $removed;
+    }
+}

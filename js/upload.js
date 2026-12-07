@@ -9,16 +9,19 @@ function readJsonConfig(id, fallback = {}) {
     try { return JSON.parse(element.textContent || ''); } catch { return fallback; }
 }
 const uploadConfig = readJsonConfig('uploadConfig');
-const CHUNK_SIZE = Number(uploadConfig.chunk_size) || 10 * 1024 * 1024;
+const CHUNK_SIZE = Number(uploadConfig.chunk_size) || 8 * 1024 * 1024;
 const MAX_FILE = Number(uploadConfig.max_file_size) || 100 * 1024 * 1024 * 1024;
 const CONCURRENT = Math.max(1, Number(uploadConfig.concurrent_limit) || 2);
+const CHUNK_CONCURRENCY = Math.max(1, Number(uploadConfig.chunk_concurrency) || 2);
 const ALLOWED_EXTENSIONS = new Set((uploadConfig.allowed_extensions || []).map(ext => String(ext).toLowerCase()));
 const FILE_ICON_CLASSES = readJsonConfig('fileIconConfig');
-const MAX_RETRIES = 3;
+const MAX_RETRIES = 5;
 const ENDPOINT = '/php/upload_chunk.php';
 const RESUME_ENDPOINT = '/php/upload_resume.php';
+const PROGRESS_ENDPOINT = '/php/upload_progress.php';
+const CANCEL_ENDPOINT = '/php/upload_cancel.php';
 const RESUME_STORAGE_KEY = 'clouddrop-upload-resume-v1';
-const RESUME_TTL_MS = Math.max(60, Number(uploadConfig.resume_ttl_seconds) || 300) * 1000;
+const RESUME_TTL_MS = Math.max(60, Number(uploadConfig.resume_ttl_seconds) || 86400) * 1000;
 const RESUME_OWNER_ID = Math.max(0, Number(uploadConfig.user_id) || 0);
 
 function resumeStorageKey() {
@@ -27,7 +30,7 @@ function resumeStorageKey() {
 
 function validResumeTransfer(value) {
     return value && typeof value === 'object'
-        && /^[a-f0-9]{32}$/.test(String(value.id || ''))
+        && /^[a-f0-9]{32,64}$/.test(String(value.id || ''))
         && typeof value.name === 'string' && value.name.length > 0
         && Number.isInteger(value.size) && value.size > 0
         && Number.isInteger(value.lastModified) && value.lastModified >= 0
@@ -116,7 +119,7 @@ class UploadItem {
         this.resumeSession = resumeSession;
         this.keepResumeDestination = resumeSession !== null;
         this.folderId = resumeSession ? resumeSession.folderId : (folderId || 0);
-        this.id = resumeSession?.id || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+        this.id = resumeSession?.id || Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
         this.totalChunks = Math.ceil(file.size / CHUNK_SIZE);
         this.uploaded = 0;
         this.status = 'pending';
@@ -124,189 +127,294 @@ class UploadItem {
         this.speed = 0;
         this.eta = 0;
         this.progress = 0;
-        this.startTime = 0;
-        this.retries = 0;
-        this.abortController = null;
+        this.abortRequests = new Set();
+        this.confirmedChunks = new Set();
+        this.activeChunkBytes = new Map();
+        this.lastSpeedBytes = 0;
+        this.lastSpeedAt = 0;
     }
 
     async upload(onProgress) {
         this.status = 'uploading';
-        this.startTime = Date.now();
-        const receivedChunks = new Set();
+        this.error = null;
+        this.confirmedChunks = new Set();
+        this.activeChunkBytes.clear();
+        this._persist();
+        onProgress(this);
 
-        // Le fichier reste dans le navigateur : on mémorise uniquement les
-        // caractéristiques nécessaires pour retrouver le transfert temporaire.
-        persistResumeTransfer(this);
-        if (this.resumeSession) {
-            const resumed = await this._loadResumeState();
-            if (!resumed.ok) {
-                if (resumed.clear) forgetResumeTransfer(this.id);
-                this.status = 'error';
-                this.error = resumed.error;
-                onProgress(this);
-                return;
-            }
-            if (resumed.complete) {
-                this.uploaded = this.file.size;
-                this.progress = 100;
-                this.status = 'done';
-                forgetResumeTransfer(this.id);
-                onProgress(this);
-                return;
-            }
-            resumed.received.forEach(index => receivedChunks.add(index));
-            this._setProgressFromChunks(receivedChunks);
-            persistResumeTransfer(this);
-            onProgress(this);
-        }
-
-        let chunk = 0;
-
-        while (chunk < this.totalChunks && this.status === 'uploading') {
-            if (receivedChunks.has(chunk)) {
-                chunk++;
-                continue;
-            }
-            const result = await this._sendChunk(chunk);
-            if (!result.ok) {
-                if (this.status === 'cancelled') {
-                    onProgress(this);
-                    return;
-                }
-                if (result.fatal) {
-                    this.status = 'error';
-                    this.error = result.error;
-                    onProgress(this);
-                    return;
-                }
-                if (this.retries < MAX_RETRIES) {
-                    this.retries++;
-                    await new Promise(r => setTimeout(r, 1000 * this.retries));
-                    continue;
-                }
-                this.status = 'error';
-                this.error = result.error || ('Échec après ' + MAX_RETRIES + ' tentatives');
-                onProgress(this);
-                return;
-            }
-            this.retries = 0;
-            receivedChunks.add(chunk);
-            chunk++;
-            this._setProgressFromChunks(receivedChunks);
-            const elapsed = (Date.now() - this.startTime) / 1000;
-            this.speed = this.uploaded / elapsed;
-            this.eta = (this.file.size - this.uploaded) / this.speed;
-            persistResumeTransfer(this);
-            onProgress(this);
-        }
-
-        if (this.status === 'uploading') {
-            this.status = 'done';
+        const resumed = await this._loadResumeState();
+        if (this.status === 'cancelled') return;
+        if (resumed.complete) {
+            this.uploaded = this.file.size;
             this.progress = 100;
+            this.status = 'done';
             forgetResumeTransfer(this.id);
             onProgress(this);
+            return;
         }
+        if (!resumed.ok && !resumed.notFound) {
+            if (resumed.clear) forgetResumeTransfer(this.id);
+            this.status = 'error';
+            this.error = resumed.error;
+            onProgress(this);
+            return;
+        }
+        if (resumed.ok && ['failed', 'cancelled'].includes(resumed.state)) {
+            this.status = resumed.state === 'cancelled' ? 'cancelled' : 'error';
+            this.error = resumed.error || 'Le transfert a échoué. Sélectionnez à nouveau le fichier pour repartir.';
+            if (resumed.state === 'failed' || resumed.state === 'cancelled') forgetResumeTransfer(this.id);
+            onProgress(this);
+            return;
+        }
+        if (resumed.ok && ['queued', 'assembling', 'encrypting'].includes(resumed.state)) {
+            this.uploaded = this.file.size;
+            this.progress = 90;
+            this.status = 'finalizing';
+            onProgress(this);
+            await this._waitForFinalization(onProgress);
+            return;
+        }
+
+        if (resumed.ok) {
+            for (const chunk of resumed.received) {
+                const start = chunk.index * CHUNK_SIZE;
+                const localHash = await this._digest(this.file.slice(start, Math.min(start + CHUNK_SIZE, this.file.size)));
+                if (localHash === chunk.sha256) this.confirmedChunks.add(chunk.index);
+            }
+        }
+        this._updateProgress(onProgress);
+        const pending = [];
+        for (let index = 0; index < this.totalChunks; index++) {
+            if (!this.confirmedChunks.has(index)) pending.push(index);
+        }
+        let nextIndex = 0;
+        let firstError = null;
+        const sendWorker = async () => {
+            while (this.status === 'uploading' && nextIndex < pending.length) {
+                const index = pending[nextIndex++];
+                let attempt = 0;
+                while (this.status === 'uploading') {
+                    const result = await this._sendChunk(index, onProgress);
+                    if (result.ok) {
+                        this.confirmedChunks.add(index);
+                        this.activeChunkBytes.delete(index);
+                        this._updateProgress(onProgress);
+                        this._persist();
+                        break;
+                    }
+                    this.activeChunkBytes.delete(index);
+                    this._updateProgress(onProgress);
+                    if (this.status === 'cancelled') return;
+                    if (result.fatal || attempt >= MAX_RETRIES) {
+                        firstError = result.error || 'Le serveur a refusé un morceau.';
+                        this.status = 'error';
+                        this.error = firstError;
+                        return;
+                    }
+                    const delay = Math.min(12000, 500 * (2 ** attempt)) + Math.floor(Math.random() * 350);
+                    attempt++;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(CHUNK_CONCURRENCY, pending.length) }, () => sendWorker()));
+        if (this.status !== 'uploading') {
+            onProgress(this);
+            return;
+        }
+        if (this.confirmedChunks.size !== this.totalChunks) {
+            this.status = 'error';
+            this.error = firstError || 'Certains morceaux n’ont pas été confirmés.';
+            onProgress(this);
+            return;
+        }
+        this.uploaded = this.file.size;
+        this.progress = 90;
+        this.status = 'finalizing';
+        this._persist();
+        onProgress(this);
+        await this._waitForFinalization(onProgress);
     }
 
-    _setProgressFromChunks(chunks) {
-        this.uploaded = Array.from(chunks).reduce((total, index) => {
-            const start = index * CHUNK_SIZE;
-            return total + Math.min(CHUNK_SIZE, this.file.size - start);
+    _persist() {
+        persistResumeTransfer(this);
+    }
+
+    async _digest(blob) {
+        const bytes = await blob.arrayBuffer();
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+
+    _updateProgress(onProgress) {
+        const confirmedBytes = Array.from(this.confirmedChunks).reduce((total, index) => {
+            return total + Math.min(CHUNK_SIZE, this.file.size - index * CHUNK_SIZE);
         }, 0);
-        this.progress = (this.uploaded / this.file.size) * 100;
+        const sendingBytes = Array.from(this.activeChunkBytes.values()).reduce((total, bytes) => total + bytes, 0);
+        this.uploaded = Math.min(this.file.size, confirmedBytes + sendingBytes);
+        this.progress = this.file.size > 0 ? (this.uploaded / this.file.size) * (this.status === 'finalizing' ? 90 : 100) : 0;
+        const now = performance.now();
+        if (this.lastSpeedAt > 0) {
+            const seconds = (now - this.lastSpeedAt) / 1000;
+            const delta = this.uploaded - this.lastSpeedBytes;
+            if (seconds > 0 && delta >= 0) {
+                const instant = delta / seconds;
+                this.speed = this.speed > 0 ? (this.speed * 0.65) + (instant * 0.35) : instant;
+            }
+        }
+        this.lastSpeedAt = now;
+        this.lastSpeedBytes = this.uploaded;
+        this.eta = this.speed > 0 ? (this.file.size - this.uploaded) / this.speed : 0;
+        if (onProgress) onProgress(this);
     }
 
     async _loadResumeState() {
         try {
             const response = await fetch(RESUME_ENDPOINT, {
-                method: 'POST',
-                credentials: 'same-origin',
+                method: 'POST', credentials: 'same-origin', cache: 'no-store',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
+                    'Content-Type': 'application/json', 'Accept': 'application/json',
                     'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
                 },
                 body: JSON.stringify({
-                    file_id: this.id,
-                    name: this.file.name,
-                    file_size: this.file.size,
-                    total_chunks: this.totalChunks,
-                    folder_id: this.folderId,
+                    file_id: this.id, name: this.file.name, file_size: this.file.size,
+                    total_chunks: this.totalChunks, folder_id: this.folderId,
                 }),
             });
             let data = null;
             try { data = await response.json(); } catch {}
             if (!response.ok || !data?.success) {
-                const clear = [404, 409, 410].includes(response.status) || Boolean(data?.expired);
-                return { ok: false, clear, error: data?.error || `Reprise impossible (${response.status})` };
+                const notFound = response.status === 404;
+                const clear = [409, 410].includes(response.status) || Boolean(data?.expired);
+                return { ok: false, notFound, clear, error: data?.error || `Reprise impossible (${response.status})` };
             }
-            if (data.complete) return { ok: true, complete: true, received: [] };
-            if (!Array.isArray(data.received_chunks)) {
-                return { ok: false, clear: false, error: 'Réponse de reprise invalide' };
-            }
-            const received = data.received_chunks.filter(index => Number.isInteger(index)
-                && index >= 0 && index < this.totalChunks);
-            return { ok: true, complete: false, received };
+            if (data.complete) return { ok: true, complete: true, state: 'complete', received: [] };
+            if (!Array.isArray(data.received_chunks)) return { ok: false, error: 'Réponse de reprise invalide' };
+            const received = data.received_chunks.filter(chunk => chunk && Number.isInteger(chunk.index)
+                && chunk.index >= 0 && chunk.index < this.totalChunks && /^[a-f0-9]{64}$/.test(String(chunk.sha256)));
+            return { ok: true, complete: false, state: data.state || 'receiving', error: data.error || '', received };
         } catch (error) {
-            return { ok: false, clear: false, error: 'Réseau : ' + (error.message || 'reprise indisponible') };
+            return { ok: false, error: 'Réseau : ' + (error.message || 'reprise indisponible') };
         }
     }
 
-    async _sendChunk(index) {
+    async _sendChunk(index, onProgress) {
         const start = index * CHUNK_SIZE;
-        const end   = Math.min(start + CHUNK_SIZE, this.file.size);
+        const end = Math.min(start + CHUNK_SIZE, this.file.size);
         const chunkData = this.file.slice(start, end);
-
-        // Envoi binaire pur avec métadonnées dans les headers
-        const headers = {
-            'X-Chunk-Index': index,
-            'X-Total-Chunks': this.totalChunks,
-            'X-File-Name': encodeURIComponent(this.file.name),
-            'X-File-Id': this.id,
-            'X-Folder-Id': this.folderId,
-            'X-File-Size': this.file.size,
-            'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
-            'Content-Type': 'application/octet-stream',
-        };
-
+        let chunkHash;
         try {
-            this.abortController = new AbortController();
-            const res = await fetch(ENDPOINT, {
-                method: 'POST',
-                body: chunkData,
-                headers: headers,
-                signal: this.abortController.signal,
-            });
-            this.abortController = null;
+            chunkHash = await this._digest(chunkData);
+        } catch {
+            return { ok: false, fatal: true, error: 'Le navigateur ne peut pas calculer le hash SHA-256.' };
+        }
+        return new Promise(resolve => {
+            const xhr = new XMLHttpRequest();
+            this.abortRequests.add(xhr);
+            xhr.open('POST', ENDPOINT, true);
+            xhr.withCredentials = true;
+            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+            xhr.setRequestHeader('X-Chunk-Index', String(index));
+            xhr.setRequestHeader('X-Total-Chunks', String(this.totalChunks));
+            xhr.setRequestHeader('X-File-Name', encodeURIComponent(this.file.name));
+            xhr.setRequestHeader('X-File-Id', this.id);
+            xhr.setRequestHeader('X-Folder-Id', String(this.folderId));
+            xhr.setRequestHeader('X-File-Size', String(this.file.size));
+            xhr.setRequestHeader('X-Chunk-Sha256', chunkHash);
+            xhr.setRequestHeader('X-CSRF-Token', document.querySelector('meta[name="csrf-token"]')?.content || '');
+            xhr.upload.onprogress = event => {
+                if (event.lengthComputable) {
+                    this.activeChunkBytes.set(index, Math.min(event.loaded, end - start));
+                    this._updateProgress(onProgress);
+                }
+            };
+            xhr.onload = () => {
+                this.abortRequests.delete(xhr);
+                this.activeChunkBytes.delete(index);
+                let data = null;
+                try { data = JSON.parse(xhr.responseText || '{}'); } catch {}
+                if (xhr.status >= 200 && xhr.status < 300 && data?.success) {
+                    resolve({ ok: true, data });
+                    return;
+                }
+                const error = data?.error || `Erreur serveur (${xhr.status})`;
+                resolve({ ok: false, error, fatal: [400, 401, 403, 404, 409, 410, 413, 415, 422].includes(xhr.status) });
+            };
+            xhr.onerror = () => {
+                this.abortRequests.delete(xhr);
+                this.activeChunkBytes.delete(index);
+                resolve({ ok: false, error: 'Connexion interrompue. Nouvelle tentative…', fatal: false });
+            };
+            xhr.onabort = () => {
+                this.abortRequests.delete(xhr);
+                this.activeChunkBytes.delete(index);
+                resolve({ ok: false, error: 'Transfert interrompu', fatal: this.status !== 'cancelled' });
+            };
+            xhr.send(chunkData);
+        });
+    }
 
-            if (!res.ok) {
-                let msg = 'Erreur serveur (' + res.status + ')';
-                try {
-                    const errData = await res.json();
-                    if (errData.error) msg = errData.error;
-                } catch {}
-                return { ok: false, error: msg, fatal: [400, 403, 413, 429, 503].includes(res.status) };
-            }
-
-            const data = await res.json();
-
-            if (!data.success) {
-                return { ok: false, error: data.error || 'Erreur inconnue', fatal: true };
-            }
-
-            return { ok: true, data };
-        } catch (e) {
-            this.abortController = null;
-            if (this.status === 'cancelled' || e.name === 'AbortError') {
-                return { ok: false, error: 'Transfert interrompu', fatal: true };
-            }
-            return { ok: false, error: 'Réseau : ' + e.message, fatal: false };
+    async _waitForFinalization(onProgress) {
+        while (this.status === 'finalizing') {
+            try {
+                const response = await fetch(PROGRESS_ENDPOINT, {
+                    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                    headers: {
+                        'Content-Type': 'application/json', 'Accept': 'application/json',
+                        'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                    },
+                    body: JSON.stringify({ file_id: this.id }),
+                });
+                const data = await response.json();
+                if ([401, 403, 404, 410].includes(response.status)) {
+                    this.status = 'error';
+                    this.error = data?.error || 'Le transfert a expiré. Sélectionnez à nouveau le fichier.';
+                    forgetResumeTransfer(this.id);
+                    onProgress(this);
+                    return;
+                }
+                if (response.ok && data?.success) {
+                    if (data.complete) {
+                        this.status = 'done';
+                        this.progress = 100;
+                        forgetResumeTransfer(this.id);
+                        onProgress(this);
+                        return;
+                    }
+                    if (data.state === 'failed') {
+                        this.status = 'error';
+                        this.error = data.error || 'La finalisation a échoué.';
+                        forgetResumeTransfer(this.id);
+                        onProgress(this);
+                        return;
+                    }
+                    if (data.state === 'cancelled') {
+                        this.status = 'cancelled';
+                        onProgress(this);
+                        return;
+                    }
+                    this.progress = Math.max(90, Math.min(99, Number(data.progress) || 90));
+                    this.error = null;
+                    onProgress(this);
+                }
+            } catch {}
+            await new Promise(resolve => setTimeout(resolve, 1500));
         }
     }
 
     cancel() {
         this.status = 'cancelled';
-        if (this.abortController) this.abortController.abort();
+        for (const xhr of this.abortRequests) xhr.abort();
+        this.abortRequests.clear();
+        if (this.id) {
+            fetch(CANCEL_ENDPOINT, {
+                method: 'POST', credentials: 'same-origin', keepalive: true,
+                headers: {
+                    'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                },
+                body: JSON.stringify({ file_id: this.id }),
+            }).catch(() => {});
+        }
     }
 }
 
@@ -334,6 +442,7 @@ class UploadQueue {
             return null;
         }
         const resumeSession = findResumeTransfer(file);
+        if (resumeSession && this.items.some(item => item.id === resumeSession.id)) return null;
         const item = new UploadItem(file, this.items.length, folderId, resumeSession);
         this.items.push(item);
         return item;
@@ -378,20 +487,23 @@ class UploadQueue {
     }
 
     cancelAll() {
-        this.items.forEach(i => { if (i.status === 'uploading' || i.status === 'pending') i.cancel(); });
+        this.items.forEach(item => {
+            if (['uploading', 'finalizing', 'pending'].includes(item.status)) item.cancel();
+        });
     }
 
     get globalProgress() {
         const active = this.items.filter(i => i.status !== 'cancelled');
         if (active.length === 0) return { pct: 0, uploaded: 0, total: 0, speed: 0, done: 0, errors: 0 };
-        const total = active.reduce((s, i) => s + i.file.size, 0);
-        const uploaded = active.reduce((s, i) => s + i.uploaded, 0);
-        const speed = active.filter(i => i.status === 'uploading').reduce((s, i) => s + i.speed, 0);
+        const total = active.reduce((sum, item) => sum + item.file.size, 0);
+        const weightedProgress = active.reduce((sum, item) => sum + (item.file.size * item.progress / 100), 0);
+        const uploaded = active.reduce((sum, item) => sum + item.uploaded, 0);
+        const speed = active.filter(i => i.status === 'uploading').reduce((sum, item) => sum + item.speed, 0);
         return {
-            pct: total > 0 ? (uploaded / total) * 100 : 0,
+            pct: total > 0 ? (weightedProgress / total) * 100 : 0,
             uploaded, total, speed,
-            done: active.filter(i => i.status === 'done').length,
-            errors: active.filter(i => i.status === 'error').length,
+            done: active.filter(item => item.status === 'done').length,
+            errors: active.filter(item => item.status === 'error').length,
             total_files: active.length,
         };
     }
@@ -634,11 +746,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const ext = fileExt(item.file.name);
             const icon = fileIcon(ext);
             const statusBadge = statusHTML(item);
-            const progressBar = item.status === 'uploading' || item.status === 'done'
+            const progressBar = item.status === 'uploading' || item.status === 'finalizing' || item.status === 'done'
                 ? `<div class="progress-modern" style="height:4px;margin-top:6px;"><div class="progress-bar-modern" style="width:${item.progress.toFixed(1)}%"></div></div>`
                 : '';
             const meta = item.status === 'uploading'
                 ? `<span class="upload-meta">${fmtBytes(item.uploaded)} / ${fmtBytes(item.file.size)} · ${fmtSpeed(item.speed)} · ${fmtETA(item.eta)}</span>`
+                : item.status === 'finalizing'
+                ? `<span class="upload-meta">Morceaux reçus · Vérification MIME et chiffrement (${item.progress.toFixed(1)} %)</span>`
                 : item.status === 'done'
                 ? `<span class="upload-meta" style="color:var(--success);">${fmtBytes(item.file.size)} · Terminé</span>`
                 : item.status === 'error'
@@ -669,6 +783,7 @@ document.addEventListener('DOMContentLoaded', () => {
         switch (item.status) {
             case 'pending':    return '<span class="badge-modern badge-primary"><i class="bi bi-clock"></i></span>';
             case 'uploading':  return '<span class="badge-modern badge-warning"><i class="bi bi-arrow-repeat spin"></i></span>';
+            case 'finalizing': return '<span class="badge-modern badge-warning" title="Vérification et chiffrement"><i class="bi bi-shield-lock spin"></i></span>';
             case 'done':       return '<span class="badge-modern badge-success"><i class="bi bi-check-lg"></i></span>';
             case 'error':      return '<span class="badge-modern badge-danger"><i class="bi bi-exclamation-triangle"></i></span>';
             case 'cancelled':  return '<span class="badge-modern" style="background:var(--light-3);color:var(--text-muted);"><i class="bi bi-slash-circle"></i></span>';
@@ -704,9 +819,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const pct = g.pct.toFixed(1) + '%';
             globalBar.style.width = pct;
             globalPercent.textContent = pct;
-            globalLabel.textContent = g.done + g.errors < g.total_files
-                ? `Envoi en cours (${g.done + g.errors}/${g.total_files})...`
-                : 'Finalisation...';
+            globalLabel.textContent = queue.items.some(item => item.status === 'finalizing')
+                ? 'Vérification MIME et chiffrement…'
+                : g.done + g.errors < g.total_files
+                ? `Envoi en cours (${g.done + g.errors}/${g.total_files})…`
+                : 'Finalisation…';
             globalInfo.textContent = `${fmtBytes(g.uploaded)} / ${fmtBytes(g.total)} · ${fmtSpeed(g.speed)}`;
             render();
         });
@@ -752,7 +869,7 @@ document.addEventListener('DOMContentLoaded', () => {
         cancelBtn.style.display = 'none';
         uploadBtn.style.display = '';
         globalLabel.textContent = 'Annulé';
-        showToast('Upload interrompu. Vous pouvez le reprendre pendant cinq minutes.', 'info');
+        showToast('Upload interrompu. Vous pouvez le reprendre pendant 24 heures.', 'info');
         render();
     });
 

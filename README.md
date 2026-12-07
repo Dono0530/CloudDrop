@@ -5,7 +5,7 @@ CloudDrop est une application auto-hébergée de dépôt, d’organisation et de
 ## Fonctionnalités
 
 - Comptes avec inscription ouverte, profil complet (photo privée, stockage, statistiques et sécurité) et connexion protégée contre les tentatives répétées.
-- Téléversement découpé en morceaux de 10 Mo, jusqu’à 100 Go par fichier et 100 Go cumulés par compte, extensions autorisées avec contrôle MIME et deux transferts simultanés par compte.
+- Téléversement reprenable en morceaux chiffrés de 8 Mio, jusqu’à 100 Go par fichier et 100 Go cumulés par compte, extensions autorisées avec contrôle MIME et deux fichiers simultanés par compte.
 - Les fichiers restent privés. Seuls leur propriétaire, les personnes auxquelles le dossier a été partagé et les détenteurs d’un lien valide peuvent les lire. Les administrateurs n’ont pas accès au contenu.
 - Dossiers personnels et partages nominatifs entre comptes CloudDrop. Un partage donne accès en lecture seule ou en lecture et écriture ; il s’étend aux sous-dossiers.
 - Gestion de ses liens de partage de fichiers : durée, mot de passe, nombre maximal de téléchargements, aperçu, historique et révocation.
@@ -20,7 +20,7 @@ Les fichiers ne sont pas publiés sur l’accueil et ne sont pas accessibles san
 - MySQL 8.0 ou plus récent.
 - Apache avec `mod_rewrite`, `mod_headers` et `AllowOverride All`. Nginx est possible, mais doit recevoir les règles de protection équivalentes.
 - HTTPS pour toute installation accessible depuis Internet.
-- Espace disque et limites d’hébergement compatibles avec les téléversements. Chaque requête d’upload contient un morceau de 10 Mo.
+- Espace disque et limites d’hébergement compatibles avec les téléversements. Chaque requête d’upload contient un morceau de 8 Mio.
 
 ## Installation neuve
 
@@ -63,18 +63,70 @@ Le mot de passe doit comporter au moins 12 caractères et au plus 72 octets. Le 
 
 ### 5. Préparer le stockage
 
-Le processus PHP doit pouvoir écrire dans `uploads/`, `uploads/temp/` et `uploads/avatars/`. Le stockage reste dans ces dossiers et les règles Apache bloquent l’accès HTTP direct. Les photos de profil sont servies via `php/avatar.php` aux comptes connectés, sans URL directe vers le fichier stocké. Attribuez leur propriétaire au compte du serveur web et n’accordez pas d’écriture à tous les utilisateurs. Par exemple, adaptez ces commandes à l’hébergeur :
+Le stockage doit être hors de la racine du site. Configurez `UPLOAD_DIR` et `TEMP_DIR` comme dans `config/config.example.php` et donnez accès uniquement au compte PHP. Avec mod_php, le compte est généralement `apache`; avec PHP-FPM, vérifiez `user` et `group` dans `/etc/php82/php-fpm.d/www.conf`. Les photos de profil sont également hors du webroot et servies par `php/avatar.php` après contrôle de session :
 
 ~~~bash
-mkdir -p uploads/temp uploads/avatars
-chmod 750 uploads uploads/temp uploads/avatars
+doas mkdir -p /var/lib/clouddrop/files/avatars /var/lib/clouddrop/temp
+doas chown -R apache:apache /var/lib/clouddrop
+doas chmod 700 /var/lib/clouddrop /var/lib/clouddrop/files /var/lib/clouddrop/files/avatars /var/lib/clouddrop/temp
 ~~~
+
+Sur une installation existante, mettez à jour les définitions déjà présentes dans `config/config.php` : `UPLOAD_DIR` doit pointer vers `/var/lib/clouddrop/files/`, `TEMP_DIR` vers `/var/lib/clouddrop/temp/`, `AVATAR_DIR` vers `/var/lib/clouddrop/files/avatars/`, `CHUNK_SIZE` doit valoir `8388608`, `UPLOAD_CHUNK_CONCURRENCY` doit valoir `2`, `UPLOAD_RESUME_TTL` doit valoir `86400`, et `ENCRYPTION_REQUIRED` doit être activé avec `ENCRYPTION_KEY_FILE` configuré. Conservez les limites de 100 Go par fichier et par compte et la limite de deux fichiers simultanés. Copiez les fichiers existants avant de redémarrer l’application ; gardez les noms de stockage inchangés pour que les références de la base continuent de fonctionner :
+
+~~~bash
+doas mkdir -p /var/lib/clouddrop/files/avatars /var/lib/clouddrop/temp
+doas apk add rsync
+doas rsync -a --exclude='/temp/' --exclude='/.htaccess' uploads/ /var/lib/clouddrop/files/
+doas chown -R apache:apache /var/lib/clouddrop
+doas chmod 700 /var/lib/clouddrop /var/lib/clouddrop/files /var/lib/clouddrop/files/avatars /var/lib/clouddrop/temp
+~~~
+
+Remplacez `apache:apache` par le compte effectif du processus PHP-FPM, si nécessaire. Vérifiez la copie et les droits avant de retirer l’ancien répertoire `uploads/`. La clé maître existante doit rester disponible et lisible uniquement par le processus PHP.
 
 ### 6. Configurer le serveur et les limites PHP
 
 Pointez le domaine vers la racine du projet, activez HTTPS et vérifiez que les règles `.htaccess` s’appliquent. Les fichiers déposés ne doivent jamais être exécutés ni accessibles directement.
 
-Le fichier `php/.user.ini` prévoit 12 Mo par requête pour accepter un morceau de 10 Mo. Certains hébergeurs ou proxys ont aussi leur propre limite de requête ; réglez-la au-dessus de 10 Mo. Pour Nginx, bloquez directement l’accès aux répertoires `uploads/`, `config/` et `includes/`, aux fichiers sensibles et à tout dépôt Git.
+Le fichier `php/.user.ini` prévoit 16 Mo par requête pour accepter un morceau de 8 Mio avec une marge. Les blocs sont écrits en flux et l’assemblage/chiffrement est réalisé par un script CLI planifié, afin que le dernier bloc ne déclenche pas une réponse de plusieurs minutes via Cloudflare. Sur Apache, gardez `TimeOut` à au moins 120 secondes et vérifiez que `LimitRequestBody` autorise 16 Mio. Ajoutez aussi cette règle dans la configuration Apache, même si le chemin n’est normalement pas routable :
+
+Sur Alpine, installez Fileinfo pour la même version PHP que le serveur web et la CLI. Par exemple, pour PHP 8.4 :
+
+~~~bash
+doas apk add php84-fileinfo
+php84 -m | grep -i '^fileinfo$'
+~~~
+
+Pour PHP 8.2, remplacez par `php82-fileinfo` et `php82`. Redémarrez PHP-FPM et Apache après l’installation, puis vérifiez que Fileinfo est actif dans les deux SAPI.
+
+~~~bash
+doas rc-service php-fpm84 restart
+doas rc-service apache2 restart
+~~~
+
+Pour PHP 8.2, utilisez le service `php-fpm82`. Avec mod_php, redémarrez seulement Apache.
+
+~~~apache
+TimeOut 120
+<Directory "/var/lib/clouddrop">
+    Require all denied
+    Options -Indexes -ExecCGI
+    <IfModule mod_php.c>
+        php_admin_flag engine off
+    </IfModule>
+</Directory>
+<Directory "/var/www/clouddrop/php">
+    LimitRequestBody 16777216
+    <IfModule mod_php.c>
+        php_admin_value upload_max_filesize 16M
+        php_admin_value post_max_size 16M
+        php_admin_value memory_limit 64M
+        php_admin_value max_execution_time 300
+        php_admin_value max_input_time 300
+    </IfModule>
+</Directory>
+~~~
+
+Gardez également le refus HTTP et la désactivation PHP de `uploads/.htaccess` comme secours pour un ancien stockage encore sous le webroot. Pour Nginx, bloquez directement `config/`, `includes/`, `bin/`, `tests/`, `uploads/` et le chemin externe si un alias existe.
 
 ### 7. Première connexion
 
@@ -92,25 +144,26 @@ Le serveur PHP intégré est réservé au développement, pas à l’hébergemen
 
 1. Sauvegardez la base, `config/config.php` et l’ensemble de `uploads/`.
 2. Déployez le code de la version choisie sans remplacer la configuration ni les fichiers déposés.
-3. Avant d’activer le nouveau code, sélectionnez la bonne base et exécutez la migration unique :
+3. Configurez `UPLOAD_DIR`, `TEMP_DIR`, `AVATAR_DIR`, `CHUNK_SIZE=8388608`, `UPLOAD_CHUNK_CONCURRENCY=2`, `UPLOAD_RESUME_TTL=86400`, `ENCRYPTION_REQUIRED=true` et le chemin de la clé maître dans `config/config.php`. Copiez `uploads/` vers `/var/lib/clouddrop/files/` avec les commandes de la section « Préparer le stockage » et vérifiez les droits du compte PHP.
+4. Avant d’activer le nouveau code, sélectionnez la bonne base et exécutez la migration unique :
 
 ~~~bash
 mysql -u UTILISATEUR -p NOM_BASE < config/migrate_all.sql
 ~~~
 
-Puis exécutez la migration dédiée au chiffrement et aux rôles :
+5. Puis exécutez la migration dédiée au chiffrement et aux rôles :
 
 ~~~bash
 mysql -u UTILISATEUR -p NOM_BASE < config/migrations/20261202_encryption_roles.sql
 ~~~
 
-La migration est relançable. Elle couvre les changements de schéma historiques, les bannissements, les contrôles du site, le rôle superadmin, la table de partages nominatifs de dossiers et la photo de profil privée. Avec phpMyAdmin, sélectionnez la base puis importez ce même fichier. Ne lancez pas en parallèle les anciennes migrations individuelles.
+La migration est relançable. Elle couvre les changements de schéma historiques, les bannissements, les contrôles du site, le rôle superadmin, la table de partages nominatifs de dossiers, la photo de profil privée et le type MIME des fichiers. Avec phpMyAdmin, sélectionnez la base puis importez ce même fichier. Ne lancez pas en parallèle les anciennes migrations individuelles.
 
 La migration unifiée rend également privés tous les anciens fichiers publics puis retire le champ de visibilité. Pour une base qui a déjà reçu `migrate_all.sql`, vous pouvez exécuter uniquement `config/migrations/20261201_private_file_sharing.sql`. Sauvegardez la base avant l’exécution ; aucun fichier n’est supprimé.
 
 Le script ciblé `config/migrations/20261201_folder_shares_superadmin.sql` ne met à jour que le rôle superadmin et les partages de dossiers. Utilisez `migrate_all.sql` pour une installation existante qui n’a pas déjà reçu toutes les migrations. Après la migration, `Dono0530` est superadmin si ce compte existe déjà ; utilisez le script de création initiale seulement si le compte n’existe pas.
 
-Une installation neuve importe `config/schema.sql` et n’exécute pas de migration.
+Une installation neuve importe `config/schema.sql` et n’exécute pas de migration. `config/migrate_all.sql` ajoute aussi le champ MIME validé en base; la migration autonome `config/migrations/20261207_upload_mime_type.sql` permet d’appliquer seulement ce changement.
 
 ## Utilisation
 
@@ -121,7 +174,7 @@ Une installation neuve importe `config/schema.sql` et n’exécute pas de migrat
 3. Les fichiers restent privés. Partagez un dossier à un pseudo en lecture ou écriture, ou créez un lien temporaire depuis Fichiers.
 4. Dans Fichiers, ouvrez un dossier pour voir son contenu et ses sous-dossiers. Vous pouvez prévisualiser, télécharger, renommer, déplacer ou supprimer un fichier lorsque vos droits le permettent.
 
-CloudDrop accepte par défaut les formats courants de documents, livres numériques, images, audio, vidéo, archives, code source, polices, bases de données et installateurs. Les formats exécutables sur le poste de la personne qui télécharge (`.exe`, `.msi`, `.apk`, scripts, etc.) sont autorisés comme fichiers privés mais sont toujours diffusés en pièce jointe : ils ne reçoivent jamais d’aperçu ni de type HTTP exécutable. Les formats interprétables par un serveur (`.php`, `.phar`, `.cgi`, `.asp`, `.jsp` et variantes) restent systématiquement refusés. Le type réel est vérifié par `finfo`, les doubles extensions sont contrôlées et les fichiers restent hors accès HTTP direct.
+CloudDrop accepte les formats courants de documents, livres numériques, images, audio, vidéo, archives, sources compilées, polices et bases de données. Les scripts interprétés, exécutables, installateurs et documents Office avec macros (`.php`, `.phar`, `.sh`, `.py`, `.js`, `.exe`, `.msi`, `.apk`, `.jar`, `.xlsm` et variantes) sont refusés, y compris derrière une double extension. `finfo` contrôle le fichier assemblé avant chiffrement. Le type validé est enregistré en base et réutilisé au téléchargement avec `Content-Disposition: attachment` et `X-Content-Type-Options: nosniff`.
 
 ### Partager un dossier avec une personne
 
@@ -195,7 +248,16 @@ Pour réellement masquer l’adresse IP de l’origine, configurez le pare-feu d
 - Le cookie de session est HttpOnly, SameSite=Lax et Secure sous HTTPS. Les sessions expirent après leur durée configurée.
 - Les contrôles d’accès sont vérifiés sur le serveur. Les formulaires qui changent l’état utilisent CSRF et les requêtes SQL utilisent PDO préparé. Les confirmations de mot de passe pour une action sensible sont aussi limitées à 5 essais par IP et 10 essais par compte sur la fenêtre `LOGIN_LOCKOUT_TIME` (15 minutes par défaut).
 - En production, `APP_DEBUG` est désactivé : PHP n’affiche pas les erreurs au visiteur et les écrit dans le journal configuré par l’hébergement.
-- Le quota cumulé par compte est de 100 Go par défaut (`USER_STORAGE_QUOTA`) ; l’écran d’envoi affiche l’espace consommé et restant. Les transferts actifs réservent leur taille dans ce quota. Un upload interrompu peut être repris pendant cinq minutes en sélectionnant à nouveau le même fichier après reconnexion ; les morceaux expirés sont supprimés par `php/maintenance/purge_uploads.php` (CLI uniquement). Planifiez-le toutes les cinq minutes : `*/5 * * * * php84 /var/www/clouddrop/php/maintenance/purge_uploads.php >/dev/null 2>&1`. Les fichiers stockés ne sont pas servis directement. Les aperçus et les téléchargements authentifiés utilisent des types contrôlés, diffusent les gros fichiers en flux et prennent en charge Range. Les liens de partage utilisant un jeton diffusent le fichier en flux avec prise en charge des requêtes Range.
+- Le quota cumulé par compte est de 100 Go par défaut (`USER_STORAGE_QUOTA`) ; l’écran d’envoi affiche l’espace consommé et restant. Les transferts actifs réservent leur taille avant la réception du premier bloc. Une reprise est conservée 24 heures; après rechargement, il faut sélectionner à nouveau le même fichier. Chaque bloc a un SHA-256 vérifié côté serveur, et les blocs repris sont comparés au fichier local. `php/maintenance/finalize_uploads.php` (CLI uniquement) assemble, valide le MIME, chiffre et publie le fichier par renommage atomique. Planifiez la finalisation chaque minute et le nettoyage toutes les cinq minutes, sous le compte PHP :
+
+Le module Fileinfo doit être activé pour PHP dans le serveur web et dans la CLI. Dans `php/.user.ini`, les limites sont réglées à 16 Mo pour `post_max_size` et `upload_max_filesize`, et à 64 Mo pour `memory_limit`; adaptez la configuration PHP-FPM ou mod_php si ce fichier n’est pas chargé par votre SAPI. Le proxy doit autoriser les requêtes de 16 Mo. `CHUNK_SIZE` est fixé à 8 Mio; l’interface et l’API limitent à deux morceaux en cours par fichier et deux fichiers simultanés par compte, soit quatre requêtes de 8 Mio au plus en vol par compte.
+
+~~~cron
+* * * * * php84 /var/www/clouddrop/php/maintenance/finalize_uploads.php >/dev/null 2>&1
+*/5 * * * * php84 /var/www/clouddrop/php/maintenance/purge_uploads.php >/dev/null 2>&1
+~~~
+
+Les fichiers stockés sont chiffrés, hors webroot et jamais servis directement. Les aperçus sont limités aux types sûrs; les téléchargements authentifiés et par lien utilisent le MIME validé en base, diffusent en flux et prennent en charge Range.
 - Apache refuse explicitement l’accès HTTP à `config/`, `includes/`, `bin/`, `tests/` et `uploads/`. Si vous utilisez Nginx, reproduisez ce refus dans le vhost : `location ~ ^/(?:config|includes|bin|tests|uploads)(?:/|$) { deny all; return 404; }`.
 - Bootstrap et Bootstrap Icons sont épinglés à une version et vérifiés par SRI. La CSP autorise encore les scripts inline hérités du projet ; une politique avec nonce nécessitera une harmonisation ultérieure du JavaScript.
 - Stockez les sauvegardes hors du webroot et testez leur restauration. Les fichiers uploadés et les journaux peuvent contenir des données privées.
@@ -206,6 +268,12 @@ Les contrôles statiques sans dépendance s’exécutent avec :
 
 ~~~bash
 node --test tests/static-contracts.test.mjs
+~~~
+
+Les tests de validation MIME nécessitent Fileinfo :
+
+~~~bash
+php tests/upload-policy.test.php
 ~~~
 
 Les tests visuels doivent être effectués sur une instance PHP de test, en clair et en sombre :

@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS files (
     user_id INT NOT NULL,
     file_size BIGINT NOT NULL DEFAULT 0,
     file_extension VARCHAR(20) DEFAULT '',
+    mime_type VARCHAR(127) NOT NULL DEFAULT 'application/octet-stream',
     ip_address VARCHAR(45) DEFAULT '',
     folder_id INT DEFAULT 0,
     uploaded_at DATETIME NOT NULL,

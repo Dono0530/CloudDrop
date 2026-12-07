@@ -50,6 +50,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
         'chunk_size' => CHUNK_SIZE,
         'max_file_size' => MAX_FILE_SIZE,
         'concurrent_limit' => UPLOAD_CONCURRENT_LIMIT,
+        'chunk_concurrency' => UPLOAD_CHUNK_CONCURRENCY,
         'resume_ttl_seconds' => UPLOAD_RESUME_TTL,
         'user_id' => (int)$_SESSION['user_id'],
         'allowed_extensions' => UploadPolicy::allowedExtensions(),
@@ -92,7 +93,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
         <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
         <div>
             <strong>Un envoi interrompu peut être repris.</strong>
-            Sélectionnez à nouveau le même fichier dans les cinq minutes pour reprendre là où il s'est arrêté.
+            Sélectionnez à nouveau le même fichier dans les 24 heures pour reprendre là où il s'est arrêté.
             <button type="button" id="resumeChooseFilesBtn" class="btn-modern btn-ghost btn-sm ms-2">Choisir le même fichier</button>
         </div>
     </div>
@@ -141,7 +142,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <input type="file" id="fileInput" multiple>
                 <i class="bi bi-cloud-arrow-up-fill upload-icon-bi"></i>
                 <div class="upload-text">Glissez vos fichiers ici</div>
-                <div class="upload-hint">Documents, médias, archives, code et installateurs sont acceptés. Les formats à risque sont uniquement téléchargeables. Max 100 Go par fichier.</div>
+                <div class="upload-hint">Documents, médias, archives et formats courants sont acceptés. Scripts et exécutables sont refusés. Max 100 Go par fichier.</div>
                 <button type="button" id="chooseFilesBtn" class="btn-modern btn-outline-modern mt-3">
                     <i class="bi bi-folder2-open" aria-hidden="true"></i> Choisir des fichiers
                 </button>
@@ -186,8 +187,8 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <i class="bi bi-info-circle-fill"></i>
                 <div>
                     <strong>Bon à savoir :</strong>
-                    L'upload se fait par morceaux de 10 Mo. Les fichiers sont uploadés en parallèle (<?= (int)UPLOAD_CONCURRENT_LIMIT ?> simultanés).
-                    Si vous quittez la page, vous avez cinq minutes pour vous reconnecter et sélectionner le même fichier afin de reprendre l'envoi.
+                    L'upload se fait par morceaux chiffrés de 8 Mio, avec deux morceaux envoyés en parallèle par fichier.
+                    Si vous rechargez la page ou perdez la connexion, vous avez 24 heures pour sélectionner le même fichier et reprendre l'envoi.
                 </div>
             </div>
         </div>

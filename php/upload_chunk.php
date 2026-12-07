@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/** Réceptionne un chunk, vérifie les droits et assemble le fichier validé. */
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');
 header('X-Content-Type-Options: nosniff');
@@ -10,339 +9,368 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/UploadPolicy.php';
+require_once __DIR__ . '/../includes/UploadStorage.php';
 require_once __DIR__ . '/../includes/CryptoManager.php';
 
-function upload_response(int $status, array $payload): void {
+function upload_chunk_response(int $status, array $payload): void
+{
     JsonResponse::send($payload, $status);
 }
 
-if (!Auth::isLoggedIn()) upload_response(401, ['success' => false, 'error' => 'Connexion requise']);
+function upload_clean_name(string $name): string
+{
+    $name = basename(str_replace('\\', '/', rawurldecode($name)));
+    $name = trim(preg_replace('/[\\x00-\\x1F\\x7F]/u', '', $name) ?? '');
+    if (function_exists('mb_substr')) return mb_substr($name, 0, 255, 'UTF-8');
+    return preg_replace('/^(.{0,255}).*$/us', '$1', $name) ?? '';
+}
+
+if (!Auth::isLoggedIn()) upload_chunk_response(401, ['success' => false, 'error' => 'Connexion requise']);
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Allow: POST');
-    upload_response(405, ['success' => false, 'error' => 'Méthode non autorisée']);
+    upload_chunk_response(405, ['success' => false, 'error' => 'Méthode non autorisée']);
 }
 if (!Auth::validateCsrf((string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
-    upload_response(403, ['success' => false, 'error' => 'Jeton de sécurité invalide. Rechargez la page.']);
+    upload_chunk_response(403, ['success' => false, 'error' => 'Jeton de sécurité invalide. Rechargez la page.']);
+}
+if (!CryptoManager::isRequired()) {
+    upload_chunk_response(503, ['success' => false, 'error' => 'Le chiffrement des fichiers doit être activé avant les nouveaux envois.']);
+}
+if (!class_exists('finfo')) {
+    upload_chunk_response(503, ['success' => false, 'error' => 'La détection MIME est indisponible sur le serveur.']);
 }
 
 $chunkIndex = filter_var($_SERVER['HTTP_X_CHUNK_INDEX'] ?? null, FILTER_VALIDATE_INT);
 $totalChunks = filter_var($_SERVER['HTTP_X_TOTAL_CHUNKS'] ?? null, FILTER_VALIDATE_INT);
 $fileSize = filter_var($_SERVER['HTTP_X_FILE_SIZE'] ?? null, FILTER_VALIDATE_INT);
-$fileId = strtolower((string)($_SERVER['HTTP_X_FILE_ID'] ?? ''));
 $folderId = filter_var($_SERVER['HTTP_X_FOLDER_ID'] ?? '0', FILTER_VALIDATE_INT);
-$encodedName = (string)($_SERVER['HTTP_X_FILE_NAME'] ?? '');
-$originalName = basename(str_replace('\\', '/', rawurldecode($encodedName)));
-$originalName = trim(preg_replace('/[\\x00-\\x1F\\x7F]/u', '', $originalName) ?? '');
+$fileId = strtolower((string)($_SERVER['HTTP_X_FILE_ID'] ?? ''));
+$originalName = upload_clean_name((string)($_SERVER['HTTP_X_FILE_NAME'] ?? ''));
+$clientHash = strtolower((string)($_SERVER['HTTP_X_CHUNK_SHA256'] ?? ''));
+$nameInfo = UploadPolicy::validateName($originalName);
 
 if ($chunkIndex === false || $totalChunks === false || $fileSize === false || $folderId === false
-    || !preg_match('/^[a-f0-9]{32}$/D', $fileId)
-    || $originalName === '' || !preg_match('//u', $originalName)
-    || strlen($originalName) > 1020
-) {
-    upload_response(400, ['success' => false, 'error' => 'Données de fichier invalides']);
+    || !preg_match('/^[a-f0-9]{32,64}$/D', $fileId)
+    || $originalName === '' || !preg_match('//u', $originalName) || strlen($originalName) > 1020
+    || !is_array($nameInfo) || !preg_match('/^[a-f0-9]{64}$/D', $clientHash)) {
+    upload_chunk_response(400, ['success' => false, 'error' => 'Nom ou paramètres de fichier invalides']);
 }
 if ($fileSize < 1 || $fileSize > MAX_FILE_SIZE || $totalChunks < 1
     || $totalChunks !== (int)ceil($fileSize / CHUNK_SIZE)
     || $totalChunks > (int)ceil(MAX_FILE_SIZE / CHUNK_SIZE)
     || $chunkIndex < 0 || $chunkIndex >= $totalChunks || $folderId < 0) {
-    upload_response(400, ['success' => false, 'error' => 'Taille ou découpage du fichier invalide']);
-}
-if (function_exists('mb_substr')) {
-    $originalName = mb_substr($originalName, 0, 255, 'UTF-8');
-} else {
-    $originalName = preg_replace('/^(.{0,255}).*$/us', '$1', $originalName) ?? '';
-}
-if ($originalName === '') upload_response(400, ['success' => false, 'error' => 'Nom de fichier invalide']);
-
-$extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
-$segments = array_slice(explode('.', strtolower($originalName)), 1);
-foreach ($segments as $segment) {
-    if (UploadPolicy::isForbiddenExtension($segment)) {
-        upload_response(403, ['success' => false, 'error' => 'Type de fichier non autorisé']);
-    }
-}
-if (!UploadPolicy::extensionAllowed($extension)) {
-    upload_response(403, ['success' => false, 'error' => 'Type de fichier non autorisé']);
+    upload_chunk_response(400, ['success' => false, 'error' => 'Taille ou découpage du fichier invalide']);
 }
 $expectedChunkSize = min(CHUNK_SIZE, $fileSize - ($chunkIndex * CHUNK_SIZE));
-$rawBody = file_get_contents('php://input', false, null, 0, CHUNK_SIZE + 1);
-if (!is_string($rawBody) || strlen($rawBody) !== $expectedChunkSize) {
-    upload_response(400, ['success' => false, 'error' => 'Taille de morceau invalide']);
+$contentLength = filter_var($_SERVER['CONTENT_LENGTH'] ?? null, FILTER_VALIDATE_INT);
+if ($contentLength !== false && $contentLength !== null && $contentLength !== $expectedChunkSize) {
+    upload_chunk_response(400, ['success' => false, 'error' => 'Taille de morceau invalide']);
 }
 
 $userId = (int)$_SESSION['user_id'];
 $fm = new FileManager();
 if ($folderId > 0 && !$fm->canWriteFolder($folderId, $userId)) {
-    upload_response(403, ['success' => false, 'error' => 'Dossier non autorisé']);
+    upload_chunk_response(403, ['success' => false, 'error' => 'Dossier non autorisé']);
 }
 
-$uploadDir = rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-$tempDir = rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-foreach ([$uploadDir, $tempDir] as $directory) {
-    if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
-        upload_response(500, ['success' => false, 'error' => 'Stockage indisponible']);
-    }
+try {
+    UploadStorage::ensureDirectories();
+    $paths = UploadStorage::paths($userId, $fileId);
+} catch (Throwable $e) {
+    error_log('CloudDrop upload storage unavailable: ' . $e->getMessage());
+    upload_chunk_response(503, ['success' => false, 'error' => 'Stockage sécurisé indisponible']);
 }
-@chmod($tempDir, 0700);
-$tempPrefix = $tempDir . $userId . '_' . $fileId . '_';
-$metaPath = $tempDir . $userId . '_' . $fileId . '.meta';
-$donePath = $tempDir . $userId . '_' . $fileId . '.done';
-$lockPath = $tempDir . $userId . '.lock';
-if (is_link($lockPath) || is_link($metaPath) || is_link($donePath)) {
-    upload_response(500, ['success' => false, 'error' => 'Stockage temporaire invalide']);
-}
-$lockHandle = fopen($lockPath, 'c');
-if ($lockHandle === false || !flock($lockHandle, LOCK_EX)) {
-    if (is_resource($lockHandle)) fclose($lockHandle);
-    upload_response(503, ['success' => false, 'error' => 'Transfert temporairement indisponible']);
+if (is_link($paths['meta']) || is_link($paths['done']) || is_link($paths['cancel'])) {
+    upload_chunk_response(500, ['success' => false, 'error' => 'Stockage temporaire invalide']);
 }
 
-$now = time();
-foreach (glob($tempDir . $userId . '_*.meta') ?: [] as $staleMeta) {
-    if (is_file($staleMeta) && !is_link($staleMeta) && $now - (int)filemtime($staleMeta) > UPLOAD_RESUME_TTL) {
-        $base = substr($staleMeta, 0, -5);
-        foreach (glob($base . '_*') ?: [] as $staleChunk) {
-            if (is_file($staleChunk) && !is_link($staleChunk)) @unlink($staleChunk);
-        }
-        @unlink($staleMeta);
-    }
-}
-foreach (glob($tempDir . $userId . '_*.done') ?: [] as $staleDone) {
-    if (is_file($staleDone) && !is_link($staleDone) && $now - (int)filemtime($staleDone) > UPLOAD_RESUME_TTL) @unlink($staleDone);
-}
 $transferData = [
     'file_size' => $fileSize,
     'total_chunks' => $totalChunks,
     'folder_id' => $folderId,
-    // Le fichier .meta reste sur disque pendant l'upload : il ne conserve pas le nom en clair.
     'original_name_hash' => hash('sha256', $originalName),
 ];
-$uploadCryptoContext = 'upload:' . $userId . ':' . $fileId;
-$encryptionRequired = CryptoManager::isRequired();
-if (is_file($donePath)) {
-    $done = json_decode((string)file_get_contents($donePath), true);
-    flock($lockHandle, LOCK_UN);
-    fclose($lockHandle);
-    if (is_array($done) && ($done['transfer'] ?? null) === $transferData && is_array($done['response'] ?? null)) {
-        upload_response(200, $done['response']);
-    }
-    upload_response(409, ['success' => false, 'error' => 'Identifiant de transfert déjà utilisé']);
-}
+$uploadContext = 'upload:' . $userId . ':' . $fileId;
+$userLock = UploadStorage::lock($paths['user_lock']);
+if ($userLock === false) upload_chunk_response(503, ['success' => false, 'error' => 'Transfert temporairement indisponible']);
 
-if (is_file($metaPath)) {
-    $meta = json_decode((string)file_get_contents($metaPath), true);
-    if (!is_array($meta) || ($meta['transfer'] ?? null) !== $transferData) {
-        flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
-        upload_response(409, ['success' => false, 'error' => 'Les paramètres du transfert ont changé']);
-    }
-} else {
-    $activeMetaPaths = array_values(array_filter(
-        glob($tempDir . $userId . '_*.meta') ?: [],
-        static fn(string $path): bool => is_file($path) && !is_link($path)
-    ));
-    if (count($activeMetaPaths) >= UPLOAD_CONCURRENT_LIMIT) {
-        flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
-        upload_response(429, ['success' => false, 'error' => 'Nombre maximal de transferts simultanés atteint']);
-    }
-
-    $reservedBytes = 0;
-    foreach ($activeMetaPaths as $activeMetaPath) {
-        $activeMetaJson = @file_get_contents($activeMetaPath, false, null, 0, 8192);
-        $activeMeta = is_string($activeMetaJson) ? json_decode($activeMetaJson, true) : null;
-        $reservedSize = is_array($activeMeta)
-            ? filter_var($activeMeta['transfer']['file_size'] ?? null, FILTER_VALIDATE_INT)
-            : false;
-        if ($reservedSize !== false && $reservedSize > 0 && $reservedSize <= MAX_FILE_SIZE) {
-            $reservedBytes += $reservedSize;
-        }
-    }
-    $usedBytes = $fm->getUserStorageUsage($userId);
-    if ($usedBytes + $reservedBytes + $fileSize > USER_STORAGE_QUOTA) {
-        flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
-        upload_response(413, [
-            'success' => false,
-            'error' => 'Quota de stockage atteint (' . FileManager::formatBytes(USER_STORAGE_QUOTA) . '). Supprimez des fichiers avant d’en envoyer d’autres.',
-        ]);
-    }
-
-    // Le stockage par chunks conserve temporairement l'envoi complet avant
-    // de créer le fichier final. Refuser avant le premier octet évite un
-    // transfert partiel et des erreurs d'écriture peu compréhensibles.
-    $temporaryBytes = $fileSize + ($encryptionRequired ? (36 * $totalChunks) : 0);
-    $finalBytes = $fileSize + ($encryptionRequired
-        ? (32 + (16 * (int)ceil($fileSize / ENCRYPTION_BLOCK_SIZE)))
-        : 0);
-    $requiredBytes = $temporaryBytes + $finalBytes + 1048576;
-    $freeBytes = disk_free_space($tempDir);
-    if ($freeBytes === false || $freeBytes < $requiredBytes) {
-        flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
-        upload_response(507, [
-            'success' => false,
-            'error' => 'Espace disque insuffisant pour ce transfert. Libérez au moins ' . FileManager::formatBytes($requiredBytes) . ' sur le serveur.',
-        ]);
-    }
-
-    $meta = ['created_at' => $now, 'transfer' => $transferData];
-    if ($encryptionRequired) {
-        $uploadKey = CryptoManager::newDataKey($uploadCryptoContext);
-        $meta['crypto'] = ['wrapped_dek' => $uploadKey['wrapped_dek'], 'version' => 1];
-    }
-    if (file_put_contents($metaPath, json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), LOCK_EX) === false) {
-        flock($lockHandle, LOCK_UN);
-        fclose($lockHandle);
-        upload_response(500, ['success' => false, 'error' => 'Impossible de préparer le transfert']);
-    }
-    @chmod($metaPath, 0600);
-}
-if (!touch($metaPath)) {
-    flock($lockHandle, LOCK_UN);
-    fclose($lockHandle);
-    upload_response(500, ['success' => false, 'error' => 'Impossible de renouveler la réservation du transfert']);
-}
-flock($lockHandle, LOCK_UN);
-fclose($lockHandle);
-
-$temporaryDek = null;
-if ($encryptionRequired) {
-    $wrappedTemporaryDek = $meta['crypto']['wrapped_dek'] ?? null;
-    if (!is_string($wrappedTemporaryDek) || $wrappedTemporaryDek === '') {
-        upload_response(500, ['success' => false, 'error' => 'Métadonnées de chiffrement du transfert invalides']);
-    }
-    try {
-        $temporaryDek = CryptoManager::unwrapDataKey($wrappedTemporaryDek, $uploadCryptoContext);
-    } catch (Throwable $e) {
-        error_log('CloudDrop upload temporary key failure: ' . $e->getMessage());
-        upload_response(500, ['success' => false, 'error' => 'Clé de chiffrement du transfert indisponible']);
-    }
-}
-
-$tempFile = $tempPrefix . $chunkIndex;
-$chunkPayload = $encryptionRequired
-    ? CryptoManager::encryptTemporaryChunk($rawBody, (string)$temporaryDek, $uploadCryptoContext, (int)$chunkIndex)
-    : $rawBody;
-$freeBytes = disk_free_space($tempDir);
-if ($freeBytes === false || $freeBytes < strlen($chunkPayload) + 1048576) {
-    upload_response(507, ['success' => false, 'error' => 'Espace disque insuffisant pour enregistrer ce morceau. Libérez de l’espace puis réessayez.']);
-}
-if (file_put_contents($tempFile, $chunkPayload, LOCK_EX) !== strlen($chunkPayload)) {
-    upload_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du morceau']);
-}
-@chmod($tempFile, 0600);
-// La date de l'envoi effectif sert de référence pour la fenêtre de reprise.
-if (!touch($metaPath)) {
-    upload_response(500, ['success' => false, 'error' => 'Impossible de renouveler la réservation du transfert']);
-}
-if ($chunkIndex !== $totalChunks - 1) {
-    upload_response(200, ['success' => true, 'complete' => false, 'chunkIndex' => $chunkIndex]);
-}
-
-for ($i = 0; $i < $totalChunks; $i++) {
-    $chunkPath = $tempPrefix . $i;
-    if (!is_file($chunkPath) || is_link($chunkPath)) {
-        upload_response(400, ['success' => false, 'error' => 'Morceaux manquants (morceau ' . $i . ')']);
-    }
-}
-$realUploadDir = realpath($uploadDir);
-if ($realUploadDir === false) upload_response(500, ['success' => false, 'error' => 'Stockage indisponible']);
-$realUploadDir .= DIRECTORY_SEPARATOR;
-$storageName = bin2hex(random_bytes(32)) . ($extension !== '' ? '.' . $extension : '');
-$finalPath = $realUploadDir . $storageName;
-$finalBytes = $fileSize + ($encryptionRequired
-    ? (32 + (16 * (int)ceil($fileSize / ENCRYPTION_BLOCK_SIZE)))
-    : 0);
-$freeBytes = disk_free_space($realUploadDir);
-if ($freeBytes === false || $freeBytes < $finalBytes + 1048576) {
-    upload_response(507, ['success' => false, 'error' => 'Espace disque insuffisant pour finaliser le fichier. Libérez de l’espace puis relancez le transfert.']);
-}
-$written = 0;
-$assemblyFailed = false;
-$plainSample = '';
-$fileCrypto = null;
-$encryptedWriter = null;
+$meta = null;
 try {
-    if ($encryptionRequired) {
-        $fileCrypto = CryptoManager::newDataKey('file:' . $storageName);
-        $encryptedWriter = CryptoManager::createWriter($finalPath, $fileCrypto['dek'], $fileSize);
+    if (is_file($paths['done'])) {
+        $done = UploadStorage::readJson($paths['done']);
+        flock($userLock, LOCK_UN);
+        fclose($userLock);
+        if (is_array($done) && ($done['transfer'] ?? null) === $transferData && is_array($done['response'] ?? null)) {
+            upload_chunk_response(200, $done['response']);
+        }
+        upload_chunk_response(409, ['success' => false, 'error' => 'Identifiant de transfert déjà utilisé']);
+    }
+
+    if (is_file($paths['meta'])) {
+        $meta = UploadStorage::readJson($paths['meta']);
+        if (!is_array($meta) || ($meta['transfer'] ?? null) !== $transferData) {
+            flock($userLock, LOCK_UN);
+            fclose($userLock);
+            upload_chunk_response(409, ['success' => false, 'error' => 'Les paramètres du transfert ont changé']);
+        }
+        $state = (string)($meta['state'] ?? '');
+        if ($state === 'failed' || $state === 'cancelled' || is_file($paths['cancel'])) {
+            flock($userLock, LOCK_UN);
+            fclose($userLock);
+            upload_chunk_response(410, ['success' => false, 'error' => (string)($meta['error'] ?? 'Transfert interrompu')]);
+        }
+        if ($state !== 'receiving') {
+            flock($userLock, LOCK_UN);
+            fclose($userLock);
+            upload_chunk_response(200, ['success' => true, 'complete' => false, 'processing' => true, 'chunkIndex' => $chunkIndex]);
+        }
     } else {
-        $finalFile = fopen($finalPath, 'xb');
-        if ($finalFile === false) throw new RuntimeException('Impossible de créer le fichier final');
-    }
-    @chmod($finalPath, 0600);
-} catch (Throwable $e) {
-    error_log('CloudDrop upload final encryption setup failed: ' . $e->getMessage());
-    upload_response(500, ['success' => false, 'error' => 'Impossible de préparer le stockage chiffré']);
-}
-for ($i = 0; $i < $totalChunks; $i++) {
-    $chunkPath = $tempPrefix . $i;
-    $chunkPayload = file_get_contents($chunkPath);
-    if (!is_string($chunkPayload)) {
-        $assemblyFailed = true;
-        break;
-    }
-    $expectedLength = min(CHUNK_SIZE, $fileSize - ($i * CHUNK_SIZE));
-    try {
-        $plainChunk = $encryptionRequired
-            ? CryptoManager::decryptTemporaryChunk($chunkPayload, (string)$temporaryDek, $uploadCryptoContext, $i, $expectedLength)
-            : $chunkPayload;
-        if (strlen($plainChunk) !== $expectedLength) throw new RuntimeException('Longueur de chunk invalide');
-        if (strlen($plainSample) < 1048576) $plainSample .= substr($plainChunk, 0, 1048576 - strlen($plainSample));
-        if ($encryptionRequired) {
-            $encryptedWriter->write($plainChunk);
-        } else {
-            $chunkWritten = fwrite($finalFile, $plainChunk);
-            if ($chunkWritten !== $expectedLength) throw new RuntimeException('Écriture finale incomplète');
+        $now = time();
+        $activeMetaPaths = array_values(array_filter(
+            glob(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $userId . '_*.meta') ?: [],
+            static fn(string $path): bool => is_file($path) && !is_link($path)
+        ));
+        $reservedBytes = 0;
+        $activeTransfers = 0;
+        foreach ($activeMetaPaths as $activeMetaPath) {
+            $activeMeta = UploadStorage::readJson($activeMetaPath);
+            if (!is_array($activeMeta)) continue;
+            $lastActivity = max((int)($activeMeta['updated_at'] ?? 0), (int)@filemtime($activeMetaPath));
+            if ($now - $lastActivity > UPLOAD_RESUME_TTL) continue;
+            $activeState = (string)($activeMeta['state'] ?? 'receiving');
+            if (!in_array($activeState, ['receiving', 'queued', 'assembling', 'encrypting'], true)) continue;
+            $reservedSize = filter_var($activeMeta['transfer']['file_size'] ?? null, FILTER_VALIDATE_INT);
+            if ($reservedSize === false || $reservedSize < 1 || $reservedSize > MAX_FILE_SIZE) continue;
+            $reservedBytes += $reservedSize;
+            $activeTransfers++;
         }
-    } catch (Throwable $e) {
-        error_log('CloudDrop upload assembly failed: ' . $e->getMessage());
-        $assemblyFailed = true;
-        break;
+        if ($activeTransfers >= UPLOAD_CONCURRENT_LIMIT) {
+            flock($userLock, LOCK_UN);
+            fclose($userLock);
+            upload_chunk_response(429, ['success' => false, 'error' => 'Nombre maximal de transferts simultanés atteint']);
+        }
+        $usedBytes = $fm->getUserStorageUsage($userId);
+        if ($usedBytes + $reservedBytes + $fileSize > USER_STORAGE_QUOTA) {
+            flock($userLock, LOCK_UN);
+            fclose($userLock);
+            upload_chunk_response(413, [
+                'success' => false,
+                'error' => 'Quota de stockage atteint (' . FileManager::formatBytes(USER_STORAGE_QUOTA) . '). Supprimez des fichiers avant d’en envoyer d’autres.',
+            ]);
+        }
+
+        $temporaryBytes = (2 * $fileSize) + (28 * (int)ceil($fileSize / 65536)) + (24 * $totalChunks) + 1048576;
+        $finalBytes = $fileSize + 32 + (16 * (int)ceil($fileSize / ENCRYPTION_BLOCK_SIZE)) + 1048576;
+        $tempFree = @disk_free_space(TEMP_DIR);
+        $finalFree = @disk_free_space(UPLOAD_DIR);
+        if ($tempFree === false || $tempFree < $temporaryBytes || $finalFree === false || $finalFree < $finalBytes) {
+            flock($userLock, LOCK_UN);
+            fclose($userLock);
+            upload_chunk_response(507, [
+                'success' => false,
+                'error' => 'Espace disque insuffisant pour les morceaux chiffrés et la finalisation. Libérez de l’espace puis réessayez.',
+            ]);
+        }
+
+        $temporaryKey = CryptoManager::newDataKey($uploadContext);
+        $meta = [
+            'created_at' => $now,
+            'updated_at' => $now,
+            'state' => 'receiving',
+            'progress_chunks' => 0,
+            'transfer' => $transferData,
+            'extension' => $nameInfo['extension'],
+            'encrypted_original_name' => CryptoManager::encryptName($originalName, $uploadContext),
+            'crypto' => ['wrapped_dek' => $temporaryKey['wrapped_dek'], 'version' => 2],
+        ];
+        UploadStorage::writeJson($paths['meta'], $meta);
     }
-    $written += $expectedLength;
-}
-try {
-    $cryptoResult = $encryptionRequired ? $encryptedWriter->finish() : null;
-    if (!$encryptionRequired) fclose($finalFile);
 } catch (Throwable $e) {
-    if ($encryptionRequired && $encryptedWriter instanceof EncryptedFileWriter) $encryptedWriter->abort();
-    $assemblyFailed = true;
-    $cryptoResult = null;
+    flock($userLock, LOCK_UN);
+    fclose($userLock);
+    error_log('CloudDrop upload reservation failed: ' . $e->getMessage());
+    upload_chunk_response(500, ['success' => false, 'error' => 'Impossible de réserver ce transfert']);
 }
-if ($assemblyFailed || $written !== $fileSize || !is_file($finalPath)) {
-    @unlink($finalPath);
-    upload_response(500, ['success' => false, 'error' => 'Assemblage du fichier incomplet']);
+flock($userLock, LOCK_UN);
+fclose($userLock);
+
+if (!is_array($meta) || is_file($paths['cancel'])) {
+    upload_chunk_response(410, ['success' => false, 'error' => 'Transfert annulé ou expiré']);
 }
-if (($encryptionRequired && !UploadPolicy::mimeAllowedContent($plainSample, $extension))
-    || (!$encryptionRequired && !UploadPolicy::mimeAllowed($finalPath, $extension))) {
-    @unlink($finalPath);
-    foreach (glob($tempPrefix . '*') ?: [] as $chunkPath) if (is_file($chunkPath) && !is_link($chunkPath)) @unlink($chunkPath);
-    @unlink($metaPath);
-    upload_response(415, ['success' => false, 'error' => 'Le contenu du fichier ne correspond pas à son extension']);
+if (time() - (int)($meta['updated_at'] ?? 0) > UPLOAD_RESUME_TTL) {
+    upload_chunk_response(410, ['success' => false, 'error' => 'La fenêtre de reprise de 24 heures a expiré']);
+}
+$wrappedTemporaryKey = $meta['crypto']['wrapped_dek'] ?? null;
+if (!is_string($wrappedTemporaryKey) || $wrappedTemporaryKey === '') {
+    upload_chunk_response(500, ['success' => false, 'error' => 'Métadonnées de chiffrement invalides']);
 }
 
-try {
-    $record = $fm->recordUpload($storageName, $userId, $written, $originalName, $folderId, $encryptionRequired ? [
-        'wrapped_dek' => $fileCrypto['wrapped_dek'],
-        'version' => 1,
-        'block_size' => $cryptoResult['block_size'],
-        'sha256' => $cryptoResult['sha256'],
-    ] : []);
-} catch (Throwable $e) {
-    @unlink($finalPath);
-    error_log('CloudDrop upload record failed: ' . $e->getMessage());
-    upload_response(500, ['success' => false, 'error' => 'Enregistrement du fichier impossible']);
+$chunkPath = $paths['prefix'] . $chunkIndex;
+$digestPath = $chunkPath . '.sha256';
+$userSlot = false;
+for ($slot = 0; $slot < (UPLOAD_CONCURRENT_LIMIT * UPLOAD_CHUNK_CONCURRENCY); $slot++) {
+    $userSlot = UploadStorage::lock(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_chunk_slot_' . $slot . '.lock', true);
+    if ($userSlot !== false) break;
 }
-$response = [
+if ($userSlot === false) {
+    header('Retry-After: 1');
+    upload_chunk_response(429, ['success' => false, 'error' => 'Trop de morceaux sont déjà en cours pour ce compte. Réessayez dans un instant.']);
+}
+$transferSlot = false;
+for ($slot = 0; $slot < UPLOAD_CHUNK_CONCURRENCY; $slot++) {
+    $transferSlot = UploadStorage::lock($paths['prefix'] . 'chunk_slot_' . $slot . '.lock', true);
+    if ($transferSlot !== false) break;
+}
+if ($transferSlot === false) {
+    flock($userSlot, LOCK_UN);
+    fclose($userSlot);
+    header('Retry-After: 1');
+    upload_chunk_response(429, ['success' => false, 'error' => 'Trop de morceaux sont déjà en cours pour ce fichier. Réessayez dans un instant.']);
+}
+$chunkLock = UploadStorage::lock($chunkPath . '.lock', true);
+if ($chunkLock === false) {
+    header('Retry-After: 1');
+    upload_chunk_response(429, ['success' => false, 'error' => 'Ce morceau est déjà en cours. Réessayez dans un instant.']);
+}
+if (is_link($chunkPath) || is_link($digestPath)) {
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    upload_chunk_response(500, ['success' => false, 'error' => 'Morceau temporaire invalide']);
+}
+
+$partPath = $chunkPath . '.' . bin2hex(random_bytes(8)) . '.part';
+@touch($paths['meta']);
+$input = @fopen('php://input', 'rb');
+$output = @fopen($partPath, 'xb');
+if ($input === false || $output === false) {
+    if (is_resource($input)) fclose($input);
+    if (is_resource($output)) fclose($output);
+    @unlink($partPath);
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    upload_chunk_response(500, ['success' => false, 'error' => 'Impossible de préparer le morceau']);
+}
+@chmod($partPath, 0600);
+$sample = '';
+try {
+    $temporaryDek = CryptoManager::unwrapDataKey($wrappedTemporaryKey, $uploadContext);
+    $serverHash = CryptoManager::encryptTemporaryChunkStream(
+        $input,
+        $output,
+        $temporaryDek,
+        $uploadContext,
+        (int)$chunkIndex,
+        $expectedChunkSize,
+        65536,
+        $sample
+    );
+    if (!fflush($output)) throw new RuntimeException('Écriture du morceau incomplète.');
+    if (function_exists('fsync') && !@fsync($output)) throw new RuntimeException('Synchronisation du morceau impossible.');
+} catch (Throwable $e) {
+    fclose($input);
+    fclose($output);
+    @unlink($partPath);
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    error_log('CloudDrop temporary chunk write failed: ' . $e->getMessage());
+    upload_chunk_response(500, ['success' => false, 'error' => 'Écriture temporaire impossible. Réessayez cet envoi.']);
+}
+fclose($input);
+fclose($output);
+if (!hash_equals($clientHash, $serverHash)) {
+    @unlink($partPath);
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    upload_chunk_response(422, ['success' => false, 'error' => 'Le hash du morceau ne correspond pas. Réessayez cet envoi.']);
+}
+
+if ($chunkIndex === 0 && UploadPolicy::earlyMimeStatusContent($sample, $nameInfo['extension']) === 'rejected') {
+    @unlink($partPath);
+    UploadStorage::removeTransferFiles($paths['prefix']);
+    @unlink($paths['meta']);
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    upload_chunk_response(415, ['success' => false, 'error' => 'Le contenu du fichier ne correspond pas à son extension']);
+}
+
+$digestTemp = $digestPath . '.' . bin2hex(random_bytes(6)) . '.tmp';
+if (file_put_contents($digestTemp, $serverHash, LOCK_EX) !== 64) {
+    @unlink($partPath);
+    @unlink($digestTemp);
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    upload_chunk_response(500, ['success' => false, 'error' => 'Impossible d’enregistrer le contrôle d’intégrité']);
+}
+@chmod($digestTemp, 0600);
+if (is_file($chunkPath) && !@unlink($chunkPath)) {
+    @unlink($partPath);
+    @unlink($digestTemp);
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    upload_chunk_response(500, ['success' => false, 'error' => 'Impossible de remplacer un morceau repris']);
+}
+if (!@rename($partPath, $chunkPath)) {
+    @unlink($partPath);
+    @unlink($digestTemp);
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    upload_chunk_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du morceau']);
+}
+if (is_file($digestPath)) @unlink($digestPath);
+if (!@rename($digestTemp, $digestPath)) {
+    @unlink($digestTemp);
+    @unlink($chunkPath);
+    flock($chunkLock, LOCK_UN);
+    fclose($chunkLock);
+    upload_chunk_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du contrôle d’intégrité']);
+}
+@chmod($chunkPath, 0600);
+flock($chunkLock, LOCK_UN);
+fclose($chunkLock);
+@touch($paths['meta']);
+
+$transferLock = UploadStorage::lock($paths['lock'], true);
+if ($transferLock === false) upload_chunk_response(503, ['success' => false, 'error' => 'Transfert temporairement indisponible']);
+$meta = UploadStorage::readJson($paths['meta']);
+if (!is_array($meta) || in_array((string)($meta['state'] ?? ''), ['failed', 'cancelled'], true) || is_file($paths['cancel'])) {
+    @unlink($chunkPath);
+    @unlink($digestPath);
+    flock($transferLock, LOCK_UN);
+    fclose($transferLock);
+    upload_chunk_response(410, ['success' => false, 'error' => 'Transfert annulé ou expiré']);
+}
+if (($meta['state'] ?? '') !== 'receiving') {
+    flock($transferLock, LOCK_UN);
+    fclose($transferLock);
+    upload_chunk_response(200, ['success' => true, 'complete' => false, 'processing' => true, 'chunkIndex' => $chunkIndex]);
+}
+$meta['updated_at'] = time();
+UploadStorage::writeJson($paths['meta'], $meta);
+$allChunksPresent = true;
+for ($index = 0; $index < $totalChunks; $index++) {
+    $candidate = $paths['prefix'] . $index;
+    $candidateDigest = $candidate . '.sha256';
+    $digest = is_file($candidateDigest) && !is_link($candidateDigest) ? trim((string)@file_get_contents($candidateDigest, false, null, 0, 65)) : '';
+    if (!is_file($candidate) || is_link($candidate) || !preg_match('/^[a-f0-9]{64}$/D', $digest)) {
+        $allChunksPresent = false;
+        break;
+    }
+}
+if ($allChunksPresent) {
+    $meta['state'] = 'queued';
+    $meta['updated_at'] = time();
+    $meta['progress_chunks'] = 0;
+    UploadStorage::writeJson($paths['meta'], $meta);
+    $processing = true;
+} else {
+    $processing = false;
+}
+flock($transferLock, LOCK_UN);
+fclose($transferLock);
+
+upload_chunk_response(200, [
     'success' => true,
-    'complete' => true,
-    'fileSize' => $written,
-    'fileId' => $record['id'] ?? null,
-];
-file_put_contents($donePath, json_encode(['transfer' => $transferData, 'response' => $response], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), LOCK_EX);
-@chmod($donePath, 0600);
-foreach (glob($tempPrefix . '*') ?: [] as $chunkPath) if (is_file($chunkPath) && !is_link($chunkPath)) @unlink($chunkPath);
-@unlink($metaPath);
-upload_response(200, $response);
+    'complete' => false,
+    'processing' => $processing,
+    'chunkIndex' => (int)$chunkIndex,
+]);

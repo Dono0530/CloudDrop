@@ -24,10 +24,10 @@ test('la politique d’upload accepte largement sans exposer de format serveur n
   const upload = source('php/upload_chunk.php');
   const preview = source('php/preview_serve.php');
   const sharedPreview = source('php/share_preview.php');
-  assert.match(policy, /SERVER_EXECUTABLE_EXTENSIONS/);
+  assert.match(policy, /FORBIDDEN_EXTENSIONS/);
   assert.match(policy, /'exe'/);
   assert.match(policy, /'apk'/);
-  assert.match(upload, /UploadPolicy::isForbiddenExtension/);
+  assert.match(upload, /UploadPolicy::validateName/);
   assert.match(preview, /UploadPolicy::previewMime/);
   assert.match(sharedPreview, /UploadPolicy::previewMime/);
   assert.doesNotMatch(policy, /'svg'\s*=>\s*'image\/svg\+xml'/);
@@ -325,31 +325,49 @@ test('les avatars sont affichés dans les listes connectées et l’upload cible
   assert.match(styles, /\.file-meta-user \.avatar\s*\{[^}]*width:\s*20px/);
 });
 
-test('un upload interrompu se reprend uniquement par son propriétaire pendant cinq minutes', () => {
+test('un upload interrompu se reprend uniquement par son propriétaire pendant 24 heures', () => {
   const resume = source('php/upload_resume.php');
   const chunk = source('php/upload_chunk.php');
+  const purge = source('php/maintenance/purge_uploads.php');
   const upload = source('js/upload.js');
-  assert.match(source('config/init.php'), /UPLOAD_RESUME_TTL[^\n]*300/);
-  assert.match(source('config/config.example.php'), /UPLOAD_RESUME_TTL[^\n]*300/);
+  assert.match(source('config/init.php'), /UPLOAD_RESUME_TTL[^\n]*86400/);
+  assert.match(source('config/config.example.php'), /UPLOAD_RESUME_TTL[^\n]*86400/);
   assert.match(resume, /REQUEST_METHOD[^\n]*POST/);
   assert.match(resume, /Auth::isLoggedIn/);
   assert.match(resume, /Auth::validateCsrf/);
-  assert.match(resume, /\^\[a-f0-9\]\{32\}/);
+  assert.match(resume, /\^\[a-f0-9\]\{32,64\}/);
   assert.match(resume, /\$_SESSION\['user_id'\]/);
   assert.match(resume, /UPLOAD_RESUME_TTL/);
   assert.match(resume, /received_chunks/);
   assert.match(upload, /RESUME_ENDPOINT/);
   assert.match(upload, /RESUME_STORAGE_KEY/);
+  assert.match(upload, /\^\[a-f0-9\]\{32,64\}/);
+  assert.match(upload, /CHUNK_CONCURRENCY/);
+  assert.match(chunk, /UPLOAD_CHUNK_CONCURRENCY/);
+  assert.match(chunk, /Trop de morceaux sont déjà en cours/);
+  assert.match(purge, /str_ends_with\(\$suffix, '\.lock'\)/);
   assert.match(upload, /beforeunload/);
   assert.match(upload, /_loadResumeState/);
-  assert.match(chunk, /if \(!touch\(\$metaPath\)\)/);
-  assert.match(chunk, /disk_free_space\(\$tempDir\)/);
-  assert.match(chunk, /disk_free_space\(\$realUploadDir\)/);
-  assert.match(chunk, /upload_response\(507/);
+  assert.match(chunk, /@touch\(\$paths\['meta'\]\)/);
+  assert.match(chunk, /disk_free_space\(TEMP_DIR\)/);
+  assert.match(chunk, /disk_free_space\(UPLOAD_DIR\)/);
+  assert.match(chunk, /upload_chunk_response\(507/);
   assert.match(chunk, /Espace disque insuffisant/);
-  const purge = source('php/maintenance/purge_uploads.php');
   assert.match(purge, /UPLOAD_RESUME_TTL/);
-  assert.doesNotMatch(purge, /max\(3600/);
+  assert.match(purge, /: 86400/);
+});
+
+test('les uploads sont reçus et finalisés en flux avec un MIME validé en base', () => {
+  const chunk = source('php/upload_chunk.php');
+  const finalizer = source('php/maintenance/finalize_uploads.php');
+  const crypto = source('includes/CryptoManager.php');
+  assert.match(chunk, /encryptTemporaryChunkStream/);
+  assert.match(finalizer, /decryptTemporaryChunkStream/);
+  assert.match(finalizer, /UploadPolicy::validatedMime/);
+  assert.match(finalizer, /rename\(\$finalPart, \$finalPath\)/);
+  assert.match(crypto, /function encryptFile/);
+  assert.match(source('config/schema.sql'), /mime_type VARCHAR\(127\)/);
+  assert.match(source('config/migrations/20261207_upload_mime_type.sql'), /ADD COLUMN mime_type/);
 });
 
 test('les fichiers absents sont signalés sans suppression automatique', () => {
