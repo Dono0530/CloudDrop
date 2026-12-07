@@ -158,9 +158,5 @@ SET @sql = IF(
 PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
 
 -- Type MIME détecté par finfo lors du nouvel upload; les anciens fichiers sont téléchargés en octet-stream.
-SET @sql = IF(
-    (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = @db_name AND TABLE_NAME = 'files' AND COLUMN_NAME = 'mime_type') = 0,
-    "ALTER TABLE files ADD COLUMN mime_type VARCHAR(127) NOT NULL DEFAULT 'application/octet-stream' AFTER file_extension",
-    'SELECT 1'
-);
-PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
+ALTER TABLE files
+    ADD COLUMN IF NOT EXISTS mime_type VARCHAR(127) NOT NULL DEFAULT 'application/octet-stream' AFTER file_extension;

@@ -10,6 +10,7 @@ require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/UploadPolicy.php';
 require_once __DIR__ . '/../includes/UploadStorage.php';
+require_once __DIR__ . '/../includes/UploadFinalizer.php';
 
 function upload_resume_response(int $status, array $payload): void
 {
@@ -93,6 +94,9 @@ if ($now - $lastActivity > UPLOAD_RESUME_TTL) {
 if (is_file($paths['cancel']) || ($meta['state'] ?? '') === 'cancelled') {
     upload_resume_response(200, ['success' => true, 'complete' => false, 'state' => 'cancelled', 'received_chunks' => []]);
 }
+if (($meta['state'] ?? '') === 'failed' && UploadFinalizer::recoverFailed($userId, $fileId)) {
+    $meta = UploadStorage::readJson($paths['meta']) ?? $meta;
+}
 
 $receivedChunks = [];
 for ($index = 0; $index < $totalChunks; $index++) {
@@ -124,8 +128,11 @@ upload_resume_response(200, [
     'success' => true,
     'complete' => false,
     'state' => (string)($meta['state'] ?? 'receiving'),
+    'phase' => (string)($meta['phase'] ?? ($meta['state'] ?? 'receiving')),
     'error' => is_string($meta['error'] ?? null) ? $meta['error'] : null,
     'received_chunks' => $receivedChunks,
     'progress_chunks' => max(0, (int)($meta['progress_chunks'] ?? 0)),
     'expires_at' => $lastActivity + UPLOAD_RESUME_TTL,
+    'updated_at' => (int)($meta['updated_at'] ?? 0),
+    'retry_after' => (int)($meta['retry_after'] ?? 0),
 ]);

@@ -23,6 +23,7 @@ const CANCEL_ENDPOINT = '/php/upload_cancel.php';
 const RESUME_STORAGE_KEY = 'clouddrop-upload-resume-v1';
 const RESUME_TTL_MS = Math.max(60, Number(uploadConfig.resume_ttl_seconds) || 86400) * 1000;
 const RESUME_OWNER_ID = Math.max(0, Number(uploadConfig.user_id) || 0);
+const FINALIZE_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 function resumeStorageKey() {
     return `${RESUME_STORAGE_KEY}:${RESUME_OWNER_ID}`;
@@ -101,6 +102,16 @@ function fmtETA(sec) {
     return Math.floor(sec / 3600) + 'h ' + Math.floor((sec % 3600) / 60) + 'min';
 }
 
+function uploadPhaseLabel(phase) {
+    return ({
+        queued: 'Morceaux reçus · Démarrage de la finalisation',
+        assembling: 'Assemblage des morceaux',
+        mime_check: 'Vérification du type de fichier',
+        encrypting: 'Chiffrement du fichier',
+        retry_wait: 'Nouvelle tentative automatique en attente',
+    })[phase] || 'Finalisation du fichier';
+}
+
 function fileExt(name) {
     return name.split('.').pop().toLowerCase();
 }
@@ -123,6 +134,7 @@ class UploadItem {
         this.totalChunks = Math.ceil(file.size / CHUNK_SIZE);
         this.uploaded = 0;
         this.status = 'pending';
+        this.phase = 'receiving';
         this.error = null;
         this.speed = 0;
         this.eta = 0;
@@ -166,10 +178,11 @@ class UploadItem {
             onProgress(this);
             return;
         }
-        if (resumed.ok && ['queued', 'assembling', 'encrypting'].includes(resumed.state)) {
+        if (resumed.ok && ['queued', 'assembling', 'encrypting', 'retry_wait'].includes(resumed.state)) {
             this.uploaded = this.file.size;
             this.progress = 90;
             this.status = 'finalizing';
+            this.phase = resumed.phase || resumed.state;
             onProgress(this);
             await this._waitForFinalization(onProgress);
             return;
@@ -231,6 +244,8 @@ class UploadItem {
         this.uploaded = this.file.size;
         this.progress = 90;
         this.status = 'finalizing';
+        this.phase = 'queued';
+        this.error = null;
         this._persist();
         onProgress(this);
         await this._waitForFinalization(onProgress);
@@ -292,7 +307,7 @@ class UploadItem {
             if (!Array.isArray(data.received_chunks)) return { ok: false, error: 'Réponse de reprise invalide' };
             const received = data.received_chunks.filter(chunk => chunk && Number.isInteger(chunk.index)
                 && chunk.index >= 0 && chunk.index < this.totalChunks && /^[a-f0-9]{64}$/.test(String(chunk.sha256)));
-            return { ok: true, complete: false, state: data.state || 'receiving', error: data.error || '', received };
+            return { ok: true, complete: false, state: data.state || 'receiving', phase: data.phase || data.state || 'receiving', error: data.error || '', received };
         } catch (error) {
             return { ok: false, error: 'Réseau : ' + (error.message || 'reprise indisponible') };
         }
@@ -355,16 +370,21 @@ class UploadItem {
     }
 
     async _waitForFinalization(onProgress) {
+        let lastServerActivity = Date.now();
         while (this.status === 'finalizing') {
+            const pollController = new AbortController();
+            const pollTimeout = window.setTimeout(() => pollController.abort(), 15000);
             try {
                 const response = await fetch(PROGRESS_ENDPOINT, {
                     method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                    signal: pollController.signal,
                     headers: {
                         'Content-Type': 'application/json', 'Accept': 'application/json',
                         'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
                     },
                     body: JSON.stringify({ file_id: this.id }),
                 });
+                window.clearTimeout(pollTimeout);
                 const data = await response.json();
                 if ([401, 403, 404, 410].includes(response.status)) {
                     this.status = 'error';
@@ -393,11 +413,23 @@ class UploadItem {
                         onProgress(this);
                         return;
                     }
+                    this.phase = data.phase || data.state || 'queued';
+                    if (Number(data.updated_at) > 0) lastServerActivity = Number(data.updated_at) * 1000;
                     this.progress = Math.max(90, Math.min(99, Number(data.progress) || 90));
-                    this.error = null;
+                    this.error = data.state === 'retry_wait'
+                        ? (data.error || 'Finalisation en attente d’une nouvelle tentative automatique.')
+                        : null;
                     onProgress(this);
                 }
-            } catch {}
+            } catch {
+                window.clearTimeout(pollTimeout);
+            }
+            if (Date.now() - lastServerActivity > FINALIZE_IDLE_TIMEOUT_MS) {
+                this.status = 'error';
+                this.error = 'Le serveur n’a signalé aucun progrès depuis 5 minutes. Les morceaux sont conservés et le transfert pourra reprendre automatiquement.';
+                onProgress(this);
+                return;
+            }
             await new Promise(resolve => setTimeout(resolve, 1500));
         }
     }
@@ -752,7 +784,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const meta = item.status === 'uploading'
                 ? `<span class="upload-meta">${fmtBytes(item.uploaded)} / ${fmtBytes(item.file.size)} · ${fmtSpeed(item.speed)} · ${fmtETA(item.eta)}</span>`
                 : item.status === 'finalizing'
-                ? `<span class="upload-meta">Morceaux reçus · Vérification MIME et chiffrement (${item.progress.toFixed(1)} %)</span>`
+                ? `<span class="upload-meta">${uploadPhaseLabel(item.phase)} (${item.progress.toFixed(1)} %)${item.error ? ' · ' + escapeHtml(item.error) : ''}</span>`
                 : item.status === 'done'
                 ? `<span class="upload-meta" style="color:var(--success);">${fmtBytes(item.file.size)} · Terminé</span>`
                 : item.status === 'error'
@@ -819,8 +851,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const pct = g.pct.toFixed(1) + '%';
             globalBar.style.width = pct;
             globalPercent.textContent = pct;
-            globalLabel.textContent = queue.items.some(item => item.status === 'finalizing')
-                ? 'Vérification MIME et chiffrement…'
+            const finalizingItem = queue.items.find(item => item.status === 'finalizing');
+            globalLabel.textContent = finalizingItem
+                ? uploadPhaseLabel(finalizingItem.phase) + '…'
                 : g.done + g.errors < g.total_files
                 ? `Envoi en cours (${g.done + g.errors}/${g.total_files})…`
                 : 'Finalisation…';

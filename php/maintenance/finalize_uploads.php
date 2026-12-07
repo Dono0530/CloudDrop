@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-if (PHP_SAPI !== 'cli') {
+if (PHP_SAPI !== 'cli' && !(defined('CLOUDDROP_INTERNAL_FINALIZER') && CLOUDDROP_INTERNAL_FINALIZER === true)) {
     http_response_code(404);
     exit;
 }
@@ -11,6 +11,8 @@ require_once __DIR__ . '/../../includes/FileManager.php';
 require_once __DIR__ . '/../../includes/UploadPolicy.php';
 require_once __DIR__ . '/../../includes/UploadStorage.php';
 require_once __DIR__ . '/../../includes/CryptoManager.php';
+require_once __DIR__ . '/../../includes/UploadFinalizer.php';
+require_once __DIR__ . '/../../includes/UploadSchema.php';
 
 set_time_limit(0);
 ignore_user_abort(true);
@@ -18,29 +20,44 @@ ignore_user_abort(true);
 try {
     UploadStorage::ensureDirectories();
 } catch (Throwable $e) {
-    fwrite(STDERR, 'Stockage indisponible : ' . $e->getMessage() . PHP_EOL);
-    exit(1);
+    if (PHP_SAPI === 'cli') fwrite(STDERR, 'Stockage indisponible : ' . $e->getMessage() . PHP_EOL);
+    UploadFinalizer::log(0, 'system', 'Stockage indisponible : ' . $e->getMessage());
+    if (PHP_SAPI === 'cli') exit(1);
+    throw $e;
 }
 if (!CryptoManager::isRequired() || !class_exists('finfo')) {
-    fwrite(STDERR, "Le chiffrement et l'extension Fileinfo sont requis pour finaliser les uploads.\n");
-    exit(1);
+    $message = "Le chiffrement et l'extension Fileinfo sont requis pour finaliser les uploads.";
+    if (PHP_SAPI === 'cli') fwrite(STDERR, $message . PHP_EOL);
+    UploadFinalizer::log(0, 'system', $message);
+    if (PHP_SAPI === 'cli') exit(1);
+    throw new RuntimeException($message);
 }
 
 $tempDirectory = rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-$finalizeLockPath = $tempDirectory . '.finalize.lock';
-$finalizeLock = UploadStorage::lock($finalizeLockPath, true);
-if ($finalizeLock === false) {
-    fwrite(STDERR, "Impossible de verrouiller la file de finalisation.\n");
-    exit(1);
+$targetUserId = null;
+$targetFileId = null;
+if (PHP_SAPI === 'cli' && ($argv[1] ?? '') === '--transfer') {
+    $targetUserId = filter_var($argv[2] ?? null, FILTER_VALIDATE_INT);
+    $targetFileId = strtolower((string)($argv[3] ?? ''));
+    if ($targetUserId === false || $targetUserId < 1 || !preg_match('/^[a-f0-9]{32,64}$/D', $targetFileId)) {
+        fwrite(STDERR, "Arguments de transfert invalides.\n");
+        exit(2);
+    }
+} elseif (defined('CLOUDDROP_FINALIZER_TRANSFER') && is_array(CLOUDDROP_FINALIZER_TRANSFER)) {
+    $targetUserId = (int)(CLOUDDROP_FINALIZER_TRANSFER['user_id'] ?? 0);
+    $targetFileId = strtolower((string)(CLOUDDROP_FINALIZER_TRANSFER['file_id'] ?? ''));
+    if ($targetUserId < 1 || !preg_match('/^[a-f0-9]{32,64}$/D', $targetFileId)) {
+        throw new RuntimeException('Identifiant de transfert invalide pour la finalisation.');
+    }
 }
 
-$fileManager = new FileManager();
 $entries = scandir($tempDirectory);
 if (!is_array($entries)) {
-    flock($finalizeLock, LOCK_UN);
-    fclose($finalizeLock);
-    fwrite(STDERR, "Impossible de lire la file de finalisation.\n");
-    exit(1);
+    $message = "Impossible de lire la file de finalisation.";
+    if (PHP_SAPI === 'cli') fwrite(STDERR, $message . PHP_EOL);
+    if ($targetUserId && $targetFileId) UploadFinalizer::defer($targetUserId, $targetFileId, $message);
+    if (PHP_SAPI === 'cli') exit(1);
+    throw new RuntimeException($message);
 }
 
 $processed = 0;
@@ -48,22 +65,44 @@ foreach ($entries as $entry) {
     if (!preg_match('/^(\d{1,10})_([a-f0-9]{32,64})\.meta$/D', $entry, $matches)) continue;
     $userId = (int)$matches[1];
     $fileId = $matches[2];
+    if ($targetUserId !== null && ($userId !== $targetUserId || $fileId !== $targetFileId)) continue;
     $paths = UploadStorage::paths($userId, $fileId);
     $meta = UploadStorage::readJson($paths['meta']);
-    if (!is_array($meta) || !in_array((string)($meta['state'] ?? ''), ['queued', 'assembling', 'encrypting'], true)) continue;
+    if (!is_array($meta)) continue;
+    $candidateState = (string)($meta['state'] ?? '');
+    if ($candidateState === 'failed' && UploadFinalizer::recoverFailed($userId, $fileId)) {
+        $meta = UploadStorage::readJson($paths['meta']) ?? $meta;
+        $candidateState = (string)($meta['state'] ?? '');
+    }
+    if ($candidateState === 'retry_wait' && (int)($meta['retry_after'] ?? 0) > time()) continue;
+    if (!in_array($candidateState, ['queued', 'assembling', 'encrypting', 'retry_wait'], true)) continue;
     $transferLock = UploadStorage::lock($paths['lock'], true);
     if ($transferLock === false) continue;
 
+    $fileManager = null;
     try {
         $meta = UploadStorage::readJson($paths['meta']);
         if (!is_array($meta)) continue;
         $state = (string)($meta['state'] ?? '');
+        if ($state === 'retry_wait') {
+            if ((int)($meta['retry_after'] ?? 0) > time()) continue;
+            $state = (string)($meta['retry_state'] ?? 'queued');
+        }
         if (!in_array($state, ['queued', 'assembling', 'encrypting'], true)) continue;
+        $meta['state'] = $state;
+        $meta['phase'] = $state;
+        $meta['attempt_count'] = max(0, (int)($meta['attempt_count'] ?? 0)) + 1;
+        $meta['last_attempt_at'] = time();
+        unset($meta['retry_after'], $meta['worker_started_at']);
+        UploadStorage::writeJson($paths['meta'], $meta);
+        $fileManager = new FileManager();
+        CryptoManager::assertReady();
         if (is_file($paths['cancel'])) {
             @unlink($paths['assembled']);
             @unlink($paths['assembled_part']);
             UploadStorage::removeTransferFiles($paths['prefix']);
             $meta['state'] = 'cancelled';
+            $meta['phase'] = 'cancelled';
             $meta['error'] = 'Transfert annulé';
             $meta['updated_at'] = time();
             UploadStorage::writeJson($paths['meta'], $meta);
@@ -75,6 +114,7 @@ foreach ($entries as $entry) {
         $totalChunks = filter_var(is_array($transfer) ? ($transfer['total_chunks'] ?? null) : null, FILTER_VALIDATE_INT);
         $folderId = filter_var(is_array($transfer) ? ($transfer['folder_id'] ?? null) : null, FILTER_VALIDATE_INT);
         $extension = strtolower((string)($meta['extension'] ?? ''));
+        UploadSchema::assertReady();
         if ($fileSize === false || $totalChunks === false || $folderId === false || $fileSize < 1 || $fileSize > MAX_FILE_SIZE || $folderId < 0
             || $totalChunks < 1 || $totalChunks !== (int)ceil($fileSize / CHUNK_SIZE)
             || !UploadPolicy::extensionAllowed($extension)) {
@@ -95,6 +135,7 @@ foreach ($entries as $entry) {
         $assembledPath = $paths['assembled'];
         if ($state !== 'encrypting') {
             $meta['state'] = 'assembling';
+            $meta['phase'] = 'assembling';
             $meta['progress_chunks'] = 0;
             $meta['progress_percent'] = 90;
             $meta['updated_at'] = time();
@@ -150,23 +191,22 @@ foreach ($entries as $entry) {
             if (!@rename($paths['assembled_part'], $assembledPath)) throw new RuntimeException('Impossible de valider le fichier assemblé.');
             @chmod($assembledPath, 0600);
 
+            $meta['phase'] = 'mime_check';
+            $meta['updated_at'] = time();
+            UploadStorage::writeJson($paths['meta'], $meta);
             $mimeType = UploadPolicy::validatedMime($assembledPath, $extension);
             if ($mimeType === null) throw new RuntimeException('__MIME_REJECTED__');
             $plainHash = hash_final($wholeHash);
             $meta['mime_type'] = $mimeType;
             $meta['plain_sha256'] = $plainHash;
             $meta['state'] = 'encrypting';
+            $meta['phase'] = 'encrypting';
             $meta['progress_percent'] = 94;
             $meta['progress_bytes'] = 0;
             $meta['updated_at'] = time();
             UploadStorage::writeJson($paths['meta'], $meta);
             $state = 'encrypting';
 
-            // Once the verified plaintext assembly exists, discard encrypted chunks to cap peak temp usage at 2x file size.
-            for ($index = 0; $index < $totalChunks; $index++) {
-                @unlink($paths['prefix'] . $index);
-                @unlink($paths['prefix'] . $index . '.sha256');
-            }
         }
 
         if (is_file($paths['cancel'])) throw new RuntimeException('__UPLOAD_CANCELLED__');
@@ -214,6 +254,7 @@ foreach ($entries as $entry) {
                 if ($written === $total || $written - $lastProgressBytes >= $step) {
                     $meta['progress_bytes'] = $written;
                     $meta['progress_percent'] = 94 + (5 * ($total > 0 ? $written / $total : 1));
+                    $meta['phase'] = 'encrypting';
                     $meta['updated_at'] = time();
                     UploadStorage::writeJson($paths['meta'], $meta);
                     $lastProgressBytes = $written;
@@ -247,19 +288,18 @@ foreach ($entries as $entry) {
         }
         $response = ['success' => true, 'complete' => true, 'fileSize' => (int)$fileSize, 'fileId' => (int)($record['id'] ?? 0)];
         UploadStorage::writeJson($paths['done'], ['transfer' => $transfer, 'response' => $response]);
+        UploadFinalizer::log($userId, $fileId, 'Transfert finalisé avec succès.');
         @unlink($assembledPath);
         UploadStorage::removeTransferFiles($paths['prefix']);
         @unlink($paths['meta']);
         $processed++;
     } catch (Throwable $e) {
         $meta = UploadStorage::readJson($paths['meta']) ?? [];
+        $state = (string)($meta['state'] ?? $state ?? 'queued');
         $knownStorageName = (string)($meta['storage_name'] ?? '');
-        if ($knownStorageName !== '' && preg_match('/^[a-f0-9]{64}\.[a-z0-9]{1,20}$/D', $knownStorageName)) {
-            $lookupSucceeded = false;
-            $knownRecord = null;
+        if ($fileManager instanceof FileManager && $knownStorageName !== '' && preg_match('/^[a-f0-9]{64}\.[a-z0-9]{1,20}$/D', $knownStorageName)) {
             try {
                 $knownRecord = $fileManager->getFileByFilename($knownStorageName);
-                $lookupSucceeded = true;
                 if (is_array($knownRecord) && (int)($knownRecord['user_id'] ?? 0) === $userId) {
                     $response = [
                         'success' => true,
@@ -271,15 +311,16 @@ foreach ($entries as $entry) {
                     @unlink($paths['assembled']);
                     UploadStorage::removeTransferFiles($paths['prefix']);
                     @unlink($paths['meta']);
+                    UploadFinalizer::log($userId, $fileId, 'Enregistrement déjà présent après une réponse SQL interrompue.');
                     $processed++;
                     continue;
                 }
+                if ($knownRecord === null) {
+                    $uploadDirectory = realpath(UPLOAD_DIR);
+                    if ($uploadDirectory !== false) @unlink($uploadDirectory . DIRECTORY_SEPARATOR . $knownStorageName);
+                }
             } catch (Throwable $recoveryError) {
-                error_log('CloudDrop upload finalization recovery failed: ' . $recoveryError->getMessage());
-            }
-            if ($lookupSucceeded && $knownRecord === null) {
-                $uploadDirectory = realpath(UPLOAD_DIR);
-                if ($uploadDirectory !== false) @unlink($uploadDirectory . DIRECTORY_SEPARATOR . $knownStorageName);
+                UploadFinalizer::log($userId, $fileId, 'Réconciliation SQL reportée : ' . $recoveryError->getMessage());
             }
         }
         if ($e->getMessage() === '__UPLOAD_CANCELLED__') {
@@ -287,29 +328,47 @@ foreach ($entries as $entry) {
             @unlink($paths['assembled_part']);
             UploadStorage::removeTransferFiles($paths['prefix']);
             $meta['state'] = 'cancelled';
+            $meta['phase'] = 'cancelled';
             $meta['error'] = 'Transfert annulé';
+            unset($meta['worker_started_at'], $meta['retry_after']);
+            UploadFinalizer::log($userId, $fileId, 'Transfert annulé par le propriétaire.');
         } else {
-            if ($e->getMessage() === '__MIME_REJECTED__') {
-                $error = 'Le contenu du fichier ne correspond pas à son extension';
-            } elseif (str_contains($e->getMessage(), 'SHA-256')) {
-                $error = 'La vérification d’intégrité du fichier a échoué';
+            $message = $e->getMessage();
+            unset($meta['worker_started_at']);
+            $attempts = max(1, (int)($meta['attempt_count'] ?? 1));
+            $age = time() - (int)($meta['created_at'] ?? time());
+            $permanent = UploadFinalizer::isPermanentFailure($message);
+            $exhausted = $attempts >= UPLOAD_FINALIZE_MAX_ATTEMPTS || $age >= UPLOAD_RESUME_TTL;
+            UploadFinalizer::log($userId, $fileId, 'Finalisation échouée (' . ($permanent ? 'définitive' : 'temporaire') . ', tentative ' . $attempts . '): ' . $message);
+            @unlink(rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part');
+
+            if ($permanent || $exhausted) {
+                @unlink($paths['assembled']);
+                @unlink($paths['assembled_part']);
+                if ($knownStorageName !== '' && preg_match('/^[a-f0-9]{64}\.[a-z0-9]{1,20}$/D', $knownStorageName)) {
+                    $uploadDirectory = realpath(UPLOAD_DIR);
+                    if ($uploadDirectory !== false) @unlink($uploadDirectory . DIRECTORY_SEPARATOR . $knownStorageName);
+                }
+                $meta['state'] = 'failed';
+                $meta['phase'] = 'failed';
+                $meta['error'] = UploadFinalizer::userMessage($message);
+                $meta['last_error'] = substr($message, 0, 1000);
+                UploadStorage::removeTransferFiles($paths['prefix']);
             } else {
-                $error = 'La finalisation a échoué. Vous pouvez réessayer le transfert.';
+                $retryState = in_array($state, ['queued', 'assembling', 'encrypting'], true) ? $state : 'queued';
+                $meta['state'] = 'retry_wait';
+                $meta['phase'] = 'retry_wait';
+                $meta['retry_state'] = $retryState;
+                $meta['retry_after'] = time() + UploadFinalizer::retryDelay($attempts);
+                $meta['error'] = UploadFinalizer::userMessage($message);
+                $meta['last_error'] = substr($message, 0, 1000);
             }
-            error_log('CloudDrop upload finalization failed: ' . $e->getMessage());
-            @unlink($paths['assembled']);
-            @unlink($paths['assembled_part']);
-            $finalPart = rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part';
-            @unlink($finalPart);
-            $meta['state'] = 'failed';
-            $meta['error'] = $error;
-            UploadStorage::removeTransferFiles($paths['prefix']);
         }
         $meta['updated_at'] = time();
         try {
             UploadStorage::writeJson($paths['meta'], $meta);
         } catch (Throwable $writeError) {
-            error_log('CloudDrop upload finalization state write failed: ' . $writeError->getMessage());
+            UploadFinalizer::log($userId, $fileId, 'Écriture de l’état échouée : ' . $writeError->getMessage());
         }
     } finally {
         flock($transferLock, LOCK_UN);
@@ -317,6 +376,4 @@ foreach ($entries as $entry) {
     }
 }
 
-flock($finalizeLock, LOCK_UN);
-fclose($finalizeLock);
-fwrite(STDOUT, "Transferts finalisés : {$processed}.\n");
+if (PHP_SAPI === 'cli') fwrite(STDOUT, "Transferts finalisés : {$processed}.\n");

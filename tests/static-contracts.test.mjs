@@ -367,7 +367,52 @@ test('les uploads sont reçus et finalisés en flux avec un MIME validé en base
   assert.match(finalizer, /rename\(\$finalPart, \$finalPath\)/);
   assert.match(crypto, /function encryptFile/);
   assert.match(source('config/schema.sql'), /mime_type VARCHAR\(127\)/);
-  assert.match(source('config/migrations/20261207_upload_mime_type.sql'), /ADD COLUMN mime_type/);
+  assert.match(source('config/migrations/20261207_upload_mime_type.sql'), /ADD COLUMN IF NOT EXISTS mime_type/);
+});
+
+test('la finalisation démarre dès le dernier morceau et garde un cron de secours', () => {
+  const chunk = source('php/upload_chunk.php');
+  const progress = source('php/upload_progress.php');
+  const dispatcher = source('includes/UploadFinalizer.php');
+  const worker = source('php/maintenance/finalize_uploads.php');
+  const init = source('config/init.php');
+  assert.match(chunk, /UploadFinalizer::dispatch\(\$userId, \$fileId, \$fileSize\)/);
+  assert.match(progress, /UploadFinalizer::dispatch\(\$userId, \$fileId/);
+  assert.match(dispatcher, /UPLOAD_SYNC_FINALIZE_MAX_SIZE/);
+  assert.match(dispatcher, /PHP_CLI_BINARY/);
+  assert.match(dispatcher, /PHP_SAPI/);
+  assert.match(dispatcher, /function_exists\('proc_open'\)/);
+  assert.match(dispatcher, /function_exists\('exec'\)/);
+  assert.match(worker, /CLOUDDROP_INTERNAL_FINALIZER/);
+  assert.match(worker, /\$paths\['lock'\]/);
+  assert.match(init, /if \(PHP_SAPI !== 'cli'\) SiteControl::enforceRequestPolicy\(\)/);
+  assert.match(source('config/config.example.php'), /UPLOAD_SYNC_FINALIZE_MAX_SIZE/);
+});
+
+test('les erreurs temporaires conservent les morceaux et exposent leur état', () => {
+  const worker = source('php/maintenance/finalize_uploads.php');
+  const dispatcher = source('includes/UploadFinalizer.php');
+  const progress = source('php/upload_progress.php');
+  const upload = source('js/upload.js');
+  assert.match(worker, /retry_wait/);
+  assert.match(worker, /UPLOAD_FINALIZE_MAX_ATTEMPTS/);
+  assert.match(worker, /UploadFinalizer::userMessage/);
+  assert.match(dispatcher, /retry_after/);
+  assert.match(dispatcher, /UPLOAD_LOG_FILE/);
+  assert.match(progress, /'phase'/);
+  assert.match(upload, /FINALIZE_IDLE_TIMEOUT_MS/);
+  assert.match(upload, /Les morceaux sont conservés/);
+});
+
+test('le schéma requis est vérifié avant réception et migration MIME relançable', () => {
+  const schema = source('includes/UploadSchema.php');
+  const chunk = source('php/upload_chunk.php');
+  const migration = source('config/migrations/20261207_upload_mime_type.sql');
+  assert.match(chunk, /UploadSchema::assertReady\(\)/);
+  assert.match(schema, /information_schema\.COLUMNS/);
+  assert.match(schema, /files\.mime_type/);
+  assert.match(source('bin/check_schema.php'), /UploadSchema::assertReady/);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS mime_type/);
 });
 
 test('les fichiers absents sont signalés sans suppression automatique', () => {

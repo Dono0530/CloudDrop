@@ -11,6 +11,8 @@ require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/UploadPolicy.php';
 require_once __DIR__ . '/../includes/UploadStorage.php';
 require_once __DIR__ . '/../includes/CryptoManager.php';
+require_once __DIR__ . '/../includes/UploadFinalizer.php';
+require_once __DIR__ . '/../includes/UploadSchema.php';
 
 function upload_chunk_response(int $status, array $payload): void
 {
@@ -68,7 +70,16 @@ if ($contentLength !== false && $contentLength !== null && $contentLength !== $e
 }
 
 $userId = (int)$_SESSION['user_id'];
-$fm = new FileManager();
+try {
+    $fm = new FileManager();
+    UploadSchema::assertReady();
+} catch (Throwable $e) {
+    error_log('CloudDrop upload schema unavailable: ' . $e->getMessage());
+    $message = str_starts_with($e->getMessage(), 'Schéma de base CloudDrop incomplet.')
+        ? $e->getMessage()
+        : 'Base de données temporairement indisponible. Réessayez dans un instant.';
+    upload_chunk_response(503, ['success' => false, 'error' => $message]);
+}
 if ($folderId > 0 && !$fm->canWriteFolder($folderId, $userId)) {
     upload_chunk_response(403, ['success' => false, 'error' => 'Dossier non autorisé']);
 }
@@ -358,8 +369,10 @@ for ($index = 0; $index < $totalChunks; $index++) {
 }
 if ($allChunksPresent) {
     $meta['state'] = 'queued';
+    $meta['phase'] = 'queued';
     $meta['updated_at'] = time();
     $meta['progress_chunks'] = 0;
+    $meta['progress_percent'] = 90;
     UploadStorage::writeJson($paths['meta'], $meta);
     $processing = true;
 } else {
@@ -367,6 +380,14 @@ if ($allChunksPresent) {
 }
 flock($transferLock, LOCK_UN);
 fclose($transferLock);
+
+if ($processing) {
+    try {
+        UploadFinalizer::dispatch($userId, $fileId, $fileSize);
+    } catch (Throwable $e) {
+        UploadFinalizer::defer($userId, $fileId, $e->getMessage());
+    }
+}
 
 upload_chunk_response(200, [
     'success' => true,

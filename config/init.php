@@ -40,9 +40,13 @@ defined('ENCRYPTION_REQUIRED') || define('ENCRYPTION_REQUIRED', false);
 defined('ENCRYPTION_KEY_FILE') || define('ENCRYPTION_KEY_FILE', '');
 defined('ENCRYPTION_BLOCK_SIZE') || define('ENCRYPTION_BLOCK_SIZE', 65536);
 defined('TRUSTED_PROXY_CIDRS') || define('TRUSTED_PROXY_CIDRS', []);
+defined('UPLOAD_SYNC_FINALIZE_MAX_SIZE') || define('UPLOAD_SYNC_FINALIZE_MAX_SIZE', 16 * 1024 * 1024);
+defined('UPLOAD_FINALIZE_MAX_ATTEMPTS') || define('UPLOAD_FINALIZE_MAX_ATTEMPTS', 8);
+defined('PHP_CLI_BINARY') || define('PHP_CLI_BINARY', (string)(getenv('CLOUDDROP_PHP_CLI') ?: ''));
+defined('UPLOAD_LOG_FILE') || define('UPLOAD_LOG_FILE', rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'upload-finalizer.log');
 
 // ── SESSION SÉCURISÉE ────────────────────────────────────────────
-if (session_status() === PHP_SESSION_NONE) {
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     ini_set('session.name', SESSION_NAME);
     ini_set('session.cookie_httponly', 1);
     ini_set('session.cookie_samesite', 'Lax');
@@ -69,21 +73,23 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-// Expiration absolue de la session connectée.
-if (!empty($_SESSION['user_id']) && isset($_SESSION['login_time'])
-    && time() - (int)$_SESSION['login_time'] > SESSION_LIFETIME) {
-    $_SESSION = [];
-    session_regenerate_id(true);
-}
-
-// ── RÉGÉNÉRATION PÉRIODIQUE DE L'ID DE SESSION ───────────────────
-if (isset($_SESSION['last_regeneration'])) {
-    if (time() - $_SESSION['last_regeneration'] > SESSION_REGEN_INTERVAL) {
+if (PHP_SAPI !== 'cli') {
+    // Expiration absolue de la session connectée.
+    if (!empty($_SESSION['user_id']) && isset($_SESSION['login_time'])
+        && time() - (int)$_SESSION['login_time'] > SESSION_LIFETIME) {
+        $_SESSION = [];
         session_regenerate_id(true);
+    }
+
+    // ── RÉGÉNÉRATION PÉRIODIQUE DE L'ID DE SESSION ────────────────
+    if (isset($_SESSION['last_regeneration'])) {
+        if (time() - $_SESSION['last_regeneration'] > SESSION_REGEN_INTERVAL) {
+            session_regenerate_id(true);
+            $_SESSION['last_regeneration'] = time();
+        }
+    } else {
         $_SESSION['last_regeneration'] = time();
     }
-} else {
-    $_SESSION['last_regeneration'] = time();
 }
 
 /** Vérifie qu'une IP appartient à un CIDR IPv4 ou IPv6. */
@@ -136,24 +142,26 @@ function clouddrop_client_ip(): string {
 }
 
 // ── HEADERS DE SÉCURITÉ ──────────────────────────────────────────
-header('X-Content-Type-Options: nosniff');
-header('X-Frame-Options: SAMEORIGIN');
-header('Referrer-Policy: strict-origin-when-cross-origin');
-header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
-header("Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com");
-if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
-    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
-} elseif (isset($_SERVER['HTTP_CF_VISITOR'])) {
-    $visitorForHsts = json_decode((string)$_SERVER['HTTP_CF_VISITOR'], true);
-    if (is_array($visitorForHsts) && ($visitorForHsts['scheme'] ?? '') === 'https'
-        && clouddrop_client_ip() !== ($_SERVER['REMOTE_ADDR'] ?? '')) {
+if (PHP_SAPI !== 'cli') {
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+    header("Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com");
+    if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    } elseif (isset($_SERVER['HTTP_CF_VISITOR'])) {
+        $visitorForHsts = json_decode((string)$_SERVER['HTTP_CF_VISITOR'], true);
+        if (is_array($visitorForHsts) && ($visitorForHsts['scheme'] ?? '') === 'https'
+            && clouddrop_client_ip() !== ($_SERVER['REMOTE_ADDR'] ?? '')) {
+            header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+        }
     }
-}
 
-// ── CSRF TOKEN ───────────────────────────────────────────────────
-if (empty($_SESSION[CSRF_TOKEN_NAME])) {
-    $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
+    // ── CSRF TOKEN ───────────────────────────────────────────────────
+    if (empty($_SESSION[CSRF_TOKEN_NAME])) {
+        $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
+    }
 }
 
 require_once __DIR__ . '/../includes/ErrorPage.php';
@@ -174,7 +182,7 @@ spl_autoload_register(function ($class) {
 });
 
 require_once __DIR__ . '/../includes/SiteControl.php';
-if (ENCRYPTION_REQUIRED) {
+if (ENCRYPTION_REQUIRED && PHP_SAPI !== 'cli') {
     try {
         CryptoManager::assertReady();
     } catch (Throwable $e) {
@@ -185,4 +193,4 @@ if (ENCRYPTION_REQUIRED) {
         exit('Le stockage sécurisé est indisponible. Contactez l’administrateur du service.');
     }
 }
-SiteControl::enforceRequestPolicy();
+if (PHP_SAPI !== 'cli') SiteControl::enforceRequestPolicy();

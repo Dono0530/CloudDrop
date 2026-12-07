@@ -8,6 +8,7 @@ header('X-Content-Type-Options: nosniff');
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/UploadStorage.php';
+require_once __DIR__ . '/../includes/UploadFinalizer.php';
 
 if (!Auth::isLoggedIn()) JsonResponse::error('Connexion requise', 401);
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -37,6 +38,26 @@ if (is_file($paths['done'])) {
 }
 $meta = UploadStorage::readJson($paths['meta']);
 if (!is_array($meta)) JsonResponse::error('Transfert introuvable', 404);
+if (($meta['state'] ?? '') === 'failed' && UploadFinalizer::recoverFailed($userId, $fileId)) {
+    $meta = UploadStorage::readJson($paths['meta']) ?? $meta;
+}
+if (in_array((string)($meta['state'] ?? ''), ['queued', 'assembling', 'encrypting', 'retry_wait'], true)) {
+    $fileSize = filter_var($meta['transfer']['file_size'] ?? null, FILTER_VALIDATE_INT);
+    if ($fileSize !== false && $fileSize !== null && $fileSize > 0) {
+        try {
+            UploadFinalizer::dispatch($userId, $fileId, (int)$fileSize);
+        } catch (Throwable $e) {
+            UploadFinalizer::defer($userId, $fileId, $e->getMessage());
+        }
+        if (is_file($paths['done'])) {
+            $done = UploadStorage::readJson($paths['done']);
+            if (is_array($done) && is_array($done['response'] ?? null)) {
+                JsonResponse::success(['state' => 'complete', 'complete' => true, 'response' => $done['response'], 'progress' => 100]);
+            }
+        }
+        $meta = UploadStorage::readJson($paths['meta']) ?? $meta;
+    }
+}
 if (is_file($paths['cancel']) || ($meta['state'] ?? '') === 'cancelled') {
     JsonResponse::success(['state' => 'cancelled', 'complete' => false, 'progress' => 0]);
 }
@@ -46,9 +67,13 @@ $state = (string)($meta['state'] ?? 'receiving');
 $progress = is_numeric($meta['progress_percent'] ?? null) ? max(0, min(99, (float)$meta['progress_percent'])) : 0;
 JsonResponse::success([
     'state' => $state,
+    'phase' => (string)($meta['phase'] ?? $state),
     'complete' => false,
     'error' => is_string($meta['error'] ?? null) ? $meta['error'] : null,
     'progress_chunks' => $progressChunks,
     'total_chunks' => $totalChunks,
     'progress' => $progress,
+    'updated_at' => (int)($meta['updated_at'] ?? 0),
+    'retry_after' => (int)($meta['retry_after'] ?? 0),
+    'attempt_count' => max(0, (int)($meta['attempt_count'] ?? 0)),
 ]);
