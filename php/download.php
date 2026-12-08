@@ -31,14 +31,56 @@ if ($currentFolder && !$fm->canAccessFolder($currentFolder, $userId)) {
     render_error_page(404);
 }
 $foldersHere = $fm->getChildFolders($folderId, $userId);
-$parentFolder = $currentFolder && (int)($currentFolder['parent_id'] ?? 0) > 0
-    ? $fm->getFolderById((int)$currentFolder['parent_id']) : null;
-$canOpenParent = $parentFolder && $fm->canAccessFolder($parentFolder, $userId);
 $files = $fm->getFiles($filters);
 $totalFiles = $fm->countFiles($filters);
 $totalPages = max(1, ceil($totalFiles / $perPage));
 $extensions = $fm->getAvailableExtensions((int)$_SESSION['user_id']);
 $allFolders = $fm->getFoldersForUpload($userId);
+$canWriteCurrentFolder = $folderId === 0 || $fm->canWriteFolder($folderId, $userId);
+
+$visibleFolderIds = array_fill_keys(array_map(static fn(array $folder): int => (int)$folder['id'], $folders), true);
+$folderTree = [];
+foreach ($folders as $folder) {
+    $parentId = (int)($folder['parent_id'] ?? 0);
+    if ($parentId > 0 && !isset($visibleFolderIds[$parentId])) $parentId = 0;
+    $folderTree[$parentId][] = $folder;
+}
+$renderFolderTree = null;
+$renderFolderTree = static function (int $parentId, int $depth = 0) use (&$renderFolderTree, &$folderTree, $folderId): string {
+    $children = $folderTree[$parentId] ?? [];
+    if ($children === []) return '';
+    $html = '<ul class="explorer-folder-tree-list">';
+    foreach ($children as $folder) {
+        $id = (int)$folder['id'];
+        $name = Ui::escape((string)$folder['name']);
+        $isCurrent = $id === $folderId;
+        $shared = in_array($folder['shared_permission'] ?? '', ['read', 'write'], true);
+        $html .= '<li><a class="explorer-folder-link' . ($isCurrent ? ' is-current' : '') . '" href="/php/download.php?folder=' . $id . '"' . ($isCurrent ? ' aria-current="page"' : '') . ' title="' . $name . '">';
+        $html .= '<i class="bi ' . ($shared ? 'bi-folder-symlink' : 'bi-folder2') . '" aria-hidden="true"></i><span>' . $name . '</span>';
+        $html .= '<small>' . (int)($folder['file_count'] ?? 0) . '</small></a>';
+        if ($depth < 12) $html .= $renderFolderTree($id, $depth + 1);
+        $html .= '</li>';
+    }
+    return $html . '</ul>';
+};
+
+$breadcrumbs = [['id' => 0, 'name' => 'Mes fichiers']];
+if ($currentFolder) {
+    $folderChain = [];
+    $cursor = $currentFolder;
+    $visitedFolders = [];
+    while ($cursor && !isset($visitedFolders[(int)$cursor['id']]) && count($folderChain) < 20) {
+        $cursorId = (int)$cursor['id'];
+        $visitedFolders[$cursorId] = true;
+        array_unshift($folderChain, ['id' => $cursorId, 'name' => (string)$cursor['name']]);
+        $parentId = (int)($cursor['parent_id'] ?? 0);
+        if ($parentId <= 0) break;
+        $parent = $fm->getFolderById($parentId);
+        if (!$parent || !$fm->canAccessFolder($parent, $userId)) break;
+        $cursor = $parent;
+    }
+    $breadcrumbs = array_merge($breadcrumbs, $folderChain);
+}
 
 $sortLabels = [
     'date_desc' => 'Plus récent', 'date_asc' => 'Plus ancien',
@@ -65,250 +107,272 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 
-<main class="container-fluid px-4 py-4">
+<main class="container-fluid px-3 px-lg-4 py-4 cloud-explorer">
     <?= Ui::renderFlashMessages() ?>
-    <div class="page-header fade-in">
-        <h1><i class="bi bi-folder2-open"></i> <?php if ($currentFolder): ?><?= Ui::escape($currentFolder['name']) ?><?php else: ?>Tous les fichiers<?php endif; ?></h1>
-        <p><?= $totalFiles ?> fichier(s) <?php if ($currentFolder): ?>dans ce dossier<?php endif; ?></p>
-    </div>
 
-    <!-- Dossiers -->
-    <?php if ($currentFolder && $canOpenParent): ?>
-        <a class="btn-modern btn-outline-modern btn-sm mb-3" href="?folder=<?= (int)$parentFolder['id'] ?>">
-            <i class="bi bi-arrow-left"></i> Dossier parent
-        </a>
-    <?php elseif ($currentFolder): ?>
-        <a class="btn-modern btn-outline-modern btn-sm mb-3" href="/php/download.php">
-            <i class="bi bi-arrow-left"></i> Tous les fichiers
-        </a>
-    <?php endif; ?>
-
-    <?php if (!empty($foldersHere)): ?>
-    <div class="mb-4 fade-in fade-in-delay-1">
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <h6 style="font-weight:600;margin:0;"><i class="bi bi-collection"></i> Sous-dossiers</h6>
+    <header class="explorer-heading fade-in">
+        <div class="explorer-heading-copy">
+            <span class="explorer-eyebrow"><i class="bi bi-cloud" aria-hidden="true"></i> Votre espace CloudDrop</span>
+            <h1><?= $currentFolder ? Ui::escape($currentFolder['name']) : 'Mes fichiers' ?></h1>
+            <p><?= $totalFiles ?> fichier<?= $totalFiles === 1 ? '' : 's' ?><?= $currentFolder ? ' dans ce dossier' : ' à cet emplacement' ?></p>
         </div>
-        <div class="d-flex flex-wrap gap-3">
-            <?php foreach ($foldersHere as $folder): ?>
-            <div class="card-modern" style="padding:1rem 1.25rem;min-width:220px;max-width:100%;">
-                <div class="d-flex align-items-center gap-2">
-                    <a href="?folder=<?= (int)$folder['id'] ?>" style="text-decoration:none;color:var(--text);display:flex;align-items:center;gap:0.5rem;flex:1;min-width:0;">
-                        <i class="bi bi-folder-fill" style="color:var(--warning);font-size:1.5rem;"></i>
-                        <div style="min-width:0;">
-                            <div style="font-weight:500;font-size:0.9rem;overflow-wrap:anywhere;"><?= Ui::escape($folder['name']) ?></div>
-                            <div style="font-size:0.75rem;color:var(--text-muted);">
-                                <?= (int)$folder['file_count'] ?> fichier(s)
-                                <?php if (!empty($folder['owner_name'])): ?> · <?= !empty($folder['can_manage_share']) ? 'Votre dossier' : 'Partagé par ' . Ui::escape($folder['owner_name']) ?><?php endif; ?>
-                            </div>
-                            <?php if (in_array($folder['shared_permission'] ?? '', ['read', 'write'], true)): ?>
-                                <span class="badge-modern badge-primary mt-1"><?= $folder['shared_permission'] === 'write' ? 'Lecture et écriture' : 'Lecture seule' ?></span>
-                            <?php endif; ?>
-                        </div>
-                    </a>
-                    <div class="d-flex gap-1">
-                        <?php if (!empty($folder['can_manage_share'])): ?>
-                            <button type="button" class="btn-modern btn-outline-modern btn-sm"
-                                data-bs-toggle="modal" data-bs-target="#folderShareModal"
-                                data-folder-id="<?= (int)$folder['id'] ?>" data-folder-name="<?= Ui::escape($folder['name']) ?>"
-                                title="Gérer le partage nominatif">
-                                <i class="bi bi-person-plus"></i>
-                            </button>
-                        <?php endif; ?>
-                        <?php if ((int)$folder['user_id'] === $userId): ?>
-                            <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce dossier ? Les fichiers seront déplacés à la racine.');">
-                                <?= Auth::csrfField() ?>
-                                <input type="hidden" name="action" value="delete_folder">
-                                <input type="hidden" name="folder_id" value="<?= (int)$folder['id'] ?>">
-                                <button type="submit" class="btn-modern btn-ghost btn-sm" title="Supprimer le dossier">
-                                    <i class="bi bi-trash3 text-danger"></i>
-                                </button>
-                            </form>
-                        <?php endif; ?>
-                    </div>
-                </div>
+        <div class="explorer-heading-actions">
+            <?php if ($canWriteCurrentFolder): ?>
+                <a href="/php/upload.php<?= $folderId > 0 ? '?folder=' . $folderId : '' ?>" class="btn-modern btn-primary-modern">
+                    <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i><span>Importer</span>
+                </a>
+                <button type="button" class="btn-modern btn-outline-modern" data-bs-toggle="modal" data-bs-target="#newFolderModal">
+                    <i class="bi bi-folder-plus" aria-hidden="true"></i><span>Nouveau dossier</span>
+                </button>
+            <?php elseif ($currentFolder): ?>
+                <span class="explorer-readonly"><i class="bi bi-eye" aria-hidden="true"></i> Lecture seule</span>
+            <?php endif; ?>
+        </div>
+    </header>
+
+    <div class="explorer-layout">
+        <aside class="explorer-sidebar" aria-label="Navigation dans les dossiers">
+            <a href="/php/download.php" class="explorer-root-link<?= $folderId === 0 ? ' is-current' : '' ?>"<?= $folderId === 0 ? ' aria-current="page"' : '' ?>>
+                <i class="bi bi-house-door" aria-hidden="true"></i><span>Mes fichiers</span>
+            </a>
+            <div class="explorer-sidebar-heading">
+                <span>Dossiers</span><span class="explorer-sidebar-count"><?= count($folders) ?></span>
             </div>
-            <?php endforeach; ?>
-        </div>
-    </div>
-    <?php endif; ?>
+            <nav class="explorer-tree" aria-label="Arborescence des dossiers">
+                <?php $folderTreeMarkup = $renderFolderTree(0); ?>
+                <?php if ($folderTreeMarkup !== ''): ?>
+                    <?= $folderTreeMarkup ?>
+                <?php else: ?>
+                    <p class="explorer-tree-empty">Aucun dossier pour le moment.</p>
+                <?php endif; ?>
+            </nav>
+            <a href="/php/shares.php" class="explorer-sidebar-link"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens de partage</a>
+        </aside>
 
-    <!-- Actions -->
-    <?php if ($folderId === 0 || $fm->canWriteFolder($folderId, $userId)): ?>
-    <div class="d-flex justify-content-end gap-2 flex-wrap mb-4 fade-in fade-in-delay-1">
-        <a href="/php/upload.php<?= $folderId > 0 ? '?folder=' . $folderId : '' ?>" class="btn-modern btn-primary-modern btn-sm">
-            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Uploader ici
-        </a>
-        <button class="btn-modern btn-outline-modern btn-sm" data-bs-toggle="modal" data-bs-target="#newFolderModal">
-            <i class="bi bi-folder-plus"></i> Nouveau dossier
-        </button>
-    </div>
-    <?php elseif ($currentFolder): ?>
-        <p class="text-muted small mb-4"><i class="bi bi-eye"></i> Vous avez un accès en lecture seule à ce dossier.</p>
-    <?php endif; ?>
-
-    <!-- Filtres -->
-    <div class="card-modern mb-4 fade-in fade-in-delay-1 file-filters-card">
-        <div class="card-body-modern">
-            <form method="GET" class="file-filters">
-                <?php if ($folderId): ?><input type="hidden" name="folder" value="<?= $folderId ?>"><?php endif; ?>
-                <div class="file-filters-heading">
-                    <div>
-                        <span class="file-filters-kicker"><i class="bi bi-sliders2" aria-hidden="true"></i> Organisation</span>
-                        <h2>Rechercher et trier</h2>
-                    </div>
-                    <?php if ($hasActiveFilters): ?>
-                        <a href="<?= Ui::escape($resetFiltersUrl) ?>" class="btn-modern btn-ghost btn-sm">
-                            <i class="bi bi-x-circle" aria-hidden="true"></i> Réinitialiser
-                        </a>
+        <section class="explorer-main" aria-label="Contenu du dossier">
+            <nav class="explorer-breadcrumb" aria-label="Fil d’Ariane">
+                <?php foreach ($breadcrumbs as $index => $crumb): ?>
+                    <?php if ($index > 0): ?><i class="bi bi-chevron-right" aria-hidden="true"></i><?php endif; ?>
+                    <?php if ($index === count($breadcrumbs) - 1): ?>
+                        <span aria-current="page"><?= Ui::escape($crumb['name']) ?></span>
+                    <?php else: ?>
+                        <a href="<?= $crumb['id'] > 0 ? '/php/download.php?folder=' . (int)$crumb['id'] : '/php/download.php' ?>"><?= Ui::escape($crumb['name']) ?></a>
                     <?php endif; ?>
-                </div>
-                <div class="file-filters-grid">
-                    <div class="file-filter-field file-filter-search">
-                        <label for="fileSearch">Nom du fichier</label>
-                        <div class="search-bar">
-                            <span class="search-icon"><i class="bi bi-search" aria-hidden="true"></i></span>
-                            <input id="fileSearch" type="search" name="q" class="form-control-modern" placeholder="Rechercher un fichier..."
-                                   value="<?= Ui::escape($search) ?>" style="padding-left:2.5rem;">
-                        </div>
+                <?php endforeach; ?>
+            </nav>
+
+            <?php if ($currentFolder && !$canWriteCurrentFolder): ?>
+                <div class="explorer-notice"><i class="bi bi-info-circle" aria-hidden="true"></i> Vous consultez un dossier partagé en lecture seule.</div>
+            <?php endif; ?>
+
+            <div class="explorer-toolbar">
+                <form method="GET" action="/php/download.php" class="explorer-filter-form" role="search">
+                    <?php if ($folderId): ?><input type="hidden" name="folder" value="<?= $folderId ?>"><?php endif; ?>
+                    <div class="explorer-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <label class="visually-hidden" for="fileSearch">Rechercher un fichier</label>
+                        <input id="fileSearch" type="search" name="q" value="<?= Ui::escape($search) ?>" placeholder="Rechercher dans ce dossier…" autocomplete="off">
                     </div>
-                    <div class="file-filter-field">
-                        <label for="fileSort">Trier par</label>
-                        <div class="file-filter-select">
-                            <i class="bi bi-sort-down" aria-hidden="true"></i>
-                            <select id="fileSort" name="sort" class="form-control-modern">
-                            <?php foreach ($sortLabels as $val => $label): ?>
-                                <option value="<?= $val ?>" <?= $sort === $val ? 'selected' : '' ?>><?= $label ?></option>
+                    <div class="file-filter-select explorer-sort">
+                        <i class="bi bi-sort-down" aria-hidden="true"></i>
+                        <label class="visually-hidden" for="fileSort">Trier les fichiers</label>
+                        <select id="fileSort" name="sort" class="form-control-modern">
+                            <?php foreach ($sortLabels as $value => $label): ?>
+                                <option value="<?= Ui::escape($value) ?>" <?= $sort === $value ? 'selected' : '' ?>><?= Ui::escape($label) ?></option>
                             <?php endforeach; ?>
-                            </select>
-                        </div>
+                        </select>
                     </div>
-                    <div class="file-filter-field">
-                        <label for="fileExtension">Type de fichier</label>
-                        <div class="file-filter-select">
-                            <i class="bi bi-file-earmark" aria-hidden="true"></i>
-                            <select id="fileExtension" name="ext" class="form-control-modern">
+                    <div class="file-filter-select explorer-type-filter">
+                        <i class="bi bi-file-earmark" aria-hidden="true"></i>
+                        <label class="visually-hidden" for="fileExtension">Filtrer par type</label>
+                        <select id="fileExtension" name="ext" class="form-control-modern">
                             <option value="">Tous les types</option>
-                            <?php foreach ($extensions as $e): ?>
-                                <option value="<?= Ui::escape($e['file_extension']) ?>" <?= $ext === $e['file_extension'] ? 'selected' : '' ?>>
-                                    .<?= Ui::escape($e['file_extension']) ?> (<?= $e['count'] ?>)
+                            <?php foreach ($extensions as $extension): ?>
+                                <option value="<?= Ui::escape($extension['file_extension']) ?>" <?= $ext === $extension['file_extension'] ? 'selected' : '' ?>>
+                                    .<?= Ui::escape($extension['file_extension']) ?> (<?= (int)$extension['count'] ?>)
                                 </option>
                             <?php endforeach; ?>
-                            </select>
-                        </div>
+                        </select>
                     </div>
-                    <div class="file-filter-actions">
-                        <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-funnel" aria-hidden="true"></i> Appliquer</button>
-                    </div>
-                </div>
-            </form>
-        </div>
-    </div>
+                    <button type="submit" class="explorer-search-submit" aria-label="Appliquer la recherche et les filtres" title="Rechercher">
+                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </button>
+                    <?php if ($hasActiveFilters): ?>
+                        <a href="<?= Ui::escape($resetFiltersUrl) ?>" class="explorer-reset" title="Effacer les filtres"><i class="bi bi-x-lg" aria-hidden="true"></i><span>Effacer</span></a>
+                    <?php endif; ?>
+                </form>
+            </div>
 
-    <!-- Liste -->
-    <div class="card-modern fade-in fade-in-delay-2">
-        <div class="card-body-modern p-0">
-            <?php if (empty($files)): ?>
-                <div class="empty-state">
-                    <i class="bi bi-search" style="font-size:3rem;color:var(--text-muted);display:block;margin-bottom:1rem;"></i>
-                    <h3>Aucun fichier trouvé</h3>
-                    <p>Essayez de modifier vos critères de recherche.</p>
+            <div class="explorer-list-card">
+                <div class="explorer-list-toolbar">
+                    <div class="explorer-list-summary">
+                        <strong><?= count($foldersHere) ?> dossier<?= count($foldersHere) === 1 ? '' : 's' ?></strong>
+                        <span aria-hidden="true">·</span>
+                        <strong><?= $totalFiles ?> fichier<?= $totalFiles === 1 ? '' : 's' ?></strong>
+                    </div>
+                    <span class="explorer-list-hint">Les dossiers apparaissent en premier</span>
                 </div>
-            <?php else: ?>
-                <div style="overflow-x:auto;">
-                    <table class="table-modern">
-                        <thead>
-                            <tr><th>Fichier</th><th>Taille</th><th>Uploadé par</th><th>Date</th><th>Actions</th></tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($files as $file): ?>
-                            <tr class="<?= empty($file['storage_available']) ? 'file-row-unavailable' : '' ?>">
-                                <td>
-                                    <div class="file-name">
-                                        <span class="icon"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
-                                        <span><?= Ui::escape($file['original_name']) ?></span>
-                                        <?php if (empty($file['storage_available'])): ?>
-                                            <span class="badge-modern badge-warning file-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Indisponible</span>
-                                        <?php endif; ?>
-                                    </div>
-                                </td>
-                                <td><?= FileManager::formatBytes($file['file_size']) ?></td>
-                                <td>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <?= Avatar::render($file['uploader_avatar_filename'] ?? null, (int)($file['user_id'] ?? 0), (string)($file['uploader_name'] ?? '?'), 'avatar avatar-sm') ?>
-                                        <span><?= Ui::escape($file['uploader_name'] ?? 'Inconnu') ?></span>
-                                    </div>
-                                </td>
-                                <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
-                                <td>
+
+                <?php if ($foldersHere === [] && $files === []): ?>
+                    <div class="explorer-empty">
+                        <span class="explorer-empty-icon"><i class="bi <?= $hasActiveFilters ? 'bi-search' : 'bi-folder2-open' ?>" aria-hidden="true"></i></span>
+                        <h2><?= $hasActiveFilters ? 'Aucun résultat' : 'Ce dossier est vide' ?></h2>
+                        <p><?= $hasActiveFilters ? 'Modifiez la recherche ou les filtres pour retrouver vos fichiers.' : 'Importez un fichier ou créez un dossier pour commencer.' ?></p>
+                        <?php if (!$hasActiveFilters && $canWriteCurrentFolder): ?>
+                            <a href="/php/upload.php<?= $folderId > 0 ? '?folder=' . $folderId : '' ?>" class="btn-modern btn-primary-modern"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Importer un fichier</a>
+                        <?php endif; ?>
+                    </div>
+                <?php else: ?>
+                    <div class="explorer-table-wrap">
+                        <table class="table-modern explorer-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Nom</th>
+                                    <th scope="col">Type</th>
+                                    <th scope="col">Taille</th>
+                                    <th scope="col">Propriétaire</th>
+                                    <th scope="col">Date</th>
+                                    <th scope="col"><span class="visually-hidden">Actions</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($foldersHere as $folder): ?>
+                                    <?php
+                                    $folderOwner = (int)$folder['user_id'] === $userId ? 'Vous' : (string)($folder['owner_name'] ?? 'Utilisateur CloudDrop');
+                                    $folderShared = in_array($folder['shared_permission'] ?? '', ['read', 'write'], true);
+                                    ?>
+                                    <tr class="explorer-folder-row">
+                                        <td data-label="Nom">
+                                            <div class="explorer-name-cell">
+                                                <span class="explorer-item-icon is-folder"><i class="bi bi-folder-fill" aria-hidden="true"></i></span>
+                                                <div class="explorer-name-copy">
+                                                    <a class="explorer-item-name" href="/php/download.php?folder=<?= (int)$folder['id'] ?>"><?= Ui::escape($folder['name']) ?></a>
+                                                    <span class="explorer-item-detail">
+                                                        <?= (int)$folder['file_count'] ?> fichier<?= (int)$folder['file_count'] === 1 ? '' : 's' ?>
+                                                        <?php if ($folderShared): ?> · Partagé par <?= Ui::escape($folderOwner) ?><?= $folder['shared_permission'] === 'read' ? ' (lecture seule)' : '' ?><?php endif; ?>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td data-label="Type"><span class="explorer-type-label"><i class="bi bi-folder2" aria-hidden="true"></i> Dossier</span></td>
+                                        <td data-label="Taille" class="explorer-muted">—</td>
+                                        <td data-label="Propriétaire"><?= Ui::escape($folderOwner) ?></td>
+                                        <td data-label="Date"><?= !empty($folder['created_at']) ? Ui::formatDate($folder['created_at'], 'd/m/Y') : '—' ?></td>
+                                        <td data-label="Actions">
+                                            <div class="explorer-row-actions">
+                                                <?php if (!empty($folder['can_manage_share'])): ?>
+                                                    <button type="button" class="explorer-icon-button" data-bs-toggle="modal" data-bs-target="#folderShareModal"
+                                                        data-folder-id="<?= (int)$folder['id'] ?>" data-folder-name="<?= Ui::escape($folder['name']) ?>"
+                                                        title="Gérer les accès" aria-label="Gérer les accès au dossier <?= Ui::escape($folder['name']) ?>">
+                                                        <i class="bi bi-person-plus" aria-hidden="true"></i>
+                                                    </button>
+                                                <?php endif; ?>
+                                                <?php if ((int)$folder['user_id'] === $userId): ?>
+                                                    <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce dossier ? Les fichiers seront déplacés à la racine.');">
+                                                        <?= Auth::csrfField() ?>
+                                                        <input type="hidden" name="action" value="delete_folder">
+                                                        <input type="hidden" name="folder_id" value="<?= (int)$folder['id'] ?>">
+                                                        <button type="submit" class="explorer-icon-button is-danger" title="Supprimer le dossier" aria-label="Supprimer le dossier <?= Ui::escape($folder['name']) ?>">
+                                                            <i class="bi bi-trash3" aria-hidden="true"></i>
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+
+                                <?php if ($files === []): ?>
+                                    <tr><td class="explorer-no-files" colspan="6"><?= $hasActiveFilters ? 'Aucun fichier ne correspond aux filtres.' : 'Aucun fichier dans ce dossier.' ?></td></tr>
+                                <?php endif; ?>
+
+                                <?php foreach ($files as $file): ?>
                                     <?php
                                     $canWriteFile = $fm->canWriteFile($file, $userId);
                                     $canManageFile = (int)$file['user_id'] === $userId;
+                                    $available = !empty($file['storage_available']);
                                     ?>
-                                    <div class="d-flex flex-wrap gap-1">
-                                        <?php if (!empty($file['storage_available']) && $fm->isPreviewable($file['file_extension'])): ?>
-                                            <a href="/php/preview.php?id=<?= (int)$file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
-                                        <?php endif; ?>
-                                        <?php if (!empty($file['storage_available'])): ?>
-                                            <a href="/php/download_file.php?id=<?= (int)$file['id'] ?>" class="btn-modern btn-primary-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
-                                        <?php endif; ?>
-                                        <?php if (!empty($file['storage_available']) && $canManageFile): ?>
-                                            <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Créer un lien de partage"
-                                                onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
-                                                <i class="bi bi-share"></i>
-                                            </button>
-                                        <?php endif; ?>
-                                        <?php if (!empty($file['storage_available']) && $canWriteFile): ?>
-                                            <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Renommer"
-                                                onclick="openRenameModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
-                                                <i class="bi bi-pencil"></i>
-                                            </button>
-                                            <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Déplacer"
-                                                onclick="openMoveModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)">
-                                                <i class="bi bi-folder-symlink"></i>
-                                            </button>
-                                        <?php endif; ?>
-                                        <?php if ($canWriteFile): ?>
-                                            <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');">
-                                                <?= Auth::csrfField() ?>
-                                                <input type="hidden" name="action" value="delete_file">
-                                                <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
-                                                <button type="submit" class="btn-modern btn-ghost btn-sm" title="Supprimer le fichier">
-                                                    <i class="bi bi-trash3 text-danger"></i>
-                                                </button>
-                                            </form>
-                                        <?php endif; ?>
-                                    </div>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </div>
-    </div>
-
-    <?php if ($totalPages > 1): ?>
-    <div class="mt-4 fade-in fade-in-delay-3">
-        <div class="pagination-modern">
-            <?php if ($page > 1): ?>
-                <a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $page - 1]))) ?>"><i class="bi bi-chevron-left"></i></a>
-            <?php endif; ?>
-            <?php $start = max(1, $page - 2); $end = min($totalPages, $page + 2); for ($i = $start; $i <= $end; $i++): ?>
-                <?php if ($i === $page): ?>
-                    <span class="active"><?= $i ?></span>
-                <?php else: ?>
-                    <a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $i]))) ?>"><?= $i ?></a>
+                                    <tr class="explorer-file-row<?= $available ? '' : ' file-row-unavailable' ?>">
+                                        <td data-label="Nom">
+                                            <div class="explorer-name-cell">
+                                                <span class="explorer-item-icon is-file"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
+                                                <div class="explorer-name-copy">
+                                                    <?php if ($available): ?>
+                                                        <a class="explorer-item-name" href="/php/download_file.php?id=<?= (int)$file['id'] ?>" title="Télécharger <?= Ui::escape($file['original_name']) ?>"><?= Ui::escape($file['original_name']) ?></a>
+                                                    <?php else: ?>
+                                                        <span class="explorer-item-name is-unavailable"><?= Ui::escape($file['original_name']) ?></span>
+                                                    <?php endif; ?>
+                                                    <span class="explorer-item-detail">
+                                                        <?php if (!$available): ?><span class="explorer-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Fichier indisponible</span>
+                                                        <?php else: ?>Ajouté le <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y à H:i') ?><?php endif; ?>
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td data-label="Type"><span class="explorer-type-label"><i class="bi bi-file-earmark" aria-hidden="true"></i> .<?= Ui::escape($file['file_extension']) ?></span></td>
+                                        <td data-label="Taille"><?= FileManager::formatBytes((int)$file['file_size']) ?></td>
+                                        <td data-label="Propriétaire">
+                                            <span class="explorer-owner">
+                                                <?= Avatar::render($file['uploader_avatar_filename'] ?? null, (int)($file['user_id'] ?? 0), (string)($file['uploader_name'] ?? '?'), 'avatar avatar-sm') ?>
+                                                <span><?= Ui::escape($file['uploader_name'] ?? 'Inconnu') ?></span>
+                                            </span>
+                                        </td>
+                                        <td data-label="Date"><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
+                                        <td data-label="Actions">
+                                            <div class="explorer-row-actions">
+                                                <?php if ($available && $fm->isPreviewable($file['file_extension'])): ?>
+                                                    <a href="/php/preview.php?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Aperçu" aria-label="Prévisualiser <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-eye" aria-hidden="true"></i></a>
+                                                <?php endif; ?>
+                                                <?php if ($available): ?>
+                                                    <a href="/php/download_file.php?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Télécharger" aria-label="Télécharger <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-download" aria-hidden="true"></i></a>
+                                                <?php endif; ?>
+                                                <?php if ($available && $canManageFile): ?>
+                                                    <button type="button" class="explorer-icon-button" title="Créer un lien de partage"
+                                                        onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"
+                                                        aria-label="Partager <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-share" aria-hidden="true"></i></button>
+                                                <?php endif; ?>
+                                                <?php if ($available && $canWriteFile): ?>
+                                                    <button type="button" class="explorer-icon-button" title="Renommer"
+                                                        onclick="openRenameModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"
+                                                        aria-label="Renommer <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                                                    <button type="button" class="explorer-icon-button" title="Déplacer"
+                                                        onclick="openMoveModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"
+                                                        aria-label="Déplacer <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-folder-symlink" aria-hidden="true"></i></button>
+                                                <?php endif; ?>
+                                                <?php if ($canWriteFile): ?>
+                                                    <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');">
+                                                        <?= Auth::csrfField() ?>
+                                                        <input type="hidden" name="action" value="delete_file">
+                                                        <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
+                                                        <button type="submit" class="explorer-icon-button is-danger" title="Supprimer" aria-label="Supprimer <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-trash3" aria-hidden="true"></i></button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 <?php endif; ?>
-            <?php endfor; ?>
-            <?php if ($page < $totalPages): ?>
-                <a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $page + 1]))) ?>"><i class="bi bi-chevron-right"></i></a>
-            <?php endif; ?>
-        </div>
-    </div>
-    <?php endif; ?>
-</main>
 
+                <?php if ($totalPages > 1): ?>
+                    <nav class="explorer-pagination" aria-label="Pagination des fichiers">
+                        <span>Page <?= $page ?> sur <?= (int)$totalPages ?></span>
+                        <div class="pagination-modern">
+                            <?php if ($page > 1): ?><a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $page - 1]))) ?>" aria-label="Page précédente"><i class="bi bi-chevron-left" aria-hidden="true"></i></a><?php endif; ?>
+                            <?php $startPage = max(1, $page - 2); $endPage = min($totalPages, $page + 2); for ($pageNumber = $startPage; $pageNumber <= $endPage; $pageNumber++): ?>
+                                <?php if ($pageNumber === $page): ?><span class="active" aria-current="page"><?= $pageNumber ?></span>
+                                <?php else: ?><a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $pageNumber]))) ?>"><?= $pageNumber ?></a><?php endif; ?>
+                            <?php endfor; ?>
+                            <?php if ($page < $totalPages): ?><a href="?<?= Ui::escape(http_build_query(array_merge($_GET, ['page' => $page + 1]))) ?>" aria-label="Page suivante"><i class="bi bi-chevron-right" aria-hidden="true"></i></a><?php endif; ?>
+                        </div>
+                    </nav>
+                <?php endif; ?>
+            </div>
+        </section>
+    </div>
+</main>
 <!-- Modal Nouveau Dossier -->
 <div class="modal fade" id="newFolderModal" tabindex="-1">
     <div class="modal-dialog modal-modern">
