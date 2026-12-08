@@ -826,6 +826,8 @@ select.form-control-modern {
     margin-bottom: 1rem;
 }
 
+.alert-modern[hidden] { display: none !important; }
+
 .alert-success-modern {
     background: rgba(16, 185, 129, 0.1);
     color: #065f46;
@@ -3167,6 +3169,7 @@ select.form-control-modern {
 }
 
 /* ── AUTOCOMPLÉTION ADMIN ────────────────────────────────────── */
+.admin-promotion-card { position: relative; z-index: 2; overflow: visible; }
 .admin-autocomplete-control { position: relative; }
 .admin-autocomplete-control > input { padding-right: 2.4rem; }
 .admin-autocomplete-control > i { position: absolute; top: 50%; right: .85rem; z-index: 1; color: var(--text-muted); pointer-events: none; transform: translateY(-50%); }
@@ -3187,7 +3190,7 @@ select.form-control-modern {
 .storage-user-progress { width: min(100%, 12rem); height: 5px; margin-top: .35rem; }
 
 /* ── FENÊTRES DE DIALOGUE ────────────────────────────────────── */
-.app-dialog { width: min(calc(100vw - 2rem), 30rem); max-width: none; max-height: min(90vh, 42rem); padding: 0; overflow: visible; border: 1px solid var(--border); border-radius: calc(var(--radius) + 4px); background: transparent; color: var(--text); box-shadow: var(--shadow-xl); }
+.app-dialog { position: fixed; inset: 0; width: min(calc(100vw - 2rem), 30rem); max-width: none; max-height: min(90vh, 42rem); margin: auto; padding: 0; overflow: visible; border: 1px solid var(--border); border-radius: calc(var(--radius) + 4px); background: transparent; color: var(--text); box-shadow: var(--shadow-xl); }
 .app-dialog::backdrop { background: rgba(15, 23, 42, .5); backdrop-filter: blur(3px); }
 .app-dialog-panel { padding: clamp(1.15rem, 4vw, 1.65rem); border-radius: inherit; background: var(--light); }
 .app-dialog-heading { display: flex; align-items: center; gap: .8rem; }

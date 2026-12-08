@@ -39,23 +39,23 @@ if (is_resource($marker)) {
     fclose($marker);
     @chmod($paths['cancel'], 0600);
 }
-$lock = UploadStorage::lock($paths['lock'], true);
+$lock = UploadStorage::lock($paths['lock']);
 if ($lock !== false) {
+    $removeFinalizerPart = static function () use ($userId, $fileId): void {
+        $uploadDirectory = realpath(UPLOAD_DIR);
+        if ($uploadDirectory === false) return;
+        $partPath = rtrim($uploadDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part';
+        if (is_file($partPath) && !is_link($partPath)) @unlink($partPath);
+    };
     $meta = UploadStorage::readJson($paths['meta']);
     if (is_array($meta)) {
         UploadStorage::removeTransferFiles($paths['prefix']);
-        if (($meta['state'] ?? '') === 'failed') {
-            @unlink($paths['meta']);
-        } else {
-            $meta['state'] = 'cancelled';
-            $meta['phase'] = 'cancelled';
-            $meta['error'] = 'Transfert annulé';
-            $meta['updated_at'] = time();
-            UploadStorage::writeJson($paths['meta'], $meta);
-        }
+        $removeFinalizerPart();
+        @unlink($paths['meta']);
         @unlink($paths['cancel']);
     } else {
         UploadStorage::removeTransferFiles($paths['prefix']);
+        $removeFinalizerPart();
         if (is_file($paths['meta']) && !is_link($paths['meta'])) @unlink($paths['meta']);
         @unlink($paths['cancel']);
     }

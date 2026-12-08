@@ -125,10 +125,14 @@ CREATE TABLE IF NOT EXISTS activity_log (
     action VARCHAR(50) NOT NULL,
     details TEXT DEFAULT NULL,
     ip_address VARCHAR(45) DEFAULT '',
+    folder_id INT DEFAULT NULL,
+    related_folder_id INT DEFAULT NULL,
     created_at DATETIME NOT NULL,
     INDEX idx_user_id (user_id),
     INDEX idx_created_at (created_at),
-    INDEX idx_action (action)
+    INDEX idx_action (action),
+    INDEX idx_activity_folder (folder_id),
+    INDEX idx_activity_related_folder (related_folder_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Réglages globaux administrables depuis le panneau d'administration

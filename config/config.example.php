@@ -46,8 +46,8 @@ define('ENCRYPTION_KEY_FILE', '/etc/clouddrop/master.key');
 define('ENCRYPTION_BLOCK_SIZE', 65536); // 64 Kio, compatible avec les requêtes Range.
 // Si cloudflared tourne sur une autre machine ou dans un conteneur, indiquez
 // ici l'adresse source vue par Apache. Les connexions locales sont déjà prises
-// en charge. Pour obtenir une représentation IPv4 des visiteurs IPv6, activez
-// Cloudflare Pseudo IPv4 (Add Header ou Overwrite Headers) dans le tableau de bord.
+// en charge. Les journaux gardent l'adresse réelle CF-Connecting-IP (IPv4 ou
+// IPv6); une adresse Pseudo IPv4 n'est pas une adresse publique du visiteur.
 define('TRUSTED_PROXY_CIDRS', ['192.168.1.96/32']);
 define('UPLOAD_EXTRA_EXTENSIONS', [
     // Ajoutez ici un format après lui avoir associé un MIME dans UploadPolicy.php.

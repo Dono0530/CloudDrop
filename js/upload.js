@@ -168,6 +168,7 @@ class UploadItem {
             if (resumed.clear) forgetResumeTransfer(this.id);
             this.status = 'error';
             this.error = resumed.error;
+            forgetResumeTransfer(this.id);
             await this._cleanupRemote();
             onProgress(this);
             return;
@@ -224,6 +225,7 @@ class UploadItem {
                         firstError = result.error || 'Le serveur a refusé un morceau.';
                         this.status = 'error';
                         this.error = firstError;
+                        forgetResumeTransfer(this.id);
                         return;
                     }
                     const delay = Math.min(12000, 500 * (2 ** attempt)) + Math.floor(Math.random() * 350);
@@ -241,6 +243,7 @@ class UploadItem {
         if (this.confirmedChunks.size !== this.totalChunks) {
             this.status = 'error';
             this.error = firstError || 'Certains morceaux n’ont pas été confirmés.';
+            forgetResumeTransfer(this.id);
             await this._cleanupRemote();
             onProgress(this);
             return;
@@ -434,6 +437,7 @@ class UploadItem {
             if (Date.now() - lastServerActivity > FINALIZE_IDLE_TIMEOUT_MS) {
                 this.status = 'error';
                 this.error = 'Le serveur n’a signalé aucun progrès depuis 5 minutes. Les données temporaires ont été supprimées; sélectionnez à nouveau le fichier pour repartir.';
+                forgetResumeTransfer(this.id);
                 await this._cleanupRemote();
                 onProgress(this);
                 return;
@@ -444,6 +448,7 @@ class UploadItem {
 
     cancel() {
         this.status = 'cancelled';
+        forgetResumeTransfer(this.id);
         for (const xhr of this.abortRequests) xhr.abort();
         this.abortRequests.clear();
         void this._cleanupRemote();

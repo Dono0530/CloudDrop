@@ -140,11 +140,8 @@ function clouddrop_client_ip(): string {
 
     $clientAddress = trim((string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
     if (filter_var($clientAddress, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) return $clientAddress;
-
-    // Pseudo IPv4 yields Cloudflare's stable IPv4 representation for an IPv6
-    // visitor. It is not the visitor's native IPv4 address.
-    $pseudoIpv4 = trim((string)($_SERVER['HTTP_CF_PSEUDO_IPV4'] ?? ''));
-    if (filter_var($pseudoIpv4, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) return $pseudoIpv4;
+    // Keep the visitor's real public address. A Pseudo IPv4 header is synthetic
+    // (Class E) and must not be stored as the client's actual IP.
     if (filter_var($clientAddress, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) return $clientAddress;
 
     // A custom proxy may expose only X-Forwarded-For. Trust that fallback only

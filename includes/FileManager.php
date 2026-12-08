@@ -39,8 +39,9 @@ class FileManager {
             );
         }
         // Les journaux administratifs ne doivent jamais divulguer un nom de fichier privé.
-        $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'upload', ?, ?, NOW())",
-            [$userId, 'Fichier ajouté (' . self::formatBytes($fileSize) . ')', $ip]);
+        $activityFolderId = $folderId > 0 ? $folderId : null;
+        $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, folder_id, created_at) VALUES (?, 'upload', ?, ?, ?, NOW())",
+            [$userId, 'Fichier ajouté (' . self::formatBytes($fileSize) . ')', $ip, $activityFolderId]);
         return $this->getFileById((int)$id) ?? [];
     }
 
@@ -304,8 +305,9 @@ class FileManager {
         if ($realPath !== false && !unlink($realPath)) {
             throw new Exception('Impossible de supprimer le fichier du stockage');
         }
-        $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'delete', ?, ?, NOW())",
-            [$userId, 'Fichier supprimé', clouddrop_client_ip()]);
+        $activityFolderId = (int)($file['folder_id'] ?? 0);
+        $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, folder_id, created_at) VALUES (?, 'delete', ?, ?, ?, NOW())",
+            [$userId, 'Fichier supprimé', clouddrop_client_ip(), $activityFolderId > 0 ? $activityFolderId : null]);
         return true;
     }
 
@@ -333,10 +335,13 @@ class FileManager {
             throw new Exception('Pas les droits d’écriture dans ce dossier');
         }
 
+        $sourceFolderId = (int)($file['folder_id'] ?? 0);
         $this->db->execute("UPDATE files SET folder_id = ? WHERE id = ?", [$folderId, $fileId]);
+        $activityFolderId = $sourceFolderId > 0 ? $sourceFolderId : ($folderId > 0 ? $folderId : null);
+        $relatedFolderId = $sourceFolderId > 0 && $folderId > 0 && $sourceFolderId !== $folderId ? $folderId : null;
         $this->db->insert(
-            "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'move', ?, ?, NOW())",
-            [$userId, 'Fichier déplacé', clouddrop_client_ip()]
+            "INSERT INTO activity_log (user_id, action, details, ip_address, folder_id, related_folder_id, created_at) VALUES (?, 'move', ?, ?, ?, ?, NOW())",
+            [$userId, 'Fichier déplacé', clouddrop_client_ip(), $activityFolderId, $relatedFolderId]
         );
         return true;
     }
@@ -880,6 +885,27 @@ class FileManager {
 
     public function getRecentActivity(int $limit = 20): array {
         return $this->db->fetchAll("SELECT al.*, u.pseudo FROM activity_log al LEFT JOIN users u ON al.user_id = u.id ORDER BY al.created_at DESC LIMIT ?", [$limit]);
+    }
+
+    public function getRecentActivityForUser(int $userId, int $limit = 20): array {
+        if ($userId <= 0) return [];
+        $limit = max(1, min(100, $limit));
+        return $this->db->fetchAll(
+            "WITH RECURSIVE shared_folders(id) AS (
+                SELECT fs.folder_id FROM folder_shares fs WHERE fs.owner_id = ? OR fs.recipient_id = ?
+                UNION
+                SELECT child.id FROM folders child INNER JOIN shared_folders parent ON child.parent_id = parent.id
+             )
+             SELECT al.*, u.pseudo
+             FROM activity_log al
+             LEFT JOIN users u ON u.id = al.user_id
+             WHERE al.user_id = ?
+                OR al.folder_id IN (SELECT id FROM shared_folders)
+                OR al.related_folder_id IN (SELECT id FROM shared_folders)
+             ORDER BY al.created_at DESC, al.id DESC
+             LIMIT ?",
+            [$userId, $userId, $userId, $limit]
+        );
     }
 
     public function getAvailableExtensions(?int $userId = null, bool $isAdmin = false): array {

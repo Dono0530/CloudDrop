@@ -327,10 +327,9 @@ foreach ($entries as $entry) {
             @unlink($paths['assembled']);
             @unlink($paths['assembled_part']);
             UploadStorage::removeTransferFiles($paths['prefix']);
-            $meta['state'] = 'cancelled';
-            $meta['phase'] = 'cancelled';
-            $meta['error'] = 'Transfert annulé';
-            unset($meta['worker_started_at'], $meta['retry_after']);
+            @unlink(rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part');
+            @unlink($paths['meta']);
+            @unlink($paths['cancel']);
             UploadFinalizer::log($userId, $fileId, 'Transfert annulé par le propriétaire.');
         } else {
             $message = $e->getMessage();
@@ -364,11 +363,13 @@ foreach ($entries as $entry) {
                 $meta['last_error'] = substr($message, 0, 1000);
             }
         }
-        $meta['updated_at'] = time();
-        try {
-            UploadStorage::writeJson($paths['meta'], $meta);
-        } catch (Throwable $writeError) {
-            UploadFinalizer::log($userId, $fileId, 'Écriture de l’état échouée : ' . $writeError->getMessage());
+        if ($e->getMessage() !== '__UPLOAD_CANCELLED__') {
+            $meta['updated_at'] = time();
+            try {
+                UploadStorage::writeJson($paths['meta'], $meta);
+            } catch (Throwable $writeError) {
+                UploadFinalizer::log($userId, $fileId, 'Écriture de l’état échouée : ' . $writeError->getMessage());
+            }
         }
     } finally {
         flock($transferLock, LOCK_UN);

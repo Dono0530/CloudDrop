@@ -16,7 +16,7 @@ final class UploadSchema
         'users' => ['id', 'pseudo', 'role', 'is_banned', 'banned_until', 'ban_reason', 'avatar_filename', 'storage_quota_bytes'],
         'folders' => ['id', 'user_id', 'parent_id', 'name', 'name_encrypted', 'encryption_version'],
         'folder_shares' => ['folder_id', 'owner_id', 'recipient_id', 'permission'],
-        'activity_log' => ['user_id', 'action', 'details', 'ip_address', 'created_at'],
+        'activity_log' => ['user_id', 'action', 'details', 'ip_address', 'folder_id', 'related_folder_id', 'created_at'],
     ];
 
     /** @return list<string> */
@@ -53,6 +53,7 @@ final class UploadSchema
                     => 'config/migrations/20261202_encryption_roles.sql',
                 'users.avatar_filename' => 'config/migrations/20261203_profile_avatar.sql',
                 'users.storage_quota_bytes' => 'config/migrations/20261208_user_storage_quota.sql',
+                'activity_log.folder_id', 'activity_log.related_folder_id' => 'config/migrations/20261208_activity_folder_scope.sql',
                 'folder_shares.folder_id', 'folder_shares.owner_id', 'folder_shares.recipient_id', 'folder_shares.permission'
                     => 'config/migrations/20261201_folder_shares_superadmin.sql',
                 default => 'config/schema.sql',

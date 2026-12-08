@@ -1,6 +1,6 @@
 <?php if (!Auth::isSuperAdmin()) { render_error_page(403); } ?>
 <section class="d-grid gap-4">
-    <div class="card-modern">
+    <div class="card-modern admin-promotion-card">
         <div class="card-header-modern"><i class="bi bi-person-plus" aria-hidden="true"></i> Ajouter un administrateur</div>
         <div class="card-body-modern">
             <p class="text-muted">Choisissez un utilisateur existant, puis confirmez avec votre mot de passe. Le compte ne peut pas s’auto-promouvoir.</p>

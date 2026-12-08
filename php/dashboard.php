@@ -168,7 +168,7 @@ if ($search) {
             <div class="card-modern">
                 <div class="card-header-modern"><i class="bi bi-lightning-charge"></i> Activité récente</div>
                 <div class="card-body-modern">
-                    <?php $activity = $fm->getRecentActivity(8); if (empty($activity)): ?>
+                    <?php $activity = $fm->getRecentActivityForUser((int)$userId, 8); if (empty($activity)): ?>
                         <p style="color:var(--text-muted);font-size:0.9rem;">Aucune activité.</p>
                     <?php else: ?>
                         <?php foreach ($activity as $act): ?>
