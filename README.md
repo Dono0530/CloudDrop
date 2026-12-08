@@ -71,7 +71,7 @@ doas chown -R apache:apache /var/lib/clouddrop
 doas chmod 700 /var/lib/clouddrop /var/lib/clouddrop/files /var/lib/clouddrop/files/avatars /var/lib/clouddrop/temp
 ~~~
 
-Sur une installation existante, mettez à jour les définitions déjà présentes dans `config/config.php` : `UPLOAD_DIR` doit pointer vers `/var/lib/clouddrop/files/`, `TEMP_DIR` vers `/var/lib/clouddrop/temp/`, `AVATAR_DIR` vers `/var/lib/clouddrop/files/avatars/`, `CHUNK_SIZE` doit valoir `8388608`, `UPLOAD_CHUNK_CONCURRENCY` doit valoir `2`, `UPLOAD_RESUME_TTL` doit valoir `86400`, et `ENCRYPTION_REQUIRED` doit être activé avec `ENCRYPTION_KEY_FILE` configuré. Conservez les limites de 100 Go par fichier et par compte et la limite de deux fichiers simultanés. Copiez les fichiers existants avant de redémarrer l’application ; gardez les noms de stockage inchangés pour que les références de la base continuent de fonctionner :
+Sur une installation existante, mettez à jour les définitions déjà présentes dans `config/config.php` : `UPLOAD_DIR` doit pointer vers `/var/lib/clouddrop/files/`, `TEMP_DIR` vers `/var/lib/clouddrop/temp/`, `AVATAR_DIR` vers `/var/lib/clouddrop/files/avatars/`, `CHUNK_SIZE` doit valoir `8388608`, `UPLOAD_CHUNK_CONCURRENCY` doit valoir `3`, `UPLOAD_RESUME_TTL` doit valoir `86400`, et `ENCRYPTION_REQUIRED` doit être activé avec `ENCRYPTION_KEY_FILE` configuré. Conservez les limites de 100 Go par fichier et par compte et la limite de deux fichiers simultanés. Copiez les fichiers existants avant de redémarrer l’application ; gardez les noms de stockage inchangés pour que les références de la base continuent de fonctionner :
 
 ~~~bash
 doas mkdir -p /var/lib/clouddrop/files/avatars /var/lib/clouddrop/temp
@@ -144,7 +144,7 @@ Le serveur PHP intégré est réservé au développement, pas à l’hébergemen
 
 1. Sauvegardez la base, `config/config.php` et l’ensemble de `uploads/`.
 2. Déployez le code de la version choisie sans remplacer la configuration ni les fichiers déposés.
-3. Configurez `UPLOAD_DIR`, `TEMP_DIR`, `AVATAR_DIR`, `CHUNK_SIZE=8388608`, `UPLOAD_CHUNK_CONCURRENCY=2`, `UPLOAD_RESUME_TTL=86400`, `ENCRYPTION_REQUIRED=true` et le chemin de la clé maître dans `config/config.php`. Copiez `uploads/` vers `/var/lib/clouddrop/files/` avec les commandes de la section « Préparer le stockage » et vérifiez les droits du compte PHP.
+3. Configurez `UPLOAD_DIR`, `TEMP_DIR`, `AVATAR_DIR`, `CHUNK_SIZE=8388608`, `UPLOAD_CHUNK_CONCURRENCY=3`, `UPLOAD_RESUME_TTL=86400`, `ENCRYPTION_REQUIRED=true` et le chemin de la clé maître dans `config/config.php`. Copiez `uploads/` vers `/var/lib/clouddrop/files/` avec les commandes de la section « Préparer le stockage » et vérifiez les droits du compte PHP.
 4. Avant d’activer le nouveau code, sélectionnez la bonne base et exécutez la migration unique :
 
 ~~~bash
@@ -252,7 +252,7 @@ Pour réellement masquer l’adresse IP de l’origine, configurez le pare-feu d
 
 Le cron ne sert que de filet de sécurité : il relance les transferts en attente ou dont le worker s’est arrêté, et purge les données expirées. Sur Alpine, ajoutez ces lignes dans `/etc/crontabs/apache` (remplacez `/usr/bin/php84` si `command -v php84` indique un autre chemin) :
 
-Le module Fileinfo doit être activé pour PHP dans le serveur web et dans la CLI. Dans `php/.user.ini`, les limites sont réglées à 16 Mo pour `post_max_size` et `upload_max_filesize`, et à 64 Mo pour `memory_limit`; adaptez la configuration PHP-FPM ou mod_php si ce fichier n’est pas chargé par votre SAPI. Le proxy doit autoriser les requêtes de 16 Mo. `CHUNK_SIZE` est fixé à 8 Mio; l’interface et l’API limitent à deux morceaux en cours par fichier et deux fichiers simultanés par compte, soit quatre requêtes de 8 Mio au plus en vol par compte.
+Le module Fileinfo doit être activé pour PHP dans le serveur web et dans la CLI. Dans `php/.user.ini`, les limites sont réglées à 16 Mo pour `post_max_size` et `upload_max_filesize`, et à 64 Mo pour `memory_limit`; adaptez la configuration PHP-FPM ou mod_php si ce fichier n’est pas chargé par votre SAPI. Le proxy doit autoriser les requêtes de 16 Mo. `CHUNK_SIZE` est fixé à 8 Mio; l’interface et l’API limitent à trois morceaux en cours par fichier et deux fichiers simultanés par compte, soit six requêtes de 8 Mio au plus en vol par compte.
 
 ~~~cron
 * * * * * /usr/bin/php84 /var/www/clouddrop/php/maintenance/finalize_uploads.php >> /var/log/clouddrop-upload-finalizer.log 2>&1

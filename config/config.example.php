@@ -33,7 +33,7 @@ define('MAX_FILE_SIZE', 100 * 1024 * 1024 * 1024); // 100 Go par fichier
 define('USER_STORAGE_QUOTA', 100 * 1024 * 1024 * 1024); // Quota cumulé par compte
 define('CHUNK_SIZE', 8 * 1024 * 1024); // 8 Mio par requête
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
-define('UPLOAD_CHUNK_CONCURRENCY', 2); // Morceaux simultanés par fichier
+define('UPLOAD_CHUNK_CONCURRENCY', 3); // Morceaux simultanés par fichier
 define('UPLOAD_RESUME_TTL', 86400); // Reprise d'un upload interrompu pendant 24 heures
 define('UPLOAD_SYNC_FINALIZE_MAX_SIZE', 16 * 1024 * 1024); // Finalisation immédiate dans la requête jusqu'à 16 Mio
 define('UPLOAD_FINALIZE_MAX_ATTEMPTS', 8); // Après ces échecs, conserver une erreur visible puis nettoyer à expiration

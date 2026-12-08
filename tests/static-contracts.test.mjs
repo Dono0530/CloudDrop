@@ -344,6 +344,8 @@ test('un upload interrompu se reprend uniquement par son propriétaire pendant 2
   assert.match(upload, /\^\[a-f0-9\]\{32,64\}/);
   assert.match(upload, /CHUNK_CONCURRENCY/);
   assert.match(chunk, /UPLOAD_CHUNK_CONCURRENCY/);
+  assert.match(source('config/init.php'), /UPLOAD_CHUNK_CONCURRENCY[^\n]*3/);
+  assert.match(source('config/config.example.php'), /UPLOAD_CHUNK_CONCURRENCY[^\n]*3/);
   assert.match(chunk, /Trop de morceaux sont déjà en cours/);
   assert.match(purge, /str_ends_with\(\$suffix, '\.lock'\)/);
   assert.match(upload, /beforeunload/);

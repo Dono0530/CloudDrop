@@ -18,7 +18,7 @@ if (!APP_DEBUG) {
 
 // Valeurs par défaut compatibles avec les anciens fichiers config.php ignorés par Git.
 defined('UPLOAD_CONCURRENT_LIMIT') || define('UPLOAD_CONCURRENT_LIMIT', 2);
-defined('UPLOAD_CHUNK_CONCURRENCY') || define('UPLOAD_CHUNK_CONCURRENCY', 2);
+defined('UPLOAD_CHUNK_CONCURRENCY') || define('UPLOAD_CHUNK_CONCURRENCY', 3);
 defined('USER_STORAGE_QUOTA') || define('USER_STORAGE_QUOTA', MAX_FILE_SIZE);
 defined('AVATAR_DIR') || define('AVATAR_DIR', rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'avatars' . DIRECTORY_SEPARATOR);
 // Les fragments d'un upload interrompu restent disponibles 24 heures afin
