@@ -164,7 +164,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                     <h3><i class="bi bi-clock-history" aria-hidden="true"></i> Derniers accès</h3>
                                     <?php $accessLogs = $fm->getShareAccessLogs((int)$share['id'], $userId); ?>
                                     <?php if (empty($accessLogs)): ?><p>Aucun accès enregistré.</p>
-                                    <?php else: ?><ul><?php foreach ($accessLogs as $access): ?><li title="<?= Ui::escape($access['user_agent'] ?? '') ?>"><strong><?= ($access['access_type'] ?? 'download') === 'preview' ? 'Aperçu' : 'Téléchargement' ?></strong><span><?= Ui::formatDate($access['accessed_at'], 'd/m/Y H:i:s') ?> · <?= Ui::escape($access['ip_address']) ?></span></li><?php endforeach; ?></ul><?php endif; ?>
+                                    <?php else: ?><ul><?php foreach ($accessLogs as $access): ?><li title="<?= Ui::escape($access['user_agent'] ?? '') ?>"><strong><?= ($access['access_type'] ?? 'download') === 'preview' ? 'Aperçu' : 'Téléchargement' ?></strong><span><?= Ui::formatDate($access['accessed_at'], 'd/m/Y H:i:s') ?> · <?= Ui::escape(clouddrop_display_ip((string)$access['ip_address'])) ?></span></li><?php endforeach; ?></ul><?php endif; ?>
                                 </div>
                             </div>
                         </details>

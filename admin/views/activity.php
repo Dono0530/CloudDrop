@@ -14,7 +14,7 @@
                             <td data-label="Utilisateur"><?= Ui::escape($act['pseudo'] ?? 'Inconnu') ?></td>
                             <td data-label="Action"><?= Ui::escape($actionLabels[$act['action']] ?? $act['action']) ?></td>
                             <td data-label="Détails"><?= Ui::escape($act['details'] ?? '') ?></td>
-                            <td data-label="Adresse IP" class="d-none d-md-table-cell"><code><?= Ui::escape($act['ip_address'] ?? '') ?></code></td>
+                            <td data-label="Adresse IP" class="d-none d-md-table-cell"><code><?= Ui::escape(clouddrop_display_ip((string)($act['ip_address'] ?? ''))) ?></code></td>
                             <td data-label="Date"><?= Ui::formatDate($act['created_at'], 'd/m/Y H:i:s') ?></td>
                         </tr>
                     <?php endforeach; ?>

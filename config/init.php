@@ -154,6 +154,15 @@ function clouddrop_client_ip(): string {
     return $remoteAddress;
 }
 
+/** Masque les anciennes adresses Pseudo IPv4 Cloudflare, qui ne sont pas réversibles. */
+function clouddrop_display_ip(string $address): string {
+    $address = trim($address);
+    return filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+        && clouddrop_ip_in_cidr($address, '240.0.0.0/4')
+        ? 'IPv4 synthétique Cloudflare (ancienne entrée)'
+        : $address;
+}
+
 // ── HEADERS DE SÉCURITÉ ──────────────────────────────────────────
 if (PHP_SAPI !== 'cli') {
     header('X-Content-Type-Options: nosniff');
