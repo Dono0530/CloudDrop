@@ -69,7 +69,9 @@ final class UploadPolicy
         'mpeg' => ['video/mpeg'], 'mpg' => ['video/mpeg'], 'mts' => ['video/mp2t'], 'ts' => ['video/mp2t'],
         'flv' => ['video/x-flv'], 'wmv' => ['video/x-ms-wmv', 'video/wmv'],
         'zip' => ['application/zip', 'application/x-zip-compressed'],
-        'rar' => ['application/vnd.rar', 'application/x-rar-compressed'], '7z' => ['application/x-7z-compressed'],
+        // libmagic older than 5.46 reports RAR archives as application/x-rar.
+        'rar' => ['application/vnd.rar', 'application/x-rar-compressed', 'application/x-rar'],
+        '7z' => ['application/x-7z-compressed'],
         'tar' => ['application/x-tar', 'application/tar'], 'tgz' => ['application/gzip', 'application/x-gzip'],
         'gz' => ['application/gzip', 'application/x-gzip'], 'bz2' => ['application/x-bzip2', 'application/bzip2'],
         'xz' => ['application/x-xz', 'application/x-lzma'], 'zst' => ['application/zstd', 'application/x-zstd'],

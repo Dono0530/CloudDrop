@@ -361,6 +361,7 @@ test('les uploads sont reçus et finalisés en flux avec un MIME validé en base
   const chunk = source('php/upload_chunk.php');
   const finalizer = source('php/maintenance/finalize_uploads.php');
   const crypto = source('includes/CryptoManager.php');
+  const uploadPolicy = source('includes/UploadPolicy.php');
   assert.match(chunk, /encryptTemporaryChunkStream/);
   assert.match(finalizer, /decryptTemporaryChunkStream/);
   assert.match(finalizer, /UploadPolicy::validatedMime/);
@@ -368,6 +369,7 @@ test('les uploads sont reçus et finalisés en flux avec un MIME validé en base
   assert.match(crypto, /function encryptFile/);
   assert.match(source('config/schema.sql'), /mime_type VARCHAR\(127\)/);
   assert.match(source('config/migrations/20261207_upload_mime_type.sql'), /ADD COLUMN IF NOT EXISTS mime_type/);
+  assert.match(uploadPolicy, /'rar' => \[[^\]]*'application\/x-rar'/);
 });
 
 test('la finalisation démarre dès le dernier morceau et garde un cron de secours', () => {
