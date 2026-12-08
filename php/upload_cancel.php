@@ -60,17 +60,7 @@ if ($lock !== false) {
         if (is_file($paths['meta']) && !is_link($paths['meta'])) @unlink($paths['meta']);
         @unlink($paths['cancel']);
     }
-    UploadStorage::moveLegacyLock($paths['prefix'] . 'lock');
-    foreach (glob($paths['prefix'] . '*.lock') ?: [] as $legacyTransferLock) {
-        UploadStorage::moveLegacyLock($legacyTransferLock);
-    }
-    $remainingTransfers = glob(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $userId . '_*.meta') ?: [];
-    if ($remainingTransfers === []) {
-        UploadStorage::moveLegacyLock(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $userId . '.lock');
-        foreach (glob(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_chunk_slot_*.lock') ?: [] as $legacyUserSlotLock) {
-            UploadStorage::moveLegacyLock($legacyUserSlotLock);
-        }
-    }
+    UploadStorage::moveLegacyLocksForUser($userId);
     flock($lock, LOCK_UN);
     fclose($lock);
 }

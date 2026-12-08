@@ -87,6 +87,33 @@ final class UploadStorage
         }
     }
 
+    /** Déplace hors de TEMP_DIR les verrous laissés par les versions précédentes. */
+    public static function moveLegacyLocksForUser(int $userId): int
+    {
+        if ($userId <= 0) return 0;
+        $directory = rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        $entries = @scandir($directory);
+        if (!is_array($entries)) return 0;
+        $moved = 0;
+
+        foreach ($entries as $entry) {
+            if (preg_match('/^' . preg_quote((string)$userId, '/') . '_([a-f0-9]{32,64})_(.+)$/D', $entry, $matches)) {
+                if (!str_ends_with($entry, '.lock') && !str_ends_with($entry, '_lock')) continue;
+                $metaPath = $directory . $userId . '_' . $matches[1] . '.meta';
+                if (is_file($metaPath)) continue;
+                if (self::moveLegacyLock($directory . $entry)) $moved++;
+                continue;
+            }
+
+            if ($entry === $userId . '.lock' || preg_match('/^\.' . preg_quote((string)$userId, '/') . '_chunk_slot_\d+\.lock$/D', $entry)) {
+                $activeTransfers = glob($directory . $userId . '_*.meta') ?: [];
+                if ($activeTransfers !== []) continue;
+                if (self::moveLegacyLock($directory . $entry)) $moved++;
+            }
+        }
+        return $moved;
+    }
+
     /** @return array<string,mixed>|null */
     public static function readJson(string $path): ?array
     {
