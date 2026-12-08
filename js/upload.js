@@ -588,6 +588,22 @@ document.addEventListener('DOMContentLoaded', () => {
     let uploadsDisabled = document.querySelector('.card-modern[data-uploads-disabled]')?.dataset.uploadsDisabled === '1';
     const uploadDisabledNotice = document.getElementById('uploadDisabledNotice');
 
+    function showUploadDisabledMessage() {
+        showToast('Les uploads sont temporairement désactivés par l’administrateur.', 'error');
+    }
+
+    function updateUploadControlStates() {
+        const noFiles = queue.items.length === 0;
+        if (chooseFilesBtn) {
+            chooseFilesBtn.disabled = false;
+            chooseFilesBtn.setAttribute('aria-disabled', uploadsDisabled ? 'true' : 'false');
+            chooseFilesBtn.classList.toggle('upload-disabled-action', uploadsDisabled);
+        }
+        uploadBtn.disabled = isUploading || (!uploadsDisabled && noFiles);
+        uploadBtn.setAttribute('aria-disabled', uploadsDisabled || isUploading || noFiles ? 'true' : 'false');
+        uploadBtn.classList.toggle('upload-disabled-action', uploadsDisabled);
+    }
+
     function renderResumeNotice() {
         if (uploadResumeNotice) uploadResumeNotice.hidden = readResumeTransfers().length === 0;
     }
@@ -665,10 +681,9 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadsDisabled = Boolean(disabled);
         uploadDisabledNotice.hidden = !uploadsDisabled;
         fileInput.disabled = uploadsDisabled;
-        if (chooseFilesBtn) chooseFilesBtn.disabled = uploadsDisabled;
         dropZone.classList.toggle('upload-disabled', uploadsDisabled);
         dropZone.setAttribute('aria-disabled', uploadsDisabled ? 'true' : 'false');
-        uploadBtn.disabled = uploadsDisabled || isUploading || queue.items.length === 0;
+        updateUploadControlStates();
     }
 
     async function refreshUploadAvailability() {
@@ -703,12 +718,18 @@ document.addEventListener('DOMContentLoaded', () => {
         ev.preventDefault(); dropZone.classList.remove('dragover');
     }));
     dropZone.addEventListener('drop', e => { addFiles(Array.from(e.dataTransfer.files)); });
+    dropZone.addEventListener('click', event => {
+        if (!uploadsDisabled || (event.target instanceof Element && event.target.closest('button'))) return;
+        showUploadDisabledMessage();
+    });
     chooseFilesBtn?.addEventListener('click', event => {
         event.stopPropagation();
-        if (!uploadsDisabled) fileInput.click();
+        if (uploadsDisabled) showUploadDisabledMessage();
+        else fileInput.click();
     });
     resumeChooseFilesBtn?.addEventListener('click', () => {
-        if (!uploadsDisabled) fileInput.click();
+        if (uploadsDisabled) showUploadDisabledMessage();
+        else fileInput.click();
     });
     fileInput.addEventListener('change', () => { addFiles(Array.from(fileInput.files)); fileInput.value = ''; });
 
@@ -786,11 +807,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (queue.items.length === 0) {
             fileQueue.innerHTML = '';
             clearBtn.style.display = 'none';
-            uploadBtn.disabled = true;
+            updateUploadControlStates();
             return;
         }
         clearBtn.style.display = isUploading ? 'none' : '';
-        uploadBtn.disabled = isUploading || uploadsDisabled;
+        updateUploadControlStates();
 
         fileQueue.innerHTML = queue.items.map((item, i) => {
             const ext = fileExt(item.file.name);
@@ -885,7 +906,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (toggleInlineFolderForm) toggleInlineFolderForm.disabled = false;
         cancelBtn.style.display = 'none';
         uploadBtn.style.display = '';
-        uploadBtn.disabled = uploadsDisabled || queue.items.length === 0;
+        updateUploadControlStates();
 
         if (uploadsDisabled) {
             globalLabel.textContent = 'Uploads désactivés par l’administrateur';
