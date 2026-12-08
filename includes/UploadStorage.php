@@ -6,7 +6,7 @@ final class UploadStorage
 {
     public static function ensureDirectories(): void
     {
-        foreach ([UPLOAD_DIR, TEMP_DIR] as $directory) {
+        foreach ([UPLOAD_DIR, TEMP_DIR, UPLOAD_LOCK_DIR] as $directory) {
             $path = rtrim($directory, DIRECTORY_SEPARATOR);
             if ($path === '' || is_link($path)) throw new RuntimeException('Chemin de stockage invalide.');
             if (!is_dir($path) && !mkdir($path, 0700, true) && !is_dir($path)) {
@@ -29,17 +29,62 @@ final class UploadStorage
     {
         if ($userId <= 0 || !preg_match('/^[a-f0-9]{32,64}$/D', $fileId)) throw new InvalidArgumentException('Identifiant d’upload invalide.');
         $directory = rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        $lockDirectory = self::lockDirectoryPath();
         $prefix = $directory . $userId . '_' . $fileId . '_';
         return [
             'prefix' => $prefix,
             'meta' => $directory . $userId . '_' . $fileId . '.meta',
             'done' => $directory . $userId . '_' . $fileId . '.done',
-            'lock' => $prefix . 'lock',
-            'user_lock' => $directory . $userId . '.lock',
+            'lock' => $lockDirectory . $userId . '_' . $fileId . '.transfer.lock',
+            'user_lock' => $lockDirectory . $userId . '.user.lock',
             'assembled' => $prefix . 'assembled',
             'assembled_part' => $prefix . 'assembled.part',
             'cancel' => $prefix . 'cancel',
         ];
+    }
+
+    public static function userChunkSlotLockPath(int $userId, int $slot): string
+    {
+        if ($userId <= 0 || $slot < 0) throw new InvalidArgumentException('Verrou de morceau invalide.');
+        return self::lockDirectoryPath() . '.' . $userId . '_chunk_slot_' . $slot . '.lock';
+    }
+
+    public static function transferChunkSlotLockPath(int $userId, string $fileId, int $slot): string
+    {
+        if ($userId <= 0 || !preg_match('/^[a-f0-9]{32,64}$/D', $fileId) || $slot < 0) {
+            throw new InvalidArgumentException('Verrou de morceau invalide.');
+        }
+        return self::lockDirectoryPath() . $userId . '_' . $fileId . '_chunk_slot_' . $slot . '.lock';
+    }
+
+    public static function chunkLockPath(int $userId, string $fileId, int $chunkIndex): string
+    {
+        if ($userId <= 0 || !preg_match('/^[a-f0-9]{32,64}$/D', $fileId) || $chunkIndex < 0) {
+            throw new InvalidArgumentException('Verrou de morceau invalide.');
+        }
+        return self::lockDirectoryPath() . $userId . '_' . $fileId . '_chunk_' . $chunkIndex . '.lock';
+    }
+
+    private static function lockDirectoryPath(): string
+    {
+        return rtrim(UPLOAD_LOCK_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+    }
+
+    /** Déplace hors de TEMP_DIR un ancien verrou inactif, sans casser flock. */
+    public static function moveLegacyLock(string $path): bool
+    {
+        if (is_link($path) || !is_file($path)) return false;
+        $handle = self::lock($path, true);
+        if ($handle === false) return false;
+        try {
+            if (is_link($path) || !is_file($path)) return false;
+            $destination = self::lockDirectoryPath() . 'legacy_' . hash('sha256', $path) . '.lock';
+            if (file_exists($destination)) return false;
+            return @rename($path, $destination);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     /** @return array<string,mixed>|null */

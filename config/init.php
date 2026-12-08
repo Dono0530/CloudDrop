@@ -24,6 +24,9 @@ defined('AVATAR_DIR') || define('AVATAR_DIR', rtrim(UPLOAD_DIR, DIRECTORY_SEPARA
 // Les fragments d'un upload interrompu restent disponibles 24 heures afin
 // que la même personne puisse reprendre son transfert après une reconnexion.
 defined('UPLOAD_RESUME_TTL') || define('UPLOAD_RESUME_TTL', 86400);
+defined('UPLOAD_LOCK_DIR') || define('UPLOAD_LOCK_DIR',
+    rtrim(dirname(rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR)), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.clouddrop_locks' . DIRECTORY_SEPARATOR
+);
 defined('UPLOAD_EXTRA_EXTENSIONS') || define('UPLOAD_EXTRA_EXTENSIONS', [
     'avif', 'heic', 'tif', 'tiff', 'webm', 'm4v', '3gp', 'ogg', 'oga', 'm4a', 'aac', 'opus',
     'tgz', 'bz2', 'xz', 'zst', 'epub', 'md', 'yaml', 'yml', 'toml', 'ini', 'log', 'sql', 'diff', 'patch'

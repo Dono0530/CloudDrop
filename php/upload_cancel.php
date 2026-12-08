@@ -25,6 +25,7 @@ if (!preg_match('/^[a-f0-9]{32,64}$/D', $fileId)) JsonResponse::error('Identifia
 
 $userId = (int)$_SESSION['user_id'];
 try {
+    UploadStorage::ensureDirectories();
     $paths = UploadStorage::paths($userId, $fileId);
 } catch (Throwable) {
     JsonResponse::error('Transfert introuvable', 404);
@@ -58,6 +59,17 @@ if ($lock !== false) {
         $removeFinalizerPart();
         if (is_file($paths['meta']) && !is_link($paths['meta'])) @unlink($paths['meta']);
         @unlink($paths['cancel']);
+    }
+    UploadStorage::moveLegacyLock($paths['prefix'] . 'lock');
+    foreach (glob($paths['prefix'] . '*.lock') ?: [] as $legacyTransferLock) {
+        UploadStorage::moveLegacyLock($legacyTransferLock);
+    }
+    $remainingTransfers = glob(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $userId . '_*.meta') ?: [];
+    if ($remainingTransfers === []) {
+        UploadStorage::moveLegacyLock(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $userId . '.lock');
+        foreach (glob(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_chunk_slot_*.lock') ?: [] as $legacyUserSlotLock) {
+            UploadStorage::moveLegacyLock($legacyUserSlotLock);
+        }
     }
     flock($lock, LOCK_UN);
     fclose($lock);

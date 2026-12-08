@@ -143,6 +143,10 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <i class="bi bi-cloud-arrow-up-fill upload-icon-bi"></i>
                 <div class="upload-text">Glissez vos fichiers ici</div>
                 <div class="upload-hint">Documents, médias, archives et formats courants sont acceptés. Scripts et exécutables sont refusés. Max 100 Go par fichier.</div>
+                <div id="uploadZoneDisabledMessage" class="upload-zone-disabled-message" role="status" aria-live="polite" <?= $uploadsDisabled ? '' : 'hidden' ?>>
+                    <i class="bi bi-pause-circle-fill" aria-hidden="true"></i>
+                    <span>Les envois sont temporairement désactivés par l’administrateur.</span>
+                </div>
                 <button type="button" id="chooseFilesBtn" class="btn-modern btn-outline-modern mt-3">
                     <i class="bi bi-folder2-open" aria-hidden="true"></i> Choisir des fichiers
                 </button>

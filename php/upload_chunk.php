@@ -221,7 +221,7 @@ $chunkPath = $paths['prefix'] . $chunkIndex;
 $digestPath = $chunkPath . '.sha256';
 $userSlot = false;
 for ($slot = 0; $slot < (UPLOAD_CONCURRENT_LIMIT * UPLOAD_CHUNK_CONCURRENCY); $slot++) {
-    $userSlot = UploadStorage::lock(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_chunk_slot_' . $slot . '.lock', true);
+    $userSlot = UploadStorage::lock(UploadStorage::userChunkSlotLockPath($userId, $slot), true);
     if ($userSlot !== false) break;
 }
 if ($userSlot === false) {
@@ -230,7 +230,7 @@ if ($userSlot === false) {
 }
 $transferSlot = false;
 for ($slot = 0; $slot < UPLOAD_CHUNK_CONCURRENCY; $slot++) {
-    $transferSlot = UploadStorage::lock($paths['prefix'] . 'chunk_slot_' . $slot . '.lock', true);
+    $transferSlot = UploadStorage::lock(UploadStorage::transferChunkSlotLockPath($userId, $fileId, $slot), true);
     if ($transferSlot !== false) break;
 }
 if ($transferSlot === false) {
@@ -239,7 +239,7 @@ if ($transferSlot === false) {
     header('Retry-After: 1');
     upload_chunk_response(429, ['success' => false, 'error' => 'Trop de morceaux sont déjà en cours pour ce fichier. Réessayez dans un instant.']);
 }
-$chunkLock = UploadStorage::lock($chunkPath . '.lock', true);
+$chunkLock = UploadStorage::lock(UploadStorage::chunkLockPath($userId, $fileId, $chunkIndex), true);
 if ($chunkLock === false) {
     header('Retry-After: 1');
     upload_chunk_response(429, ['success' => false, 'error' => 'Ce morceau est déjà en cours. Réessayez dans un instant.']);

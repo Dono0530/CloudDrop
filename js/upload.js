@@ -575,6 +575,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const toggleInlineFolderForm = document.getElementById('toggleInlineFolderForm');
     const fileQueue      = document.getElementById('fileQueue');
     const uploadBtn      = document.getElementById('uploadBtn');
+    const uploadZoneDisabledMessage = document.getElementById('uploadZoneDisabledMessage');
     const cancelBtn      = document.getElementById('cancelBtn');
     const clearBtn       = document.getElementById('clearBtn');
     const globalProg     = document.getElementById('globalProgress');
@@ -680,6 +681,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function setUploadAvailability(disabled) {
         uploadsDisabled = Boolean(disabled);
         uploadDisabledNotice.hidden = !uploadsDisabled;
+        if (uploadZoneDisabledMessage) uploadZoneDisabledMessage.hidden = !uploadsDisabled;
         fileInput.disabled = uploadsDisabled;
         dropZone.classList.toggle('upload-disabled', uploadsDisabled);
         dropZone.setAttribute('aria-disabled', uploadsDisabled ? 'true' : 'false');
@@ -708,6 +710,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    setUploadAvailability(uploadsDisabled);
     refreshUploadAvailability();
     window.setInterval(refreshUploadAvailability, 3000);
 

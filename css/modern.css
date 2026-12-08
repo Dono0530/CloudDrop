@@ -616,6 +616,29 @@ select.form-control-modern {
     background: var(--primary-bg);
 }
 
+.upload-zone.upload-disabled,
+.upload-zone.upload-disabled:hover {
+    border-color: color-mix(in srgb, var(--warning) 55%, var(--border));
+    background: color-mix(in srgb, var(--warning) 7%, var(--light-2));
+}
+.upload-zone.upload-disabled input[type="file"] { pointer-events: none; }
+
+.upload-zone-disabled-message {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    margin: .9rem auto 0;
+    padding: .65rem .9rem;
+    border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--border));
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--warning) 8%, var(--light));
+    color: var(--warning);
+    font-size: .88rem;
+    font-weight: 650;
+    pointer-events: none;
+}
+.upload-zone-disabled-message[hidden] { display: none !important; }
+
 .upload-zone.dragover {
     transform: none;
     box-shadow: 0 0 0 3px rgba(63, 95, 188, 0.18);

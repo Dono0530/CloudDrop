@@ -28,6 +28,7 @@ define('SESSION_REGEN_INTERVAL', 300);
 // ── UPLOADS ──────────────────────────────────────────────────────
 define('UPLOAD_DIR', '/var/lib/clouddrop/files/'); // Hors du webroot
 define('TEMP_DIR', '/var/lib/clouddrop/temp/'); // Hors du webroot, même volume recommandé
+define('UPLOAD_LOCK_DIR', '/var/lib/clouddrop/.clouddrop_locks/'); // Verrous hors des morceaux temporaires
 define('AVATAR_DIR', UPLOAD_DIR . 'avatars/'); // Photos de profil, servies uniquement via PHP
 define('MAX_FILE_SIZE', 100 * 1024 * 1024 * 1024); // 100 Go par fichier
 define('USER_STORAGE_QUOTA', 100 * 1024 * 1024 * 1024); // Quota cumulé par compte
