@@ -2828,6 +2828,110 @@ select.form-control-modern {
     object-fit: contain;
 }
 
+/* ── GESTION DES PARTAGES ────────────────────────────────────── */
+.shares-page { width: min(100%, 1320px); margin-inline: auto; }
+.shares-hero { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; margin: .25rem 0 1.1rem; padding: clamp(1.25rem, 3vw, 2rem); border: 1px solid var(--border); border-radius: var(--radius); background: linear-gradient(120deg, var(--light), var(--light-2)); box-shadow: var(--shadow); }
+.shares-hero-copy { min-width: 0; }
+.shares-eyebrow, .shares-section-kicker { display: inline-flex; align-items: center; gap: .45rem; color: var(--primary); font-size: .73rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+.shares-hero h1 { margin: .4rem 0 .35rem; color: var(--text); font-size: clamp(1.75rem, 3.5vw, 2.45rem); font-weight: 750; letter-spacing: -.04em; }
+.shares-hero p { max-width: 44rem; margin: 0; color: var(--text-muted); font-size: .93rem; line-height: 1.6; }
+.shares-hero > .btn-modern { flex: 0 0 auto; min-height: 44px; }
+.shares-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-bottom: 1.8rem; }
+.shares-overview-card { display: flex; align-items: center; gap: .8rem; min-width: 0; padding: 1rem 1.1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--light); box-shadow: var(--shadow); }
+.shares-overview-icon { display: grid; flex: 0 0 42px; width: 42px; height: 42px; place-items: center; border-radius: 12px; background: var(--light-2); color: var(--primary); font-size: 1.2rem; }
+.shares-overview-card.is-active .shares-overview-icon { background: rgba(16, 185, 129, .11); color: var(--success); }
+.shares-overview-card > div { display: grid; min-width: 0; gap: .08rem; }
+.shares-overview-card > div > span { color: var(--text-muted); font-size: .75rem; font-weight: 600; }
+.shares-overview-card strong { color: var(--text); font-size: 1.35rem; line-height: 1.15; }
+.shares-overview-card small { overflow: hidden; color: var(--text-muted); font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
+.shares-section { margin-top: 1.8rem; }
+.shares-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: .85rem; }
+.shares-section-heading h2 { margin: .2rem 0 .15rem; color: var(--text); font-size: 1.25rem; font-weight: 720; letter-spacing: -.02em; }
+.shares-section-heading p { margin: 0; color: var(--text-muted); font-size: .83rem; }
+.shares-section-count { flex: 0 0 auto; padding: .36rem .65rem; border: 1px solid var(--border); border-radius: 999px; background: var(--light); color: var(--text-muted); font-size: .75rem; font-weight: 650; }
+.share-management-list { gap: .75rem; }
+.share-management-card { border-color: var(--border); border-radius: var(--radius); box-shadow: var(--shadow); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.share-management-card:hover { border-color: color-mix(in srgb, var(--primary) 28%, var(--border)); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+.share-management-card .card-body-modern { padding: clamp(1rem, 2vw, 1.4rem); }
+.share-management-unavailable { opacity: .8; }
+.share-management-header { padding-bottom: .85rem; }
+.share-management-file { gap: .75rem; }
+.share-management-file h2 { line-height: 1.35; }
+.share-management-header > .badge-modern { flex: 0 0 auto; display: inline-flex; align-items: center; gap: .35rem; }
+.share-management-summary { padding: .75rem 0; }
+.share-management-summary > div { padding-block: .3rem; }
+.share-management-summary strong { font-size: .9rem; }
+.share-countdown { font-variant-numeric: tabular-nums; }
+.share-management-actions { align-items: center; gap: .5rem; }
+.share-management-actions > .btn-modern { min-height: 36px; }
+.share-management-actions > form:last-child { margin-left: auto; }
+.share-expiry-form { gap: .5rem; }
+.share-expiry-form > button { flex: 0 0 auto; min-height: 38px; }
+.share-expiry-picker { width: min(100%, 22rem); padding: .4rem; }
+.share-expiry-mode button { min-height: 2rem; }
+.share-management-details { margin-top: .85rem; }
+.share-management-details summary { padding-top: .75rem; }
+.share-management-details-body { gap: 1.25rem; }
+.share-history h3 { display: flex; align-items: center; gap: .4rem; color: var(--text); }
+.share-history h3 i { color: var(--primary); }
+.share-history li { padding: .45rem .55rem; border-radius: var(--radius-sm); background: var(--light-2); }
+.share-history li strong { color: var(--text); }
+.shares-empty { display: grid; justify-items: center; padding: clamp(2.5rem, 6vw, 4rem) 1.25rem; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--light); text-align: center; }
+.shares-empty-compact { padding-block: 2rem; }
+.shares-empty-icon { display: grid; width: 58px; height: 58px; margin-bottom: .8rem; place-items: center; border: 1px solid var(--border); border-radius: 17px; background: var(--primary-bg); color: var(--primary); font-size: 1.55rem; }
+.shares-empty h3 { margin: 0 0 .35rem; color: var(--text); font-size: 1.05rem; font-weight: 700; }
+.shares-empty p { max-width: 32rem; margin: 0 0 1rem; color: var(--text-muted); font-size: .85rem; }
+.shares-folder-list { display: grid; gap: .6rem; }
+.shares-folder-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, .55fr) auto; align-items: center; gap: 1rem; min-width: 0; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--light); box-shadow: var(--shadow); transition: border-color .18s ease, box-shadow .18s ease; }
+.shares-folder-card:hover { border-color: color-mix(in srgb, var(--primary) 28%, var(--border)); box-shadow: var(--shadow-lg); }
+.shares-folder-identity { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.shares-folder-icon { display: grid; flex: 0 0 40px; width: 40px; height: 40px; place-items: center; border-radius: 11px; background: color-mix(in srgb, var(--warning) 13%, var(--light)); color: var(--warning); font-size: 1.1rem; }
+.shares-folder-identity > div { display: grid; min-width: 0; gap: .15rem; }
+.shares-folder-identity a { overflow: hidden; color: var(--text); font-size: .9rem; font-weight: 700; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.shares-folder-identity a:hover { color: var(--primary); text-decoration: underline; }
+.shares-folder-identity small, .shares-folder-permission small { color: var(--text-muted); font-size: .73rem; }
+.shares-folder-permission { display: grid; justify-items: start; gap: .35rem; }
+.shares-folder-permission .badge-modern { display: inline-flex; align-items: center; gap: .35rem; }
+.shares-folder-actions { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; }
+.shares-folder-actions form { display: flex; align-items: center; gap: .4rem; margin: 0; }
+.shares-folder-permission-form .form-control-modern { width: auto; min-width: 9.5rem; min-height: 36px; padding-block: .35rem; font-size: .78rem; }
+.shares-folder-actions .btn-modern { min-height: 36px; white-space: nowrap; }
+.shares-folder-actions .text-danger { color: var(--danger) !important; }
+.shares-folder-actions .text-danger:hover { background: color-mix(in srgb, var(--danger) 8%, var(--light)); }
+
+@media (max-width: 900px) {
+    .shares-folder-card { grid-template-columns: minmax(0, 1fr) minmax(8rem, .55fr); }
+    .shares-folder-actions { grid-column: 1 / -1; justify-content: flex-start; padding-top: .65rem; border-top: 1px solid var(--border); }
+}
+@media (max-width: 700px) {
+    .shares-page { padding-inline: .75rem !important; }
+    .shares-hero { align-items: flex-start; flex-direction: column; }
+    .shares-hero > .btn-modern { width: 100%; justify-content: center; }
+    .shares-overview { grid-template-columns: 1fr; gap: .5rem; }
+    .shares-overview-card { padding: .75rem .85rem; }
+    .shares-overview-icon { flex-basis: 38px; width: 38px; height: 38px; }
+    .shares-overview-card > div { grid-template-columns: 1fr auto; align-items: baseline; flex: 1; }
+    .shares-overview-card strong { grid-column: 2; grid-row: 1 / span 2; }
+    .shares-overview-card small { grid-column: 1; }
+    .shares-section-heading { align-items: flex-start; }
+    .share-management-card:hover, .shares-folder-card:hover { transform: none; }
+    .share-management-header { align-items: flex-start; }
+    .share-management-actions { align-items: stretch; flex-direction: column; }
+    .share-management-actions > .btn-modern, .share-management-actions > form { width: 100%; }
+    .share-management-summary { gap: .25rem; }
+    .share-management-summary > div, .share-management-summary > div:first-child, .share-management-summary > div:last-child { padding: .55rem 0; }
+    .share-management-actions > form:last-child { margin-left: 0; }
+    .share-expiry-form { align-items: stretch; flex-direction: column; }
+    .share-expiry-picker { width: 100%; }
+    .share-expiry-form > button { width: 100%; }
+    .share-management-details-body { grid-template-columns: 1fr; }
+    .share-settings-form { grid-template-columns: 1fr; }
+    .shares-folder-card { grid-template-columns: 1fr; gap: .75rem; }
+    .shares-folder-actions { grid-column: auto; flex-wrap: wrap; }
+    .shares-folder-actions form:first-child { flex-wrap: wrap; }
+    .shares-folder-permission-form .form-control-modern { flex: 1; }
+}
+
 .share-link-preview-content audio {
     width: min(100%, 32rem);
     margin: 1.5rem;
