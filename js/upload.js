@@ -168,6 +168,7 @@ class UploadItem {
             if (resumed.clear) forgetResumeTransfer(this.id);
             this.status = 'error';
             this.error = resumed.error;
+            await this._cleanupRemote();
             onProgress(this);
             return;
         }
@@ -175,6 +176,7 @@ class UploadItem {
             this.status = resumed.state === 'cancelled' ? 'cancelled' : 'error';
             this.error = resumed.error || 'Le transfert a échoué. Sélectionnez à nouveau le fichier pour repartir.';
             if (resumed.state === 'failed' || resumed.state === 'cancelled') forgetResumeTransfer(this.id);
+            await this._cleanupRemote();
             onProgress(this);
             return;
         }
@@ -232,12 +234,14 @@ class UploadItem {
         };
         await Promise.all(Array.from({ length: Math.min(CHUNK_CONCURRENCY, pending.length) }, () => sendWorker()));
         if (this.status !== 'uploading') {
+            if (this.status === 'error') await this._cleanupRemote();
             onProgress(this);
             return;
         }
         if (this.confirmedChunks.size !== this.totalChunks) {
             this.status = 'error';
             this.error = firstError || 'Certains morceaux n’ont pas été confirmés.';
+            await this._cleanupRemote();
             onProgress(this);
             return;
         }
@@ -390,6 +394,7 @@ class UploadItem {
                     this.status = 'error';
                     this.error = data?.error || 'Le transfert a expiré. Sélectionnez à nouveau le fichier.';
                     forgetResumeTransfer(this.id);
+                    await this._cleanupRemote();
                     onProgress(this);
                     return;
                 }
@@ -405,11 +410,13 @@ class UploadItem {
                         this.status = 'error';
                         this.error = data.error || 'La finalisation a échoué.';
                         forgetResumeTransfer(this.id);
+                        await this._cleanupRemote();
                         onProgress(this);
                         return;
                     }
                     if (data.state === 'cancelled') {
                         this.status = 'cancelled';
+                        await this._cleanupRemote();
                         onProgress(this);
                         return;
                     }
@@ -426,7 +433,8 @@ class UploadItem {
             }
             if (Date.now() - lastServerActivity > FINALIZE_IDLE_TIMEOUT_MS) {
                 this.status = 'error';
-                this.error = 'Le serveur n’a signalé aucun progrès depuis 5 minutes. Les morceaux sont conservés et le transfert pourra reprendre automatiquement.';
+                this.error = 'Le serveur n’a signalé aucun progrès depuis 5 minutes. Les données temporaires ont été supprimées; sélectionnez à nouveau le fichier pour repartir.';
+                await this._cleanupRemote();
                 onProgress(this);
                 return;
             }
@@ -438,15 +446,20 @@ class UploadItem {
         this.status = 'cancelled';
         for (const xhr of this.abortRequests) xhr.abort();
         this.abortRequests.clear();
-        if (this.id) {
-            fetch(CANCEL_ENDPOINT, {
+        void this._cleanupRemote();
+    }
+
+    async _cleanupRemote() {
+        if (!/^[a-f0-9]{32,64}$/.test(String(this.id || ''))) return;
+        try {
+            await fetch(CANCEL_ENDPOINT, {
                 method: 'POST', credentials: 'same-origin', keepalive: true,
                 headers: {
                     'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
                 },
                 body: JSON.stringify({ file_id: this.id }),
-            }).catch(() => {});
-        }
+            });
+        } catch {}
     }
 }
 

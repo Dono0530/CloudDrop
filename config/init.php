@@ -122,22 +122,38 @@ function clouddrop_client_ip(): string {
     ];
 
     $isCloudflareProxy = false;
-    foreach (array_merge($cloudflareRanges, TRUSTED_PROXY_CIDRS) as $range) {
+    foreach ($cloudflareRanges as $range) {
         if (clouddrop_ip_in_cidr($remoteAddress, (string)$range)) {
             $isCloudflareProxy = true;
             break;
         }
     }
 
-    $clientAddress = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? '';
-    // cloudflared transmet normalement CF-Connecting-IP. Certains proxys de
-    // tunnel ne transmettent que X-Forwarded-For : il n'est accepté que depuis
-    // une adresse explicitement déclarée dans TRUSTED_PROXY_CIDRS.
-    if ($clientAddress === '' && $isCloudflareProxy) {
-        $forwarded = explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
-        $clientAddress = trim((string)($forwarded[0] ?? ''));
+    $isConfiguredProxy = false;
+    foreach (array_merge(TRUSTED_PROXY_CIDRS, ['127.0.0.0/8', '::1/128']) as $range) {
+        if (clouddrop_ip_in_cidr($remoteAddress, (string)$range)) {
+            $isConfiguredProxy = true;
+            break;
+        }
     }
-    if ($isCloudflareProxy && filter_var($clientAddress, FILTER_VALIDATE_IP)) return $clientAddress;
+    if (!$isCloudflareProxy && !$isConfiguredProxy) return $remoteAddress;
+
+    $clientAddress = trim((string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
+    if (filter_var($clientAddress, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) return $clientAddress;
+
+    // Pseudo IPv4 yields Cloudflare's stable IPv4 representation for an IPv6
+    // visitor. It is not the visitor's native IPv4 address.
+    $pseudoIpv4 = trim((string)($_SERVER['HTTP_CF_PSEUDO_IPV4'] ?? ''));
+    if (filter_var($pseudoIpv4, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) return $pseudoIpv4;
+    if (filter_var($clientAddress, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) return $clientAddress;
+
+    // A custom proxy may expose only X-Forwarded-For. Trust that fallback only
+    // when its direct peer is explicitly configured (or is local cloudflared).
+    if ($isConfiguredProxy) {
+        $forwarded = array_map('trim', explode(',', (string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '')));
+        $forwarded = array_values(array_filter($forwarded, static fn(string $ip): bool => (bool)filter_var($ip, FILTER_VALIDATE_IP)));
+        if ($forwarded !== []) return end($forwarded) ?: $remoteAddress;
+    }
     return $remoteAddress;
 }
 

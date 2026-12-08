@@ -30,7 +30,7 @@ try {
     JsonResponse::error('Transfert introuvable', 404);
 }
 if (is_file($paths['done'])) JsonResponse::success(['cancelled' => false, 'state' => 'complete']);
-if (!is_file($paths['meta']) || is_link($paths['meta'])) JsonResponse::error('Transfert introuvable', 404);
+if (is_link($paths['meta'])) JsonResponse::error('Transfert introuvable', 404);
 $marker = @fopen($paths['cancel'], 'xb');
 if ($marker === false && !is_file($paths['cancel'])) JsonResponse::error('Impossible d’annuler le transfert', 500);
 if (is_resource($marker)) {
@@ -42,12 +42,21 @@ if (is_resource($marker)) {
 $lock = UploadStorage::lock($paths['lock'], true);
 if ($lock !== false) {
     $meta = UploadStorage::readJson($paths['meta']);
-    if (is_array($meta) && in_array((string)($meta['state'] ?? ''), ['receiving', 'queued'], true)) {
+    if (is_array($meta)) {
         UploadStorage::removeTransferFiles($paths['prefix']);
-        $meta['state'] = 'cancelled';
-        $meta['error'] = 'Transfert annulé';
-        $meta['updated_at'] = time();
-        UploadStorage::writeJson($paths['meta'], $meta);
+        if (($meta['state'] ?? '') === 'failed') {
+            @unlink($paths['meta']);
+        } else {
+            $meta['state'] = 'cancelled';
+            $meta['phase'] = 'cancelled';
+            $meta['error'] = 'Transfert annulé';
+            $meta['updated_at'] = time();
+            UploadStorage::writeJson($paths['meta'], $meta);
+        }
+        @unlink($paths['cancel']);
+    } else {
+        UploadStorage::removeTransferFiles($paths['prefix']);
+        if (is_file($paths['meta']) && !is_link($paths['meta'])) @unlink($paths['meta']);
         @unlink($paths['cancel']);
     }
     flock($lock, LOCK_UN);

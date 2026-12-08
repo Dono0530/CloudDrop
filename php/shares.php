@@ -129,7 +129,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                     <button class="btn-modern btn-outline-modern btn-sm" type="submit">Modifier durée</button>
                                 </form>
                             <?php endif; ?>
-                            <form method="POST" action="/php/actions.php" onsubmit="return confirm('Révoquer ce lien de partage ?');">
+                            <form method="POST" action="/php/actions.php" data-confirm="Révoquer ce lien de partage ?" data-confirm-title="Révoquer le lien" data-confirm-tone="danger" data-confirm-button="Révoquer">
                                 <?= Auth::csrfField() ?>
                                 <input type="hidden" name="action" value="delete_share">
                                 <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
@@ -216,14 +216,14 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                     </select>
                                     <button type="submit" class="btn-modern btn-outline-modern btn-sm"><i class="bi bi-check2" aria-hidden="true"></i> Modifier</button>
                                 </form>
-                                <form method="POST" action="/php/actions.php" onsubmit="return confirm('Révoquer l’accès de ce compte au dossier ?');">
+                                <form method="POST" action="/php/actions.php" data-confirm="Révoquer l’accès de ce compte au dossier ?" data-confirm-title="Révoquer l’accès" data-confirm-tone="danger" data-confirm-button="Révoquer">
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="delete_folder_share">
                                     <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">
                                     <button type="submit" class="btn-modern btn-ghost btn-sm text-danger"><i class="bi bi-person-x" aria-hidden="true"></i> Révoquer</button>
                                 </form>
                             <?php else: ?>
-                                <form method="POST" action="/php/actions.php" onsubmit="return confirm('Retirer ce dossier de vos partages ?');">
+                                <form method="POST" action="/php/actions.php" data-confirm="Retirer ce dossier de vos partages ?" data-confirm-title="Quitter le partage" data-confirm-tone="danger" data-confirm-button="Quitter">
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="leave_folder_share">
                                     <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">
@@ -246,7 +246,7 @@ function copyShareLink(button) {
     navigator.clipboard.writeText(url).then(() => {
         button.innerHTML = '<i class="bi bi-check-lg"></i><span>Copié</span>';
         setTimeout(() => button.innerHTML = original, 1500);
-    }).catch(() => window.prompt('Copiez ce lien :', url));
+    }).catch(() => { void window.CloudDropDialogs?.showCopy(url); });
 }
 function updateShareCountdowns() {
     document.querySelectorAll('.share-countdown').forEach((element) => {

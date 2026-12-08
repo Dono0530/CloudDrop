@@ -164,7 +164,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
 $fm = new FileManager();
 $userStats = $fm->getUserStats($userId);
-$storageQuota = max(1, (int)USER_STORAGE_QUOTA);
+$storageQuota = $fm->getUserStorageQuota($userId);
 $storageUsed = max(0, (int)$userStats['total_size']);
 $storagePercent = min(100, (int)floor(($storageUsed / $storageQuota) * 100));
 $fileTypes = array_slice($userStats['by_extension'], 0, 5);
@@ -241,7 +241,7 @@ $roleLabel = match ((string)$user['role']) {
                 <small id="profileAvatarStatus" class="profile-avatar-status">JPEG, PNG ou WebP · 2 Mo maximum</small>
             </form>
             <?php if ($hasAvatar): ?>
-                <form method="POST" onsubmit="return confirm('Supprimer votre photo de profil ?');">
+                <form method="POST" data-confirm="Supprimer votre photo de profil ?" data-confirm-title="Supprimer la photo" data-confirm-tone="danger" data-confirm-button="Supprimer">
                     <?= Auth::csrfField() ?>
                     <input type="hidden" name="action" value="remove_avatar">
                     <button type="submit" class="btn-modern btn-ghost btn-sm"><i class="bi bi-trash3" aria-hidden="true"></i> Supprimer la photo</button>
@@ -336,7 +336,7 @@ $roleLabel = match ((string)$user['role']) {
 
             <section class="profile-safety-note fade-in fade-in-delay-4">
                 <i class="bi bi-shield-check" aria-hidden="true"></i>
-                <div><strong>Compte protégé</strong><p>Votre photo reste dans un stockage privé et n’est jamais exposée directement.</p></div>
+                <div><strong>Fichiers chiffrés</strong><p>Vos fichiers et leurs noms sont chiffrés lorsqu’ils sont stockés sur le serveur. La clé de chiffrement est conservée séparément; votre photo de profil reste également dans un stockage privé.</p></div>
             </section>
         </aside>
     </div>

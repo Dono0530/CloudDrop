@@ -4,7 +4,7 @@
         <?php if (empty($activity)): ?>
             <div class="empty-state"><i class="bi bi-inbox empty-icon"></i><h3>Aucune activité</h3></div>
         <?php else: ?>
-            <?php $actionLabels = ['upload' => 'Envoi', 'delete' => 'Suppression', 'login' => 'Connexion', 'logout' => 'Déconnexion', 'admin_user_ban' => 'Bannissement', 'admin_user_unban' => 'Levée du bannissement', 'admin_site_controls' => 'Réglages du service']; ?>
+    <?php $actionLabels = ['upload' => 'Envoi', 'delete' => 'Suppression', 'login' => 'Connexion', 'logout' => 'Déconnexion', 'admin_user_ban' => 'Bannissement', 'admin_user_unban' => 'Levée du bannissement', 'admin_user_storage_quota' => 'Quota de stockage modifié', 'admin_site_controls' => 'Réglages du service']; ?>
             <div class="table-responsive admin-table-wrap">
                 <table class="table-modern admin-table">
                     <thead><tr><th>Utilisateur</th><th>Action</th><th>Détails</th><th>Adresse IP</th><th>Date</th></tr></thead>

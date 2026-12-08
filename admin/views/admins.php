@@ -10,7 +10,12 @@
                 <input type="hidden" name="role" value="admin">
                 <div class="col-12 col-md-5">
                     <label class="form-label" for="adminTargetPseudo">Utilisateur</label>
-                    <input id="adminTargetPseudo" name="target_pseudo" class="form-control-modern" list="adminCandidateList" autocomplete="off" required>
+                    <div class="admin-autocomplete-control">
+                        <input id="adminTargetPseudo" name="target_pseudo" class="form-control-modern" autocomplete="off" required
+                            role="combobox" aria-autocomplete="list" aria-controls="adminCandidateSuggestions" aria-expanded="false" placeholder="Rechercher un pseudo…">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <div id="adminCandidateSuggestions" class="admin-autocomplete-suggestions" role="listbox" aria-label="Utilisateurs à promouvoir" hidden></div>
+                    </div>
                     <datalist id="adminCandidateList">
                         <?php foreach ($users as $candidate): ?>
                             <?php if ($candidate['role'] === 'user'): ?><option value="<?= Ui::escape($candidate['pseudo']) ?>"></option><?php endif; ?>

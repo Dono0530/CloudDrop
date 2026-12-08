@@ -525,9 +525,10 @@ class FileManager {
     }
 
     public function getFolderSharesForUser(int $userId): array {
-        return $this->db->fetchAll(
+        $shares = $this->db->fetchAll(
             "SELECT fs.id, fs.folder_id, fs.owner_id, fs.recipient_id, fs.permission, fs.created_at, fs.updated_at,
-                    f.name AS folder_name, owner.pseudo AS owner_name, recipient.pseudo AS recipient_name
+                    f.name AS folder_name, f.name_encrypted AS folder_name_encrypted,
+                    owner.pseudo AS owner_name, recipient.pseudo AS recipient_name
              FROM folder_shares fs
              JOIN folders f ON f.id = fs.folder_id
              JOIN users owner ON owner.id = fs.owner_id
@@ -536,6 +537,19 @@ class FileManager {
              ORDER BY fs.updated_at DESC, f.name ASC",
             [$userId, $userId]
         );
+        foreach ($shares as &$share) {
+            if (!empty($share['folder_name_encrypted'])) {
+                $share['folder_name'] = CryptoManager::decryptName(
+                    (string)$share['folder_name_encrypted'],
+                    'folder:' . (int)$share['folder_id']
+                );
+            } elseif (CryptoManager::isRequired()) {
+                throw new RuntimeException('Ce dossier doit être migré vers le stockage chiffré avant utilisation.');
+            }
+            unset($share['folder_name_encrypted']);
+        }
+        unset($share);
+        return $shares;
     }
 
     /** @param list<string> $recipientPseudos */
@@ -845,6 +859,13 @@ class FileManager {
             [$userId]
         );
         return max(0, (int)($result['total_bytes'] ?? 0));
+    }
+
+    public function getUserStorageQuota(int $userId): int {
+        if ($userId <= 0) return max(1, (int)USER_STORAGE_QUOTA);
+        $result = $this->db->fetchOne('SELECT storage_quota_bytes FROM users WHERE id = ?', [$userId]);
+        $quota = $result['storage_quota_bytes'] ?? USER_STORAGE_QUOTA;
+        return max(1, (int)$quota);
     }
 
     public function getUserStats(int $userId): array {

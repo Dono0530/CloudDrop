@@ -124,7 +124,7 @@ if ($search) {
                                                     <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
                                                     <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><i class="bi bi-share"></i></button>
                                                 <?php endif; ?>
-                                                <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');" style="display:inline;">
+                                                <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer" style="display:inline;">
                                                     <?= Auth::csrfField() ?>
                                                     <input type="hidden" name="action" value="delete_file">
                                                     <input type="hidden" name="file_id" value="<?= $file['id'] ?>">

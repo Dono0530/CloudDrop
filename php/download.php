@@ -268,7 +268,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                     </button>
                                                 <?php endif; ?>
                                                 <?php if ((int)$folder['user_id'] === $userId): ?>
-                                                    <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce dossier ? Les fichiers seront déplacés à la racine.');">
+                                                    <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce dossier ? Les fichiers seront déplacés à la racine." data-confirm-title="Supprimer le dossier" data-confirm-tone="danger" data-confirm-button="Supprimer">
                                                         <?= Auth::csrfField() ?>
                                                         <input type="hidden" name="action" value="delete_folder">
                                                         <input type="hidden" name="folder_id" value="<?= (int)$folder['id'] ?>">
@@ -340,7 +340,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                         aria-label="Déplacer <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-folder-symlink" aria-hidden="true"></i></button>
                                                 <?php endif; ?>
                                                 <?php if ($canWriteFile): ?>
-                                                    <form method="POST" action="/php/actions.php" onsubmit="return confirm('Supprimer ce fichier ?');">
+                                                    <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer">
                                                         <?= Auth::csrfField() ?>
                                                         <input type="hidden" name="action" value="delete_file">
                                                         <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
@@ -638,7 +638,10 @@ function renderExistingFolderShares(shares) {
         for (const [value, label] of [['read', 'Lecture seule'], ['write', 'Lecture et écriture']]) { const option = new Option(label, value); option.selected = share.permission === value; select.add(option); }
         const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-modern btn-outline-modern btn-sm'; save.textContent = 'Enregistrer'; permissions.append(select, save);
         const removeForm = document.createElement('form'); removeForm.method = 'POST'; removeForm.action = '/php/actions.php';
-        removeForm.addEventListener('submit', event => { if (!confirm('Révoquer l’accès de ' + share.recipient_name + ' ?')) event.preventDefault(); });
+        removeForm.dataset.confirm = 'Révoquer l’accès de ' + share.recipient_name + ' ?';
+        removeForm.dataset.confirmTitle = 'Révoquer le partage';
+        removeForm.dataset.confirmTone = 'danger';
+        removeForm.dataset.confirmButton = 'Révoquer';
         removeForm.append(folderShareCsrfField()); appendShareField(removeForm, 'action', 'delete_folder_share'); appendShareField(removeForm, 'share_id', share.id);
         const remove = document.createElement('button'); remove.type = 'submit'; remove.className = 'btn-modern btn-ghost btn-sm'; remove.setAttribute('aria-label', 'Révoquer l’accès de ' + share.recipient_name); remove.innerHTML = '<i class="bi bi-trash3 text-danger" aria-hidden="true"></i>'; removeForm.append(remove);
         row.append(name, permissions, removeForm); folderShareExisting.append(row);

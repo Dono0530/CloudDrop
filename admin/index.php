@@ -104,6 +104,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     [(int)$_SESSION['user_id'], 'admin_user_role', 'Rôle mis à jour pour le compte #' . $uid . ' : ' . $role, clouddrop_client_ip()]
                 );
                 $flashSuccess = 'Rôle du compte mis à jour.';
+            } elseif ($action === 'set_user_storage_quota') {
+                if ($tab !== 'files') throw new Exception('Cette action est réservée à la page Stockage.');
+                $uid = (int)($_POST['user_id'] ?? 0);
+                $quotaInput = is_string($_POST['quota_gb'] ?? null) ? trim($_POST['quota_gb']) : '';
+                $quotaBytes = null;
+                $quotaLabel = 'quota global';
+                if ($quotaInput !== '') {
+                    $normalizedQuota = str_replace(',', '.', $quotaInput);
+                    if (!preg_match('/^\d{1,7}(?:\.\d{1,2})?$/D', $normalizedQuota)) {
+                        throw new Exception('Saisissez un quota en Go valide, ou laissez le champ vide pour le quota global.');
+                    }
+                    $quotaGb = (float)$normalizedQuota;
+                    if ($quotaGb < 0.1 || $quotaGb > 1000000) {
+                        throw new Exception('Le quota doit être compris entre 0,1 et 1 000 000 Go.');
+                    }
+                    $quotaBytes = (int)round($quotaGb * 1024 * 1024 * 1024);
+                    $quotaLabel = number_format($quotaGb, 2, ',', ' ') . ' Go';
+                }
+                $db = Database::getInstance();
+                $target = $db->fetchOne('SELECT id FROM users WHERE id = ?', [$uid]);
+                if (!$target) throw new Exception('Compte introuvable.');
+                $db->execute('UPDATE users SET storage_quota_bytes = ? WHERE id = ?', [$quotaBytes, $uid]);
+                $db->execute(
+                    'INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, ?, ?, ?, NOW())',
+                    [(int)$_SESSION['user_id'], 'admin_user_storage_quota', 'Quota de stockage du compte #' . $uid . ' défini à ' . $quotaLabel, clouddrop_client_ip()]
+                );
+                $flashSuccess = 'Quota de stockage mis à jour : ' . $quotaLabel . '.';
             } elseif ($action === 'ban_user' || $action === 'change_ban') {
                 $uid = (int)($_POST['user_id'] ?? 0);
                 $target = Database::getInstance()->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
@@ -178,9 +205,9 @@ $users = $db->fetchAll("SELECT u.id, u.pseudo, u.role, u.is_banned, u.banned_unt
     CASE WHEN u.banned_until IS NULL THEN NULL ELSE GREATEST(TIMESTAMPDIFF(SECOND, NOW(), u.banned_until), 0) END AS ban_seconds_remaining
     FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL
     GROUP BY u.id, u.pseudo, u.role, u.is_banned, u.banned_until, u.ban_reason, u.created_at ORDER BY u.id");
-$storageUsers = $tab === 'files' ? $db->fetchAll("SELECT u.id, u.pseudo, u.role, COUNT(f.id) AS file_count, COALESCE(SUM(f.file_size), 0) AS total_size, MAX(f.uploaded_at) AS last_upload
+$storageUsers = $tab === 'files' ? $db->fetchAll("SELECT u.id, u.pseudo, u.role, u.storage_quota_bytes, COUNT(f.id) AS file_count, COALESCE(SUM(f.file_size), 0) AS total_size, MAX(f.uploaded_at) AS last_upload
     FROM users u LEFT JOIN files f ON u.id = f.user_id AND f.deleted_at IS NULL
-    GROUP BY u.id, u.pseudo, u.role ORDER BY total_size DESC, u.id ASC") : [];
+    GROUP BY u.id, u.pseudo, u.role, u.storage_quota_bytes ORDER BY total_size DESC, u.id ASC") : [];
 $storageAudit = $tab === 'files' ? $fm->auditStorage() : ['checked' => 0, 'missing' => []];
 $missingByUser = [];
 foreach ($storageAudit['missing'] as $missingFile) {
@@ -225,6 +252,7 @@ $controls = $siteControl->settings();
 <?php require __DIR__ . '/../includes/SuperAdminPasswordModal.php'; ?>
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
+<?php if ($tab === 'admins'): ?><script src="<?= Ui::asset('/js/admin-autocomplete.js') ?>" defer></script><?php endif; ?>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>
 </html>

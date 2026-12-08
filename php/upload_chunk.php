@@ -161,12 +161,13 @@ try {
             upload_chunk_response(429, ['success' => false, 'error' => 'Nombre maximal de transferts simultanés atteint']);
         }
         $usedBytes = $fm->getUserStorageUsage($userId);
-        if ($usedBytes + $reservedBytes + $fileSize > USER_STORAGE_QUOTA) {
+        $storageQuota = $fm->getUserStorageQuota($userId);
+        if ($usedBytes + $reservedBytes + $fileSize > $storageQuota) {
             flock($userLock, LOCK_UN);
             fclose($userLock);
             upload_chunk_response(413, [
                 'success' => false,
-                'error' => 'Quota de stockage atteint (' . FileManager::formatBytes(USER_STORAGE_QUOTA) . '). Supprimez des fichiers avant d’en envoyer d’autres.',
+                'error' => 'Quota de stockage atteint (' . FileManager::formatBytes($storageQuota) . '). Supprimez des fichiers avant d’en envoyer d’autres.',
             ]);
         }
 

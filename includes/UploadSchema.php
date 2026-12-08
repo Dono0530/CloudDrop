@@ -13,7 +13,7 @@ final class UploadSchema
             'deleted_by', 'encryption_state', 'encryption_version', 'encryption_block_size',
             'encrypted_dek', 'plain_sha256',
         ],
-        'users' => ['id', 'pseudo', 'role', 'is_banned', 'banned_until', 'ban_reason', 'avatar_filename'],
+        'users' => ['id', 'pseudo', 'role', 'is_banned', 'banned_until', 'ban_reason', 'avatar_filename', 'storage_quota_bytes'],
         'folders' => ['id', 'user_id', 'parent_id', 'name', 'name_encrypted', 'encryption_version'],
         'folder_shares' => ['folder_id', 'owner_id', 'recipient_id', 'permission'],
         'activity_log' => ['user_id', 'action', 'details', 'ip_address', 'created_at'],
@@ -52,6 +52,7 @@ final class UploadSchema
                 'folders.name_encrypted', 'folders.encryption_version', 'users.role', 'users.is_banned', 'users.banned_until', 'users.ban_reason'
                     => 'config/migrations/20261202_encryption_roles.sql',
                 'users.avatar_filename' => 'config/migrations/20261203_profile_avatar.sql',
+                'users.storage_quota_bytes' => 'config/migrations/20261208_user_storage_quota.sql',
                 'folder_shares.folder_id', 'folder_shares.owner_id', 'folder_shares.recipient_id', 'folder_shares.permission'
                     => 'config/migrations/20261201_folder_shares_superadmin.sql',
                 default => 'config/schema.sql',

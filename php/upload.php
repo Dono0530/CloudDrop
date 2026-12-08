@@ -34,7 +34,7 @@ $appendFolderOptions = function (int $parentId, int $depth = 0) use (&$appendFol
 $appendFolderOptions(0);
 $selectedFolder = (int)($_GET['folder'] ?? 0);
 if ($selectedFolder > 0 && !isset($folderIds[$selectedFolder])) $selectedFolder = 0;
-$storageQuota = max(1, (int)USER_STORAGE_QUOTA);
+$storageQuota = $fm->getUserStorageQuota((int)$_SESSION['user_id']);
 $storageUsed = $fm->getUserStorageUsage((int)$_SESSION['user_id']);
 $storagePercent = min(100, (int)floor(($storageUsed / $storageQuota) * 100));
 $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled'] === '1';
