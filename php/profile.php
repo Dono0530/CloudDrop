@@ -32,6 +32,7 @@ function profile_log(Database $db, int $userId, string $action, string $details)
 $userId = (int)$_SESSION['user_id'];
 $db = Database::getInstance();
 $user = Auth::getUser();
+$googleAccount = GoogleOAuth::linkedAccount($userId);
 if ($user === null) {
     Auth::logout();
     header('Location: /auth/login.php');
@@ -152,7 +153,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($newPassword !== $confirmation) profile_redirect('error', 'Les nouveaux mots de passe ne correspondent pas.');
 
         $hash = password_hash($newPassword, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
-        $db->execute('UPDATE users SET mdp = ? WHERE id = ?', [$hash, $userId]);
+        $db->execute('UPDATE users SET mdp = ?, password_auth_enabled = 1 WHERE id = ?', [$hash, $userId]);
         session_regenerate_id(true);
         $_SESSION['last_regeneration'] = time();
         profile_log($db, $userId, 'password', 'Mot de passe modifié');
@@ -279,9 +280,31 @@ $roleLabel = match ((string)$user['role']) {
                     <span class="profile-section-hint">Votre mot de passe protège votre espace</span>
                 </div>
                 <div class="card-body-modern">
+                    <?php if ($googleAccount !== null): ?>
+                        <div class="profile-google-status" role="status">
+                            <i class="bi bi-google" aria-hidden="true"></i>
+                            <span>Compte Google lié : <strong><?= Ui::escape($googleAccount['email']) ?></strong></span>
+                        </div>
+                    <?php elseif (empty($user['password_auth_enabled'])): ?>
+                        <p class="profile-google-status" role="status"><i class="bi bi-google" aria-hidden="true"></i> Ce compte utilise Google pour se connecter.</p>
+                    <?php elseif (GoogleOAuth::isConfigured()): ?>
+                        <form method="POST" action="/auth/google_start.php" class="profile-form">
+                            <?= Auth::csrfField() ?>
+                            <input type="hidden" name="mode" value="link">
+                            <div class="form-group-modern">
+                                <label for="googleLinkPassword">Mot de passe actuel pour lier Google</label>
+                                <input id="googleLinkPassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
+                            </div>
+                            <button type="submit" class="btn-modern btn-outline-modern"><i class="bi bi-google" aria-hidden="true"></i> Lier mon compte Google</button>
+                        </form>
+                    <?php else: ?>
+                        <p class="text-muted">La connexion Google n’est pas encore configurée sur le serveur.</p>
+                    <?php endif; ?>
+
                     <form method="POST" class="profile-form">
                         <?= Auth::csrfField() ?>
                         <input type="hidden" name="action" value="change_password">
+                        <?php if (!empty($user['password_auth_enabled'])): ?>
                         <div class="form-group-modern">
                             <label for="currentPassword">Mot de passe actuel</label>
                             <input id="currentPassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
@@ -300,6 +323,9 @@ $roleLabel = match ((string)$user['role']) {
                             <input id="confirmPassword" type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
                         </div>
                         <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key" aria-hidden="true"></i> Modifier le mot de passe</button>
+                        <?php else: ?>
+                        <p class="text-muted mb-0">L’authentification par mot de passe CloudDrop est désactivée pour ce compte.</p>
+                        <?php endif; ?>
                     </form>
                 </div>
             </section>

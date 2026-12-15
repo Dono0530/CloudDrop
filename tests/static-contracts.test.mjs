@@ -577,3 +577,30 @@ test('les fichiers absents sont signalés sans suppression automatique', () => {
   assert.match(check, /UPDATE files SET deleted_at = NOW\(\), deleted_by = NULL/);
   assert.match(check, /exit\(\$audit\['missing'\] === \[\] \? 0 : 2\)/);
 });
+
+test('la connexion Google vérifie le flux OIDC et lie les comptes après réauthentification', () => {
+  const oauth = source('includes/GoogleOAuth.php');
+  const start = source('auth/google_start.php');
+  const callback = source('auth/google_callback.php');
+  const schema = source('config/migrations/20261215_google_oauth_accounts.sql');
+  assert.match(oauth, /code_challenge_method'\s*=>\s*'S256'/);
+  assert.match(oauth, /hash_equals\(\$pending\['state'\], \$state\)/);
+  assert.match(oauth, /hash_equals\(\$expectedNonce, \$claims\['nonce'\]\)/);
+  assert.match(oauth, /openssl_verify\(/);
+  assert.match(oauth, /\$claims\['iss'\]/);
+  assert.match(oauth, /\$claims\['aud'\]/);
+  assert.match(oauth, /\$claims\['exp'\]/);
+  assert.match(oauth, /email_verified/);
+  assert.doesNotMatch(oauth, /tokeninfo\.googleapis\.com/);
+  assert.doesNotMatch(oauth, /\$_SESSION[^\n]*(access_token|refresh_token)/i);
+  assert.match(start, /Auth::validateCsrf/);
+  assert.match(start, /Auth::verifyCurrentPassword/);
+  assert.match(start, /authorizationUrl\('link'/);
+  assert.match(callback, /Auth::refreshSession\(\)/);
+  assert.match(callback, /Auth::establishSession\(\$user\)/);
+  assert.match(callback, /Referrer-Policy: no-referrer/);
+  assert.match(schema, /password_auth_enabled TINYINT\(1\) NOT NULL DEFAULT 1/);
+  assert.match(schema, /UNIQUE KEY uq_oauth_provider_subject/);
+  assert.match(source('auth/login.php'), /GoogleOAuth::isConfigured\(\)/);
+  assert.match(source('auth/register.php'), /GoogleOAuth::isConfigured\(\)/);
+});

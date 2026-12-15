@@ -93,8 +93,8 @@ class Auth {
                 usleep($delayMicros);
             }
 
-            $user = $db->fetchOne("SELECT id, pseudo, mdp, role FROM users WHERE pseudo = ?", [$username]);
-            if (!$user || !password_verify($password, $user['mdp'])) {
+            $user = $db->fetchOne("SELECT id, pseudo, mdp, role, password_auth_enabled FROM users WHERE pseudo = ?", [$username]);
+            if (!$user || (int)($user['password_auth_enabled'] ?? 1) !== 1 || !password_verify($password, $user['mdp'])) {
                 $db->execute(
                     "INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())",
                     [$ip, $normalizedUsername]
@@ -115,22 +115,44 @@ class Auth {
             // Clear failures from every source IP after valid authentication.
             $db->execute("DELETE FROM login_attempts WHERE username = ?", [$normalizedUsername]);
 
-            session_regenerate_id(true);
-            $_SESSION['user_id'] = $user['id'];
-            $_SESSION['username'] = $user['pseudo'];
-            $_SESSION['user_role'] = $user['role'];
-            $_SESSION['logged_in'] = true;
-            $_SESSION['login_time'] = time();
-            $_SESSION['last_regeneration'] = time();
-            $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
-
-            $db->execute("INSERT INTO activity_log (user_id, action, ip_address, created_at) VALUES (?, 'login', ?, NOW())",
-                [$user['id'], $ip]);
+            self::establishSession($user);
 
             return ['success' => true, 'user' => ['id' => $user['id'], 'pseudo' => $user['pseudo'], 'role' => $user['role']]];
         } finally {
             DatabaseAdvisoryLock::release($locks);
         }
+    }
+
+    /** Establish a fresh authenticated session after a trusted identity provider response. */
+    public static function establishSession(array $user): void {
+        if ((int)($user['id'] ?? 0) <= 0 || !is_string($user['pseudo'] ?? null)
+            || !in_array($user['role'] ?? null, ['user', 'admin', 'super_admin'], true)) {
+            throw new InvalidArgumentException('Compte CloudDrop invalide.');
+        }
+        session_regenerate_id(true);
+        $_SESSION['user_id'] = (int)$user['id'];
+        $_SESSION['username'] = $user['pseudo'];
+        $_SESSION['user_role'] = $user['role'];
+        $_SESSION['logged_in'] = true;
+        $_SESSION['login_time'] = time();
+        $_SESSION['last_regeneration'] = time();
+        $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
+        try {
+            Database::getInstance()->execute(
+                "INSERT INTO activity_log (user_id, action, ip_address, created_at) VALUES (?, 'login', ?, NOW())",
+                [(int)$user['id'], clouddrop_client_ip()]
+            );
+        } catch (Throwable $exception) {
+            error_log('CloudDrop login activity logging failed: ' . $exception->getMessage());
+        }
+    }
+
+    /** Rotate a session after a security-sensitive account change. */
+    public static function refreshSession(): void {
+        if (!self::isLoggedIn()) throw new RuntimeException('Connexion requise.');
+        session_regenerate_id(true);
+        $_SESSION['last_regeneration'] = time();
+        $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
     }
 
     /**
@@ -208,7 +230,7 @@ class Auth {
     public static function getUser(): ?array {
         if (!self::isLoggedIn()) return null;
         $db = Database::getInstance();
-        return $db->fetchOne("SELECT id, pseudo, role, avatar_filename, created_at FROM users WHERE id = ?", [$_SESSION['user_id']]);
+        return $db->fetchOne("SELECT id, pseudo, role, password_auth_enabled, avatar_filename, created_at FROM users WHERE id = ?", [$_SESSION['user_id']]);
     }
 
     /** Demande le mot de passe courant avant une action sensible. */
@@ -245,8 +267,9 @@ class Auth {
                 return false;
             }
 
-            $user = $db->fetchOne('SELECT mdp FROM users WHERE id = ?', [$userId]);
-            if ($user === null || !password_verify($password, (string)$user['mdp'])) {
+            $user = $db->fetchOne('SELECT mdp, password_auth_enabled FROM users WHERE id = ?', [$userId]);
+            if ($user === null || (int)($user['password_auth_enabled'] ?? 1) !== 1) return false;
+            if (!password_verify($password, (string)$user['mdp'])) {
                 $db->execute(
                     'INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())',
                     [$ip, $attemptKey]

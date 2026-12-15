@@ -20,6 +20,12 @@ define('TURNSTILE_ENABLED', true);
 define('TURNSTILE_SITE_KEY', 'public_key');
 define('TURNSTILE_SECRET_KEY', 'private_key');
 
+// ── CONNEXION GOOGLE (OpenID Connect) ────────────────────────────
+// Laissez les valeurs vides jusqu'à la création d'un client OAuth Web dans Google Cloud Console.
+define('GOOGLE_OAUTH_CLIENT_ID', '');
+define('GOOGLE_OAUTH_CLIENT_SECRET', '');
+define('GOOGLE_OAUTH_REDIRECT_URI', 'https://clouddrop.dono0530.online/auth/google_callback.php');
+
 // ── SESSION ──────────────────────────────────────────────────────
 define('SESSION_NAME', 'CLOUDDROP_SESSION');
 define('SESSION_LIFETIME', 7200);

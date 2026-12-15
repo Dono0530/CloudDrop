@@ -103,6 +103,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </button>
             </form>
 
+            <?php if (GoogleOAuth::isConfigured()): ?>
+                <div class="auth-provider-separator"><span>ou</span></div>
+                <a class="btn-modern btn-outline-modern google-auth-button" href="/auth/google_start.php">
+                    <i class="bi bi-google" aria-hidden="true"></i> Continuer avec Google
+                </a>
+            <?php endif; ?>
+
             <p style="text-align:center; margin-top:1.25rem; font-size:0.9rem; color:var(--text-muted);">
                 Déjà un compte ?
                 <a href="/auth/login.php" style="color:var(--primary); text-decoration:none; font-weight:500;">Se connecter</a>

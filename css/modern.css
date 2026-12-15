@@ -1088,6 +1088,19 @@ select.form-control-modern {
     text-align: right;
 }
 
+.profile-google-status {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    margin: 0 0 1rem;
+    padding: .8rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    background: var(--surface);
+}
+.profile-google-status i { color: var(--primary); }
+
 .profile-form small {
     display: block;
     margin-top: .4rem;
@@ -2351,6 +2364,29 @@ select.form-control-modern {
     color: var(--text-muted);
     font-size: 0.9rem;
 }
+
+.auth-provider-separator {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin: 1.25rem 0 .85rem;
+    color: var(--text-muted);
+    font-size: .82rem;
+}
+.auth-provider-separator::before,
+.auth-provider-separator::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+}
+.google-auth-button {
+    width: 100%;
+    justify-content: center;
+    gap: .65rem;
+    background: var(--surface);
+}
+.google-auth-button:hover { background: var(--surface-hover, var(--light-2)); }
 
 .password-strength {
     height: 4px;

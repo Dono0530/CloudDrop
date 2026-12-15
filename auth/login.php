@@ -9,6 +9,8 @@ if (Auth::isLoggedIn()) {
 
 $error = '';
 $success = '';
+$googleAuthError = is_string($_SESSION['google_auth_error'] ?? null) ? $_SESSION['google_auth_error'] : '';
+unset($_SESSION['google_auth_error']);
 $banNotice = (string)($_SESSION['ban_notice'] ?? '');
 unset($_SESSION['ban_notice']);
 
@@ -70,6 +72,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
             <?php endif; ?>
 
+            <?php if ($googleAuthError !== ''): ?>
+                <div class="alert-modern alert-danger-modern" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> <?= Ui::escape($googleAuthError) ?>
+                </div>
+            <?php endif; ?>
+
             <form method="POST" autocomplete="off">
                 <?= Auth::csrfField() ?>
 
@@ -118,6 +126,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <i class="bi bi-box-arrow-in-right"></i> Se connecter
                 </button>
             </form>
+
+            <?php if (GoogleOAuth::isConfigured()): ?>
+                <div class="auth-provider-separator"><span>ou</span></div>
+                <a class="btn-modern btn-outline-modern google-auth-button" href="/auth/google_start.php">
+                    <i class="bi bi-google" aria-hidden="true"></i> Continuer avec Google
+                </a>
+            <?php endif; ?>
 
             <p style="text-align:center; margin-top:1.25rem; font-size:0.9rem; color:var(--text-muted);">
                 Pas encore de compte ?

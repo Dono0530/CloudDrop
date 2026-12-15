@@ -1,0 +1,583 @@
+<?php
+declare(strict_types=1);
+
+/** Sign-in with Google through the OpenID Connect authorization-code flow. */
+final class GoogleOAuth
+{
+    private const PROVIDER = 'google';
+    private const AUTHORIZATION_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
+    private const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
+    private const DISCOVERY_ENDPOINT = 'https://accounts.google.com/.well-known/openid-configuration';
+    private const JWKS_CACHE_FILE = '.clouddrop-google-oidc-jwks.json';
+    private static ?array $memoryJwks = null;
+    private static int $memoryJwksExpiresAt = 0;
+
+    public static function isConfigured(): bool
+    {
+        return self::clientId() !== ''
+            && self::clientSecret() !== ''
+            && self::isValidRedirectUri(self::redirectUri())
+            && function_exists('curl_init')
+            && function_exists('openssl_verify');
+    }
+
+    public static function authorizationUrl(string $mode = 'login', int $userId = 0): string
+    {
+        if (!self::isConfigured()) throw new RuntimeException('La connexion Google n’est pas configurée.');
+        if (!in_array($mode, ['login', 'link'], true) || ($mode === 'link' && $userId <= 0)) {
+            throw new InvalidArgumentException('Flux Google invalide.');
+        }
+
+        $state = self::base64UrlEncode(random_bytes(32));
+        $nonce = self::base64UrlEncode(random_bytes(32));
+        $verifier = self::base64UrlEncode(random_bytes(32));
+        $_SESSION['google_oauth_pending'] = [
+            'state' => $state,
+            'nonce' => $nonce,
+            'verifier' => $verifier,
+            'mode' => $mode,
+            'user_id' => $mode === 'link' ? $userId : 0,
+            'created_at' => time(),
+        ];
+
+        $parameters = [
+            'client_id' => self::clientId(),
+            'redirect_uri' => self::redirectUri(),
+            'response_type' => 'code',
+            'scope' => 'openid email profile',
+            'state' => $state,
+            'nonce' => $nonce,
+            'code_challenge' => self::base64UrlEncode(hash('sha256', $verifier, true)),
+            'code_challenge_method' => 'S256',
+            'prompt' => 'select_account',
+        ];
+
+        return self::AUTHORIZATION_ENDPOINT . '?' . http_build_query($parameters, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /** @return array{mode:string,user_id:int,nonce:string,verifier:string,code:string} */
+    public static function consumeCallback(): array
+    {
+        $pending = $_SESSION['google_oauth_pending'] ?? null;
+        unset($_SESSION['google_oauth_pending']);
+
+        $state = $_GET['state'] ?? null;
+        if (!is_array($pending) || !is_string($pending['state'] ?? null)
+            || !is_string($state) || !hash_equals($pending['state'], $state)
+            || time() - (int)($pending['created_at'] ?? 0) > 600
+            || !in_array($pending['mode'] ?? null, ['login', 'link'], true)) {
+            throw new RuntimeException('La vérification de la réponse Google a échoué.');
+        }
+
+        if (isset($_GET['error']) || !is_string($_GET['code'] ?? null) || $_GET['code'] === '' || strlen($_GET['code']) > 2048) {
+            throw new RuntimeException('La connexion Google a été annulée ou refusée.');
+        }
+
+        return [
+            'mode' => (string)$pending['mode'],
+            'user_id' => (int)($pending['user_id'] ?? 0),
+            'nonce' => (string)($pending['nonce'] ?? ''),
+            'verifier' => (string)($pending['verifier'] ?? ''),
+            'code' => $_GET['code'],
+        ];
+    }
+
+    /** @param array{nonce:string,verifier:string,code:string} $context @return array<string,mixed> */
+    public static function exchangeAndVerify(array $context): array
+    {
+        if (!self::isConfigured()) throw new RuntimeException('La connexion Google n’est pas configurée.');
+        $response = self::requestJson(self::TOKEN_ENDPOINT, [
+            'code' => $context['code'],
+            'client_id' => self::clientId(),
+            'client_secret' => self::clientSecret(),
+            'redirect_uri' => self::redirectUri(),
+            'grant_type' => 'authorization_code',
+            'code_verifier' => $context['verifier'],
+        ]);
+        $idToken = $response['json']['id_token'] ?? null;
+        if (!is_string($idToken) || $idToken === '') throw new RuntimeException('Google n’a pas renvoyé de jeton d’identité.');
+
+        $jwks = self::getJwks();
+        try {
+            return self::verifyIdTokenWithJwks($idToken, $jwks, $context['nonce'], self::clientId());
+        } catch (Throwable $firstFailure) {
+            // Google may rotate signing keys before the advertised cache expires.
+            $freshJwks = self::getJwks(true);
+            if ($freshJwks === $jwks) throw $firstFailure;
+            return self::verifyIdTokenWithJwks($idToken, $freshJwks, $context['nonce'], self::clientId());
+        }
+    }
+
+    /** @param array<string,mixed> $jwks @return array<string,mixed> */
+    public static function verifyIdTokenWithJwks(
+        string $token,
+        array $jwks,
+        string $expectedNonce,
+        string $expectedAudience,
+        ?int $now = null
+    ): array {
+        if ($token === '' || strlen($token) > 16384) throw new RuntimeException('Jeton Google invalide.');
+        $parts = explode('.', $token);
+        if (count($parts) !== 3) throw new RuntimeException('Jeton Google invalide.');
+        [$encodedHeader, $encodedPayload, $encodedSignature] = $parts;
+        $header = json_decode(self::base64UrlDecode($encodedHeader), true, 16, JSON_THROW_ON_ERROR);
+        $claims = json_decode(self::base64UrlDecode($encodedPayload), true, 32, JSON_THROW_ON_ERROR);
+        if (!is_array($header) || !is_array($claims) || ($header['alg'] ?? null) !== 'RS256'
+            || (isset($header['typ']) && $header['typ'] !== 'JWT') || !is_string($header['kid'] ?? null)) {
+            throw new RuntimeException('En-tête de jeton Google invalide.');
+        }
+
+        $key = null;
+        foreach (($jwks['keys'] ?? []) as $candidate) {
+            if (is_array($candidate) && ($candidate['kid'] ?? null) === $header['kid']) {
+                $key = $candidate;
+                break;
+            }
+        }
+        if (!is_array($key) || ($key['kty'] ?? null) !== 'RSA'
+            || (isset($key['use']) && $key['use'] !== 'sig')
+            || (isset($key['alg']) && $key['alg'] !== 'RS256')) {
+            throw new RuntimeException('Clé de signature Google introuvable.');
+        }
+
+        $publicKey = self::rsaPublicKeyFromJwk($key);
+        $signature = self::base64UrlDecode($encodedSignature);
+        $verified = openssl_verify($encodedHeader . '.' . $encodedPayload, $signature, $publicKey, OPENSSL_ALGO_SHA256);
+        if ($verified !== 1) throw new RuntimeException('La signature du jeton Google est invalide.');
+
+        $now ??= time();
+        $issuer = $claims['iss'] ?? null;
+        $audience = $claims['aud'] ?? null;
+        $audienceMatches = is_string($audience) && hash_equals($expectedAudience, $audience);
+        if (is_array($audience)) {
+            $audienceMatches = in_array($expectedAudience, $audience, true)
+                && (count($audience) === 1 || ($claims['azp'] ?? null) === $expectedAudience);
+        }
+        if (!in_array($issuer, ['https://accounts.google.com', 'accounts.google.com'], true)
+            || !$audienceMatches
+            || (isset($claims['azp']) && $claims['azp'] !== $expectedAudience)
+            || !is_int($claims['exp'] ?? null) || $claims['exp'] <= $now
+            || !is_int($claims['iat'] ?? null) || $claims['iat'] > $now + 60
+            || (isset($claims['nbf']) && (!is_int($claims['nbf']) || $claims['nbf'] > $now + 60))
+            || !is_string($claims['nonce'] ?? null) || !hash_equals($expectedNonce, $claims['nonce'])) {
+            throw new RuntimeException('Les informations du jeton Google ne sont pas valides.');
+        }
+
+        $subject = $claims['sub'] ?? null;
+        $email = $claims['email'] ?? null;
+        $emailVerified = ($claims['email_verified'] ?? false) === true
+            || ($claims['email_verified'] ?? null) === 'true';
+        if (!is_string($subject) || $subject === '' || strlen($subject) > 191
+            || !is_string($email) || strlen($email) > 254
+            || filter_var($email, FILTER_VALIDATE_EMAIL) === false || !$emailVerified) {
+            throw new RuntimeException('Google n’a pas confirmé une adresse courriel valide.');
+        }
+
+        $claims['email'] = $email;
+        return $claims;
+    }
+
+    /** @param array<string,mixed> $claims @return array{id:int,pseudo:string,role:string,password_auth_enabled:int} */
+    public static function findOrCreateUser(array $claims): array
+    {
+        $subject = self::validatedSubject($claims);
+        $email = self::validatedEmail($claims);
+        $db = Database::getInstance();
+        $locks = DatabaseAdvisoryLock::acquire(['google:subject:' . $subject]);
+        if ($locks === null) throw new RuntimeException('Connexion Google temporairement occupée.');
+
+        $pdo = $db->getPdo();
+        try {
+            $pdo->beginTransaction();
+            $linked = $db->fetchOne(
+                'SELECT user_id FROM oauth_accounts WHERE provider = ? AND provider_subject = ? LIMIT 1',
+                [self::PROVIDER, $subject]
+            );
+            if ($linked !== null) {
+                $user = self::userById($db, (int)$linked['user_id']);
+                if ($user === null) throw new RuntimeException('Le compte CloudDrop lié n’existe plus.');
+                $db->execute(
+                    'UPDATE oauth_accounts SET email = ?, email_verified = 1 WHERE provider = ? AND provider_subject = ?',
+                    [$email, self::PROVIDER, $subject]
+                );
+                $pdo->commit();
+                return $user;
+            }
+
+            $emailLinked = $db->fetchOne(
+                'SELECT user_id FROM oauth_accounts WHERE provider = ? AND email = ? AND email_verified = 1 LIMIT 1',
+                [self::PROVIDER, $email]
+            );
+            if ($emailLinked !== null) {
+                throw new RuntimeException('Cette adresse Google est déjà associée à un autre compte.');
+            }
+
+            $pseudo = self::newPseudo($claims);
+            $randomPasswordHash = password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
+            if (!is_string($randomPasswordHash)) throw new RuntimeException('Impossible de préparer le compte Google.');
+            $userId = (int)$db->insert(
+                "INSERT INTO users (pseudo, mdp, password_auth_enabled, role, created_at) VALUES (?, ?, 0, 'user', NOW())",
+                [$pseudo, $randomPasswordHash]
+            );
+            $db->execute(
+                'INSERT INTO oauth_accounts (user_id, provider, provider_subject, email, email_verified, created_at) VALUES (?, ?, ?, ?, 1, NOW())',
+                [$userId, self::PROVIDER, $subject, $email]
+            );
+            $user = self::userById($db, $userId);
+            if ($user === null) throw new RuntimeException('La création du compte Google a échoué.');
+            $pdo->commit();
+            return $user;
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $exception;
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
+        }
+    }
+
+    /** @param array<string,mixed> $claims */
+    public static function linkAccount(int $userId, array $claims): void
+    {
+        if ($userId <= 0) throw new InvalidArgumentException('Compte CloudDrop invalide.');
+        $subject = self::validatedSubject($claims);
+        $email = self::validatedEmail($claims);
+        $db = Database::getInstance();
+        $locks = DatabaseAdvisoryLock::acquire([
+            'google:subject:' . $subject,
+            'google:user:' . $userId,
+        ]);
+        if ($locks === null) throw new RuntimeException('Liaison Google temporairement occupée.');
+
+        $pdo = $db->getPdo();
+        try {
+            $pdo->beginTransaction();
+            $sameIdentity = $db->fetchOne(
+                'SELECT user_id FROM oauth_accounts WHERE provider = ? AND provider_subject = ? LIMIT 1',
+                [self::PROVIDER, $subject]
+            );
+            if ($sameIdentity !== null && (int)$sameIdentity['user_id'] !== $userId) {
+                throw new RuntimeException('Ce compte Google est déjà lié à un autre compte CloudDrop.');
+            }
+
+            $sameUser = $db->fetchOne(
+                'SELECT provider_subject FROM oauth_accounts WHERE provider = ? AND user_id = ? LIMIT 1',
+                [self::PROVIDER, $userId]
+            );
+            if ($sameUser !== null && (string)$sameUser['provider_subject'] !== $subject) {
+                throw new RuntimeException('Un autre compte Google est déjà lié à ce compte CloudDrop.');
+            }
+
+            if ($sameIdentity === null) {
+                $db->execute(
+                    'INSERT INTO oauth_accounts (user_id, provider, provider_subject, email, email_verified, created_at) VALUES (?, ?, ?, ?, 1, NOW())',
+                    [$userId, self::PROVIDER, $subject, $email]
+                );
+            } else {
+                $db->execute(
+                    'UPDATE oauth_accounts SET email = ?, email_verified = 1 WHERE provider = ? AND provider_subject = ?',
+                    [$email, self::PROVIDER, $subject]
+                );
+            }
+            $db->execute(
+                "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'account_linked', 'Google', ?, NOW())",
+                [$userId, clouddrop_client_ip()]
+            );
+            $pdo->commit();
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $exception;
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
+        }
+    }
+
+    /** @return array{email:string,created_at:string}|null */
+    public static function linkedAccount(int $userId): ?array
+    {
+        if ($userId <= 0) return null;
+        $account = Database::getInstance()->fetchOne(
+            'SELECT email, created_at FROM oauth_accounts WHERE provider = ? AND user_id = ? LIMIT 1',
+            [self::PROVIDER, $userId]
+        );
+        if ($account === null) return null;
+        return ['email' => (string)$account['email'], 'created_at' => (string)$account['created_at']];
+    }
+
+    private static function userById(Database $db, int $userId): ?array
+    {
+        return $db->fetchOne(
+            'SELECT id, pseudo, role, password_auth_enabled FROM users WHERE id = ? LIMIT 1',
+            [$userId]
+        );
+    }
+
+    private static function clientId(): string
+    {
+        return self::setting('GOOGLE_OAUTH_CLIENT_ID');
+    }
+
+    private static function clientSecret(): string
+    {
+        return self::setting('GOOGLE_OAUTH_CLIENT_SECRET');
+    }
+
+    private static function redirectUri(): string
+    {
+        $configured = self::setting('GOOGLE_OAUTH_REDIRECT_URI');
+        return $configured !== '' ? $configured : 'https://clouddrop.dono0530.online/auth/google_callback.php';
+    }
+
+    private static function setting(string $name): string
+    {
+        $value = defined($name) ? trim((string)constant($name)) : '';
+        if ($value !== '') return $value;
+        $environmentValue = getenv($name);
+        return is_string($environmentValue) ? trim($environmentValue) : '';
+    }
+
+    private static function isValidRedirectUri(string $uri): bool
+    {
+        $parts = parse_url($uri);
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'], $parts['path'])
+            || $parts['path'] !== '/auth/google_callback.php'
+            || array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($parts)) !== []) {
+            return false;
+        }
+        if (strtolower($parts['scheme']) === 'https') return true;
+        return strtolower($parts['scheme']) === 'http'
+            && in_array(strtolower($parts['host']), ['localhost', '127.0.0.1', '[::1]'], true);
+    }
+
+    private static function validatedSubject(array $claims): string
+    {
+        $subject = $claims['sub'] ?? null;
+        if (!is_string($subject) || $subject === '' || strlen($subject) > 191) {
+            throw new InvalidArgumentException('Identité Google invalide.');
+        }
+        return $subject;
+    }
+
+    private static function validatedEmail(array $claims): string
+    {
+        $email = $claims['email'] ?? null;
+        $verified = ($claims['email_verified'] ?? false) === true || ($claims['email_verified'] ?? null) === 'true';
+        if (!is_string($email) || strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false || !$verified) {
+            throw new InvalidArgumentException('Adresse Google non vérifiée.');
+        }
+        return $email;
+    }
+
+    private static function newPseudo(array $claims): string
+    {
+        $candidate = is_string($claims['given_name'] ?? null) ? $claims['given_name'] : '';
+        if ($candidate === '' && is_string($claims['name'] ?? null)) $candidate = $claims['name'];
+        if ($candidate === '') $candidate = strstr((string)$claims['email'], '@', true) ?: 'Google';
+        $prefix = preg_replace('/[^a-zA-Z0-9_-]/', '', $candidate) ?? '';
+        $prefix = substr($prefix, 0, 15);
+        if (strlen($prefix) < 2) $prefix = 'Google';
+        return $prefix . '_' . strtoupper(bin2hex(random_bytes(4)));
+    }
+
+    /** @return array<string,mixed> */
+    private static function getJwks(bool $forceRefresh = false): array
+    {
+        if (!$forceRefresh && self::$memoryJwks !== null && self::$memoryJwksExpiresAt > time()) {
+            return self::$memoryJwks;
+        }
+        if (!$forceRefresh) {
+            $fileCache = self::readJwksCache();
+            if ($fileCache !== null) {
+                self::$memoryJwks = $fileCache['jwks'];
+                self::$memoryJwksExpiresAt = $fileCache['expires_at'];
+                return self::$memoryJwks;
+            }
+        }
+
+        $discovery = self::requestJson(self::DISCOVERY_ENDPOINT);
+        if (($discovery['json']['issuer'] ?? null) !== 'https://accounts.google.com') {
+            throw new RuntimeException('Configuration OpenID Google invalide.');
+        }
+        $jwksUri = $discovery['json']['jwks_uri'] ?? null;
+        $uri = is_string($jwksUri) ? parse_url($jwksUri) : false;
+        if (!is_array($uri) || ($uri['scheme'] ?? '') !== 'https'
+            || strtolower((string)($uri['host'] ?? '')) !== 'www.googleapis.com'
+            || ($uri['path'] ?? '') !== '/oauth2/v3/certs') {
+            throw new RuntimeException('Adresse des clés OpenID Google invalide.');
+        }
+
+        $result = self::requestJson($jwksUri);
+        if (!is_array($result['json']['keys'] ?? null) || $result['json']['keys'] === []) {
+            throw new RuntimeException('Clés OpenID Google indisponibles.');
+        }
+        $maxAge = 3600;
+        if (preg_match('/(?:^|,)\s*max-age=(\d+)/i', (string)($result['headers']['cache-control'] ?? ''), $matches)) {
+            $maxAge = max(60, min(86400, (int)$matches[1]));
+        }
+        self::$memoryJwks = $result['json'];
+        self::$memoryJwksExpiresAt = time() + $maxAge;
+        self::writeJwksCache($result['json'], self::$memoryJwksExpiresAt);
+        return self::$memoryJwks;
+    }
+
+    /** @return array{jwks:array<string,mixed>,expires_at:int}|null */
+    private static function readJwksCache(): ?array
+    {
+        $path = self::jwksCachePath();
+        if ($path === null || is_link($path) || !is_file($path)) return null;
+        $json = @file_get_contents($path, false, null, 0, 65536);
+        if (!is_string($json)) return null;
+        try {
+            $cache = json_decode($json, true, 16, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+        return is_array($cache) && is_int($cache['expires_at'] ?? null)
+            && $cache['expires_at'] > time() && is_array($cache['jwks']['keys'] ?? null)
+            ? ['jwks' => $cache['jwks'], 'expires_at' => $cache['expires_at']]
+            : null;
+    }
+
+    /** @param array<string,mixed> $jwks */
+    private static function writeJwksCache(array $jwks, int $expiresAt): void
+    {
+        $path = self::jwksCachePath();
+        if ($path === null) return;
+        $temporary = $path . '.' . bin2hex(random_bytes(8)) . '.tmp';
+        $handle = @fopen($temporary, 'xb');
+        if ($handle === false) return;
+        @chmod($temporary, 0600);
+        $writeSucceeded = false;
+        try {
+            $json = json_encode(['expires_at' => $expiresAt, 'jwks' => $jwks], JSON_THROW_ON_ERROR);
+            $writeSucceeded = fwrite($handle, $json) === strlen($json) && fflush($handle);
+        } catch (Throwable) {
+            $writeSucceeded = false;
+        } finally {
+            fclose($handle);
+        }
+        if (!$writeSucceeded) {
+            @unlink($temporary);
+            return;
+        }
+        if (!@rename($temporary, $path)) @unlink($temporary);
+        else @chmod($path, 0600);
+    }
+
+    private static function jwksCachePath(): ?string
+    {
+        if (!defined('TEMP_DIR')) return null;
+        $directory = rtrim((string)TEMP_DIR, DIRECTORY_SEPARATOR);
+        if ($directory === '' || is_link($directory) || !is_dir($directory) || !is_writable($directory)) return null;
+        $resolved = realpath($directory);
+        $webRoot = defined('ABSPATH') ? realpath((string)ABSPATH) : false;
+        if ($resolved === false || $webRoot === false
+            || stripos(rtrim($resolved, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR, rtrim($webRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) === 0) {
+            return null;
+        }
+        return $directory . DIRECTORY_SEPARATOR . self::JWKS_CACHE_FILE;
+    }
+
+    /** @return array{json:array<string,mixed>,headers:array<string,string>} */
+    private static function requestJson(string $url, ?array $form = null): array
+    {
+        if (!function_exists('curl_init')) throw new RuntimeException('L’extension PHP cURL est requise pour Google.');
+        $headers = [];
+        $handle = curl_init($url);
+        if ($handle === false) throw new RuntimeException('Connexion au service Google impossible.');
+        $options = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 12,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+            CURLOPT_USERAGENT => 'CloudDrop Google OpenID Connect',
+            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers): int {
+                $length = strlen($line);
+                $separator = strpos($line, ':');
+                if ($separator !== false) $headers[strtolower(trim(substr($line, 0, $separator)))] = trim(substr($line, $separator + 1));
+                return $length;
+            },
+        ];
+        if ($form !== null) {
+            $options[CURLOPT_POST] = true;
+            $options[CURLOPT_POSTFIELDS] = http_build_query($form, '', '&', PHP_QUERY_RFC3986);
+        }
+        curl_setopt_array($handle, $options);
+        $body = curl_exec($handle);
+        $status = (int)curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        $curlError = curl_error($handle);
+        curl_close($handle);
+        if (!is_string($body) || strlen($body) > 65536 || $status !== 200) {
+            if ($curlError !== '') error_log('CloudDrop Google OAuth HTTP request failed: ' . $curlError);
+            throw new RuntimeException('Le service Google a refusé la demande.');
+        }
+        try {
+            $json = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw new RuntimeException('Réponse OpenID Google invalide.');
+        }
+        if (!is_array($json)) throw new RuntimeException('Réponse OpenID Google invalide.');
+        return ['json' => $json, 'headers' => $headers];
+    }
+
+    private static function rsaPublicKeyFromJwk(array $jwk): OpenSSLAsymmetricKey
+    {
+        $modulus = self::base64UrlDecode((string)($jwk['n'] ?? ''));
+        $exponent = self::base64UrlDecode((string)($jwk['e'] ?? ''));
+        if (strlen($modulus) < 256 || strlen($modulus) > 1024 || $exponent === '') {
+            throw new RuntimeException('Clé RSA Google invalide.');
+        }
+
+        $rsaKey = self::derSequence(self::derInteger($modulus) . self::derInteger($exponent));
+        $rsaEncryptionOid = hex2bin('300d06092a864886f70d0101010500');
+        if (!is_string($rsaEncryptionOid)) throw new RuntimeException('Impossible de lire la clé RSA.');
+        $subjectPublicKeyInfo = self::derSequence($rsaEncryptionOid . self::der(0x03, "\0" . $rsaKey));
+        $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($subjectPublicKeyInfo), 64, "\n") . "-----END PUBLIC KEY-----\n";
+        $publicKey = openssl_pkey_get_public($pem);
+        if ($publicKey === false) throw new RuntimeException('Clé RSA Google invalide.');
+        return $publicKey;
+    }
+
+    private static function derInteger(string $bytes): string
+    {
+        $bytes = ltrim($bytes, "\0");
+        if ($bytes === '') $bytes = "\0";
+        if ((ord($bytes[0]) & 0x80) !== 0) $bytes = "\0" . $bytes;
+        return self::der(0x02, $bytes);
+    }
+
+    private static function derSequence(string $value): string
+    {
+        return self::der(0x30, $value);
+    }
+
+    private static function der(int $tag, string $value): string
+    {
+        $length = strlen($value);
+        if ($length < 128) {
+            $encodedLength = chr($length);
+        } else {
+            $bytes = '';
+            for ($remaining = $length; $remaining > 0; $remaining >>= 8) $bytes = chr($remaining & 0xff) . $bytes;
+            $encodedLength = chr(0x80 | strlen($bytes)) . $bytes;
+        }
+        return chr($tag) . $encodedLength . $value;
+    }
+
+    private static function base64UrlEncode(string $value): string
+    {
+        return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+    }
+
+    private static function base64UrlDecode(string $value): string
+    {
+        if ($value === '' || !preg_match('/\A[A-Za-z0-9_-]+\z/D', $value)) {
+            throw new RuntimeException('Encodage de jeton Google invalide.');
+        }
+        $decoded = base64_decode(strtr($value, '-_', '+/') . str_repeat('=', (4 - strlen($value) % 4) % 4), true);
+        if (!is_string($decoded)) throw new RuntimeException('Encodage de jeton Google invalide.');
+        return $decoded;
+    }
+}
