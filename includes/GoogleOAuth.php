@@ -375,7 +375,7 @@ final class GoogleOAuth
         $prefix = preg_replace('/[^a-zA-Z0-9_-]/', '', $candidate) ?? '';
         $prefix = substr($prefix, 0, 15);
         if (strlen($prefix) < 2) $prefix = 'Google';
-        return $prefix . '_' . strtoupper(bin2hex(random_bytes(4)));
+        return $prefix . '_' . strtoupper(bin2hex(random_bytes(8)));
     }
 
     /** @return array<string,mixed> */
