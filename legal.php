@@ -8,7 +8,7 @@ require_once __DIR__ . '/config/init.php';
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <?= Ui::themeBootstrap() ?>
     <meta name="description" content="Informations légales, conditions d'utilisation et politique de confidentialité de CloudDrop.">
-    <title>Informations légales — CloudDrop</title>
+    <title>Informations légales - CloudDrop</title>
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link href="<?= Ui::asset('/css/modern.css') ?>" rel="stylesheet">

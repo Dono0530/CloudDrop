@@ -75,7 +75,7 @@ $formAction = $isShare
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <?= Ui::themeBootstrap() ?>
-    <title>Confirmation de téléchargement — CloudDrop</title>
+    <title>Confirmation de téléchargement - CloudDrop</title>
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">

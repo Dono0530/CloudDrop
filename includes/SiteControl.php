@@ -204,7 +204,7 @@ class SiteControl {
 <meta name="viewport" content="width=device-width,initial-scale=1">
  ' . Ui::themeBootstrap() . '
 <meta name="robots" content="noindex,nofollow">
-<title>' . $status . ' · ' . $safeTitle . ' — CloudDrop</title>
+<title>' . $status . ' · ' . $safeTitle . ' - CloudDrop</title>
 <link rel="stylesheet" href="' . Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') . '">
 <link rel="stylesheet" href="' . Ui::asset('/css/modern.css') . '">
 <link rel="stylesheet" href="' . Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') . '">

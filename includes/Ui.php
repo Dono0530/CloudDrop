@@ -32,7 +32,7 @@ final class Ui
     public static function formatDate(?string $value, string $format = 'd/m/Y H:i'): string
     {
         $date = self::databaseDate($value);
-        return $date === null ? '—' : $date->setTimezone(new DateTimeZone('Europe/Paris'))->format($format);
+        return $date === null ? '-' : $date->setTimezone(new DateTimeZone('Europe/Paris'))->format($format);
     }
 
     public static function timestamp(?string $value): ?int

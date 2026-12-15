@@ -232,7 +232,7 @@ $controls = $siteControl->settings();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <?= Ui::themeBootstrap() ?>
-    <title><?= Ui::escape($tabLabels[$tab]) ?> — Administration CloudDrop</title>
+    <title><?= Ui::escape($tabLabels[$tab]) ?> - Administration CloudDrop</title>
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">

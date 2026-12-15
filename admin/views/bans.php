@@ -14,7 +14,7 @@
                             <option value="">Choisir un compte</option>
                             <?php foreach ($banCandidates as $candidate): ?>
                                 <option value="<?= (int)$candidate['id'] ?>" <?= (int)($_GET['user_id'] ?? 0) === (int)$candidate['id'] ? 'selected' : '' ?>>
-                                    <?= Ui::escape($candidate['pseudo']) ?><?= $candidate['role'] === 'admin' ? ' — administrateur' : '' ?>
+                                    <?= Ui::escape($candidate['pseudo']) ?><?= $candidate['role'] === 'admin' ? ' - administrateur' : '' ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>

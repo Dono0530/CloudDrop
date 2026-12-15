@@ -9,6 +9,6 @@
         <a href="/legal.php">Informations légales</a>
         <a href="/legal.php#credits">Crédits</a>
     </nav>
-    <span class="site-footer-copyright">&copy; CloudDrop — Tous droits réservés</span>
+    <span class="site-footer-copyright">&copy; CloudDrop - Tous droits réservés</span>
 </footer>
 <script src="<?= Ui::asset('/js/app-dialogs.js') ?>" defer></script>

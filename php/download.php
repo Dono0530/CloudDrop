@@ -255,9 +255,9 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                             </div>
                                         </td>
                                         <td data-label="Type"><span class="explorer-type-label"><i class="bi bi-folder2" aria-hidden="true"></i> Dossier</span></td>
-                                        <td data-label="Taille" class="explorer-muted">—</td>
+                                        <td data-label="Taille" class="explorer-muted">-</td>
                                         <td data-label="Propriétaire"><?= Ui::escape($folderOwner) ?></td>
-                                        <td data-label="Date"><?= !empty($folder['created_at']) ? Ui::formatDate($folder['created_at'], 'd/m/Y') : '—' ?></td>
+                                        <td data-label="Date"><?= !empty($folder['created_at']) ? Ui::formatDate($folder['created_at'], 'd/m/Y') : '-' ?></td>
                                         <td data-label="Actions">
                                             <div class="explorer-row-actions">
                                                 <?php if (!empty($folder['can_manage_share'])): ?>
@@ -497,7 +497,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                 <option value="<?= $f['id'] ?>">
                                     <?= Ui::escape($f['name']) ?>
                                     <?php if ((int)($f['user_id'] ?? 0) !== $userId && isset($f['owner_name'])): ?>
-                                        — <?= Ui::escape($f['owner_name']) ?>
+                                        - <?= Ui::escape($f['owner_name']) ?>
                                     <?php endif; ?>
                                 </option>
                             <?php endforeach; ?>

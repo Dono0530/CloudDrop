@@ -1,5 +1,5 @@
 <section class="card-modern">
-    <div class="card-header-modern"><i class="bi bi-lightning-charge" aria-hidden="true"></i> Journal d’activité — 30 dernières entrées</div>
+    <div class="card-header-modern"><i class="bi bi-lightning-charge" aria-hidden="true"></i> Journal d’activité - 30 dernières entrées</div>
     <div class="card-body-modern p-0">
         <?php if (empty($activity)): ?>
             <div class="empty-state"><i class="bi bi-inbox empty-icon"></i><h3>Aucune activité</h3></div>

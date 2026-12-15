@@ -104,7 +104,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <label for="folderSelect"><i class="bi bi-folder" aria-hidden="true"></i> Destination</label>
                 <div class="upload-destination-controls">
                     <select id="folderSelect" class="form-control-modern">
-                        <option value="0" data-depth="0" data-parent-id="0">Racine — fichiers sans dossier</option>
+                        <option value="0" data-depth="0" data-parent-id="0">Répertoire principal</option>
                         <?php foreach ($folderOptions as $option): ?>
                             <option value="<?= (int)$option['id'] ?>" data-depth="<?= (int)$option['depth'] ?>" data-parent-id="<?= (int)$option['parent_id'] ?>" <?= $selectedFolder === (int)$option['id'] ? 'selected' : '' ?>><?= Ui::escape($option['label']) ?></option>
                         <?php endforeach; ?>
