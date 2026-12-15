@@ -273,7 +273,14 @@ function shareFile(id, name, isElevated = false) {
     new bootstrap.Modal(document.getElementById('shareModal')).show();
 }
 async function createShare() {
-    if (shareFileIsElevated && !window.confirm('Ce fichier n’a pas été analysé. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?')) return;
+    if (shareFileIsElevated) {
+        const confirmed = await window.CloudDropDialogs.confirm('Ce fichier n’a pas été analysé. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?', {
+            title: 'Confirmer le partage',
+            tone: 'danger',
+            confirmText: 'Créer le lien',
+        });
+        if (!confirmed) return;
+    }
     const btn = document.getElementById('shareBtn');
     btn.disabled = true;
     const fd = new FormData();
