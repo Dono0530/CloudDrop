@@ -117,6 +117,54 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         profile_redirect('success', 'Informations du profil enregistrées.');
     }
 
+    if ($action === 'start_google_password_setup') {
+        if (!empty($user['password_auth_enabled'])) {
+            profile_redirect('error', 'Un mot de passe CloudDrop est déjà actif.');
+        }
+        if ($googleAccount === null || !GoogleOAuth::isConfigured()) {
+            profile_redirect('error', 'Un compte Google lié et la configuration Google sont nécessaires.');
+        }
+
+        $newPassword = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+        $confirmation = is_string($_POST['confirm_new_password'] ?? null) ? $_POST['confirm_new_password'] : '';
+        $passwordLength = function_exists('mb_strlen') ? mb_strlen($newPassword, 'UTF-8') : strlen($newPassword);
+        if ($passwordLength < 12) profile_redirect('error', 'Le nouveau mot de passe doit faire au moins 12 caractères.');
+        if (strlen($newPassword) > 72) profile_redirect('error', 'Le mot de passe ne peut pas dépasser 72 octets.');
+        if (!hash_equals($newPassword, $confirmation)) profile_redirect('error', 'Les nouveaux mots de passe ne correspondent pas.');
+
+        $passwordHash = password_hash($newPassword, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
+        if (!is_string($passwordHash)) profile_redirect('error', 'Impossible de préparer le mot de passe. Réessayez.');
+        try {
+            $authorizationUrl = GoogleOAuth::authorizationUrl('password', $userId, $passwordHash);
+            header('Location: ' . $authorizationUrl, true, 302);
+            exit;
+        } catch (Throwable) {
+            profile_redirect('error', 'Impossible de lancer la confirmation Google. Réessayez.');
+        }
+    }
+
+    if ($action === 'unlink_google') {
+        if (empty($user['password_auth_enabled'])) {
+            profile_redirect('error', 'Créez d’abord un mot de passe CloudDrop avant de dissocier Google.');
+        }
+        if ($googleAccount === null) profile_redirect('error', 'Aucun compte Google n’est lié.');
+
+        $currentPassword = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        if (!Auth::verifyCurrentPassword($currentPassword)) {
+            profile_redirect('error', Auth::isSensitivePasswordRateLimited()
+                ? 'Trop de tentatives. Réessayez plus tard.'
+                : 'Mot de passe CloudDrop incorrect.');
+        }
+        try {
+            GoogleOAuth::unlinkAccount($userId);
+            Auth::refreshSession();
+        } catch (Throwable $exception) {
+            error_log('CloudDrop Google unlink failed: ' . $exception->getMessage());
+            profile_redirect('error', 'Impossible de dissocier Google. Votre mot de passe CloudDrop reste actif; réessayez.');
+        }
+        profile_redirect('success', 'Votre compte Google a été dissocié. Vous pouvez toujours vous connecter avec votre mot de passe CloudDrop.');
+    }
+
     if ($action === 'update_avatar') {
         $upload = $_FILES['avatar'] ?? null;
         if (!is_array($upload)) profile_redirect('error', 'Sélectionnez une photo de profil.');
@@ -330,10 +378,24 @@ $roleLabel = match ((string)$user['role']) {
                             <i class="bi bi-google" aria-hidden="true"></i>
                             <span>Compte Google lié : <strong><?= Ui::escape($googleAccount['email']) ?></strong></span>
                         </div>
+                        <?php if (!empty($user['password_auth_enabled'])): ?>
+                            <form method="POST" class="profile-form" target="_self">
+                                <?= Auth::csrfField() ?>
+                                <input type="hidden" name="action" value="unlink_google">
+                                <div class="form-group-modern">
+                                    <label for="unlinkGooglePassword">Mot de passe CloudDrop pour dissocier Google</label>
+                                    <input id="unlinkGooglePassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
+                                </div>
+                                <button type="submit" class="btn-modern btn-outline-modern"><i class="bi bi-link-45deg" aria-hidden="true"></i> Dissocier mon compte Google</button>
+                                <small>Votre mot de passe CloudDrop restera actif pour vous connecter.</small>
+                            </form>
+                        <?php else: ?>
+                            <p class="profile-google-status">Créez un mot de passe CloudDrop ci-dessous si vous souhaitez pouvoir dissocier Google.</p>
+                        <?php endif; ?>
                     <?php elseif (empty($user['password_auth_enabled'])): ?>
                         <p class="profile-google-status" role="status"><i class="bi bi-google" aria-hidden="true"></i> Ce compte utilise Google pour se connecter.</p>
                     <?php elseif (GoogleOAuth::isConfigured()): ?>
-                        <form method="POST" action="/auth/google_start.php" class="profile-form">
+                        <form method="POST" action="/auth/google_start.php" class="profile-form" target="_self" data-oauth-submit data-submit-label="Ouverture de Google…">
                             <?= Auth::csrfField() ?>
                             <input type="hidden" name="mode" value="link">
                             <div class="form-group-modern">
@@ -346,10 +408,10 @@ $roleLabel = match ((string)$user['role']) {
                         <p class="text-muted">La connexion Google n’est pas encore configurée sur le serveur.</p>
                     <?php endif; ?>
 
+                    <?php if (!empty($user['password_auth_enabled'])): ?>
                     <form method="POST" class="profile-form">
                         <?= Auth::csrfField() ?>
                         <input type="hidden" name="action" value="change_password">
-                        <?php if (!empty($user['password_auth_enabled'])): ?>
                         <div class="form-group-modern">
                             <label for="currentPassword">Mot de passe actuel</label>
                             <input id="currentPassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
@@ -368,10 +430,30 @@ $roleLabel = match ((string)$user['role']) {
                             <input id="confirmPassword" type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
                         </div>
                         <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key" aria-hidden="true"></i> Modifier le mot de passe</button>
-                        <?php else: ?>
-                        <p class="text-muted mb-0">L’authentification par mot de passe CloudDrop est désactivée pour ce compte.</p>
-                        <?php endif; ?>
                     </form>
+                    <?php elseif ($googleAccount !== null && GoogleOAuth::isConfigured()): ?>
+                    <form method="POST" class="profile-form" target="_self" data-oauth-submit data-submit-label="Confirmation Google…">
+                        <?= Auth::csrfField() ?>
+                        <input type="hidden" name="action" value="start_google_password_setup">
+                        <div class="form-group-modern">
+                            <label for="newPassword">Créer un mot de passe CloudDrop</label>
+                            <input id="newPassword" type="password" name="new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="profilePasswordHelp">
+                            <div class="profile-password-strength" data-profile-password-strength hidden aria-live="polite">
+                                <div class="profile-password-strength-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                                <span data-profile-password-label></span>
+                            </div>
+                            <small id="profilePasswordHelp">Au moins 12 caractères, 72 octets maximum.</small>
+                        </div>
+                        <div class="form-group-modern">
+                            <label for="confirmPassword">Confirmer le mot de passe</label>
+                            <input id="confirmPassword" type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
+                        </div>
+                        <p class="profile-form-hint">Google vous demandera de confirmer votre identité avant d’activer ce mot de passe.</p>
+                        <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key" aria-hidden="true"></i> Créer mon mot de passe</button>
+                    </form>
+                    <?php else: ?>
+                    <p class="text-muted mb-0">L’authentification par mot de passe CloudDrop est désactivée pour ce compte.</p>
+                    <?php endif; ?>
                 </div>
             </section>
         </div>
@@ -435,7 +517,7 @@ $roleLabel = match ((string)$user['role']) {
         <?php elseif (empty($user['password_auth_enabled']) && ($googleAccount === null || !GoogleOAuth::isConfigured())): ?>
             <p class="account-deletion-protected mb-0">Pour supprimer ce compte Google, la reconnexion Google doit être configurée et liée à ce compte. Contactez l’administrateur du site.</p>
         <?php else: ?>
-            <form method="POST" class="account-deletion-form">
+            <form method="POST" class="account-deletion-form" target="_self" data-oauth-submit data-submit-label="<?= empty($user['password_auth_enabled']) ? 'Confirmation Google…' : 'Suppression en cours…' ?>">
                 <?= Auth::csrfField() ?>
                 <input type="hidden" name="action" value="delete_account">
                 <div class="form-group-modern">

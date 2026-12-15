@@ -22,11 +22,14 @@ final class GoogleOAuth
             && function_exists('openssl_verify');
     }
 
-    public static function authorizationUrl(string $mode = 'login', int $userId = 0): string
+    public static function authorizationUrl(string $mode = 'login', int $userId = 0, ?string $passwordHash = null): string
     {
         if (!self::isConfigured()) throw new RuntimeException('La connexion Google n’est pas configurée.');
-        if (!in_array($mode, ['login', 'link', 'delete'], true)
-            || (in_array($mode, ['link', 'delete'], true) && $userId <= 0)) {
+        $accountModes = ['link', 'delete', 'password'];
+        if (!in_array($mode, ['login', ...$accountModes], true)
+            || (in_array($mode, $accountModes, true) && $userId <= 0)
+            || ($mode === 'password' && (!is_string($passwordHash) || strlen($passwordHash) < 20 || strlen($passwordHash) > 255))
+            || ($mode !== 'password' && $passwordHash !== null)) {
             throw new InvalidArgumentException('Flux Google invalide.');
         }
 
@@ -45,7 +48,8 @@ final class GoogleOAuth
             'nonce' => $nonce,
             'verifier' => $verifier,
             'mode' => $mode,
-            'user_id' => in_array($mode, ['link', 'delete'], true) ? $userId : 0,
+            'user_id' => in_array($mode, $accountModes, true) ? $userId : 0,
+            'password_hash' => $mode === 'password' ? $passwordHash : null,
             'created_at' => $now,
         ];
         if (count($pendingFlows) > 5) $pendingFlows = array_slice($pendingFlows, -5, null, true);
@@ -66,7 +70,7 @@ final class GoogleOAuth
         return self::AUTHORIZATION_ENDPOINT . '?' . http_build_query($parameters, '', '&', PHP_QUERY_RFC3986);
     }
 
-    /** @return array{mode:string,user_id:int,nonce:string,verifier:string,code:string} */
+    /** @return array{mode:string,user_id:int,nonce:string,verifier:string,code:string,password_hash:?string} */
     public static function consumeCallback(): array
     {
         $state = $_GET['state'] ?? null;
@@ -79,7 +83,7 @@ final class GoogleOAuth
         if (!is_array($pending) || !is_string($pending['state'] ?? null)
             || !is_string($state) || !hash_equals($pending['state'], $state)
             || time() - (int)($pending['created_at'] ?? 0) > 600
-            || !in_array($pending['mode'] ?? null, ['login', 'link', 'delete'], true)) {
+            || !in_array($pending['mode'] ?? null, ['login', 'link', 'delete', 'password'], true)) {
             throw new RuntimeException('La vérification de la réponse Google a échoué.');
         }
 
@@ -93,6 +97,7 @@ final class GoogleOAuth
             'nonce' => (string)($pending['nonce'] ?? ''),
             'verifier' => (string)($pending['verifier'] ?? ''),
             'code' => $_GET['code'],
+            'password_hash' => is_string($pending['password_hash'] ?? null) ? $pending['password_hash'] : null,
         ];
     }
 
@@ -105,7 +110,7 @@ final class GoogleOAuth
         if (!is_array($pending) || !is_string($pending['state'] ?? null)
             || !hash_equals($pending['state'], $state)) return null;
         $mode = $pending['mode'] ?? null;
-        return is_string($mode) && in_array($mode, ['login', 'link', 'delete'], true) ? $mode : null;
+        return is_string($mode) && in_array($mode, ['login', 'link', 'delete', 'password'], true) ? $mode : null;
     }
 
     /** @return array<string,array<string,mixed>> */
@@ -114,11 +119,17 @@ final class GoogleOAuth
         $pending = $_SESSION['google_oauth_pending'] ?? null;
         if (!is_array($pending)) return [];
         // Accept sessions created by the previous single-flow format during deployment.
-        if (is_string($pending['state'] ?? null)) return [$pending['state'] => $pending];
-        $flows = [];
-        foreach ($pending as $state => $flow) {
-            if (is_string($state) && is_array($flow)) $flows[$state] = $flow;
+        $flows = is_string($pending['state'] ?? null) ? [$pending['state'] => $pending] : $pending;
+        $now = time();
+        foreach ($flows as $state => $flow) {
+            if (!is_string($state) || !is_array($flow)
+                || $now - (int)($flow['created_at'] ?? 0) > 600
+                || (int)($flow['created_at'] ?? 0) > $now + 60) {
+                unset($flows[$state]);
+            }
         }
+        if ($flows === []) unset($_SESSION['google_oauth_pending']);
+        else $_SESSION['google_oauth_pending'] = $flows;
         return $flows;
     }
 
@@ -338,6 +349,88 @@ final class GoogleOAuth
             $pdo->commit();
             $user = self::userById($db, $userId);
             if ($user !== null) self::syncGoogleProfile($user, $claims);
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $exception;
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
+        }
+    }
+
+    /** Enable local-password sign-in after the linked Google identity is reauthenticated. */
+    public static function enablePasswordAuth(int $userId, array $claims, string $passwordHash): void
+    {
+        if ($userId <= 0 || strlen($passwordHash) < 20 || strlen($passwordHash) > 255) {
+            throw new InvalidArgumentException('Données de mot de passe invalides.');
+        }
+        $subject = self::validatedSubject($claims);
+        $db = Database::getInstance();
+        $locks = DatabaseAdvisoryLock::acquire(['google:user:' . $userId], 5);
+        if ($locks === null) throw new RuntimeException('Modification du compte temporairement occupée.');
+
+        $pdo = $db->getPdo();
+        try {
+            $pdo->beginTransaction();
+            $user = $db->fetchOne('SELECT password_auth_enabled FROM users WHERE id = ? FOR UPDATE', [$userId]);
+            if ($user === null) throw new RuntimeException('Ce compte CloudDrop n’existe plus.');
+            if ((int)$user['password_auth_enabled'] !== 0) {
+                throw new RuntimeException('Un mot de passe CloudDrop est déjà actif.');
+            }
+            $linked = $db->fetchOne(
+                'SELECT user_id FROM oauth_accounts WHERE provider = ? AND provider_subject = ? FOR UPDATE',
+                [self::PROVIDER, $subject]
+            );
+            if ($linked === null || (int)$linked['user_id'] !== $userId) {
+                throw new RuntimeException('Le compte Google confirmé ne correspond pas au compte lié.');
+            }
+            if ($db->execute(
+                'UPDATE users SET mdp = ?, password_auth_enabled = 1 WHERE id = ? AND password_auth_enabled = 0',
+                [$passwordHash, $userId]
+            ) !== 1) {
+                throw new RuntimeException('La création du mot de passe n’a pas abouti.');
+            }
+            $db->execute(
+                "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'password', 'Mot de passe CloudDrop créé', ?, NOW())",
+                [$userId, clouddrop_client_ip()]
+            );
+            $pdo->commit();
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $exception;
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
+        }
+    }
+
+    /** Unlink Google only when local-password sign-in remains available. */
+    public static function unlinkAccount(int $userId): void
+    {
+        if ($userId <= 0) throw new InvalidArgumentException('Compte CloudDrop invalide.');
+        $db = Database::getInstance();
+        $locks = DatabaseAdvisoryLock::acquire(['google:user:' . $userId], 5);
+        if ($locks === null) throw new RuntimeException('Modification du compte temporairement occupée.');
+
+        $pdo = $db->getPdo();
+        try {
+            $pdo->beginTransaction();
+            $user = $db->fetchOne('SELECT password_auth_enabled FROM users WHERE id = ? FOR UPDATE', [$userId]);
+            if ($user === null) throw new RuntimeException('Ce compte CloudDrop n’existe plus.');
+            if ((int)$user['password_auth_enabled'] !== 1) {
+                throw new RuntimeException('Créez d’abord un mot de passe CloudDrop avant de dissocier Google.');
+            }
+            $linked = $db->fetchOne(
+                'SELECT id FROM oauth_accounts WHERE provider = ? AND user_id = ? FOR UPDATE',
+                [self::PROVIDER, $userId]
+            );
+            if ($linked === null) throw new RuntimeException('Aucun compte Google n’est lié.');
+            if ($db->execute('DELETE FROM oauth_accounts WHERE provider = ? AND user_id = ?', [self::PROVIDER, $userId]) !== 1) {
+                throw new RuntimeException('La dissociation du compte Google n’a pas abouti.');
+            }
+            $db->execute(
+                "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'account_unlinked', 'Google', ?, NOW())",
+                [$userId, clouddrop_client_ip()]
+            );
+            $pdo->commit();
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $exception;

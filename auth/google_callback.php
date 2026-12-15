@@ -9,6 +9,25 @@ $mode = GoogleOAuth::pendingCallbackMode() ?? 'login';
 try {
     $context = GoogleOAuth::consumeCallback();
     $mode = $context['mode'];
+    if ($mode === 'password') {
+        $userId = (int)$context['user_id'];
+        if (!Auth::isLoggedIn() || (int)$_SESSION['user_id'] !== $userId) {
+            throw new RuntimeException('La session CloudDrop a changé pendant la création du mot de passe.');
+        }
+        if (SiteControl::isUserBanned($userId) !== null) throw new RuntimeException('Ce compte CloudDrop est suspendu.');
+        $claims = GoogleOAuth::exchangeAndVerify($context);
+        if (!GoogleOAuth::identityBelongsToUser($userId, $claims)) {
+            throw new RuntimeException('Le compte Google confirmé ne correspond pas au compte lié.');
+        }
+        $passwordHash = $context['password_hash'] ?? null;
+        if (!is_string($passwordHash)) throw new RuntimeException('La confirmation du mot de passe a expiré. Recommencez.');
+        GoogleOAuth::enablePasswordAuth($userId, $claims, $passwordHash);
+        Auth::refreshSession();
+        Ui::setFlash('success', 'Mot de passe CloudDrop créé. Vous pouvez maintenant dissocier Google si vous le souhaitez.');
+        header('Location: /php/profile.php');
+        exit;
+    }
+
     if ($mode === 'delete') {
         $userId = (int)$context['user_id'];
         if (!Auth::isLoggedIn() || (int)$_SESSION['user_id'] !== $userId) {
@@ -51,7 +70,10 @@ try {
     exit;
 } catch (Throwable $exception) {
     error_log('CloudDrop Google OAuth callback failed: ' . $exception->getMessage());
-    if ($mode === 'delete' && Auth::isLoggedIn()) {
+    if ($mode === 'password' && Auth::isLoggedIn()) {
+        Ui::setFlash('error', 'La confirmation Google a échoué. Aucun mot de passe n’a été créé; recommencez depuis le profil.');
+        header('Location: /php/profile.php');
+    } elseif ($mode === 'delete' && Auth::isLoggedIn()) {
         $failure = strtolower($exception->getMessage());
         if (str_contains($failure, 'ne correspond pas')) {
             $message = 'Choisissez le même compte Google que celui lié à CloudDrop. Votre compte n’a pas été supprimé.';

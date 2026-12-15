@@ -582,11 +582,14 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   const oauth = source('includes/GoogleOAuth.php');
   const start = source('auth/google_start.php');
   const callback = source('auth/google_callback.php');
+  const profile = source('php/profile.php');
   const schema = source('config/migrations/20261215_google_oauth_accounts.sql');
   assert.match(oauth, /code_challenge_method'\s*=>\s*'S256'/);
   assert.match(oauth, /hash_equals\(\$pending\['state'\], \$state\)/);
   assert.match(oauth, /pendingCallbackMode/);
   assert.match(oauth, /array_slice\(\$pendingFlows, -5/);
+  assert.match(oauth, /enablePasswordAuth\(int \$userId, array \$claims, string \$passwordHash\)/);
+  assert.match(oauth, /function unlinkAccount\(int \$userId\)/);
   assert.match(oauth, /hash_equals\(\$expectedNonce, \$claims\['nonce'\]\)/);
   assert.match(oauth, /openssl_verify\(/);
   assert.match(oauth, /\$claims\['iss'\]/);
@@ -608,6 +611,13 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   assert.match(callback, /Auth::establishSession\(\$user\)/);
   assert.match(callback, /pendingCallbackMode\(\) \?\? 'login'/);
   assert.match(callback, /Le retour de Google n’a pas pu être vérifié/);
+  assert.match(callback, /mode === 'password'/);
+  assert.match(callback, /enablePasswordAuth\(\$userId, \$claims, \$passwordHash\)/);
+  assert.match(profile, /start_google_password_setup/);
+  assert.match(profile, /GoogleOAuth::authorizationUrl\('password', \$userId, \$passwordHash\)/);
+  assert.match(profile, /GoogleOAuth::unlinkAccount\(\$userId\)/);
+  assert.match(profile, /value="unlink_google"/);
+  assert.match(profile, /target="_self" data-oauth-submit/);
   assert.match(callback, /Referrer-Policy: no-referrer/);
   assert.match(schema, /password_auth_enabled TINYINT\(1\) NOT NULL DEFAULT 1/);
   assert.match(schema, /UNIQUE KEY uq_oauth_provider_subject/);

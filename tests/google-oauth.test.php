@@ -35,6 +35,29 @@ $_GET = ['state' => 'legacy-state', 'code' => 'legacy-test-code'];
 $legacyContext = GoogleOAuth::consumeCallback();
 google_test_assert($legacyContext['mode'] === 'link' && $legacyContext['user_id'] === 44, 'Les sessions OAuth de l’ancien format doivent rester valides pendant le déploiement.');
 
+$pendingPasswordHash = password_hash('temporary-test-password', PASSWORD_DEFAULT);
+$_SESSION = ['google_oauth_pending' => [
+    'password-state' => [
+        'state' => 'password-state', 'nonce' => 'password-nonce', 'verifier' => 'password-verifier',
+        'mode' => 'password', 'user_id' => 45, 'password_hash' => $pendingPasswordHash, 'created_at' => $nowForPendingTest,
+    ],
+]];
+$_GET = ['state' => 'password-state', 'code' => 'password-test-code'];
+$passwordContext = GoogleOAuth::consumeCallback();
+google_test_assert(
+    $passwordContext['mode'] === 'password' && $passwordContext['user_id'] === 45
+        && hash_equals($pendingPasswordHash, (string)$passwordContext['password_hash']),
+    'La confirmation Google doit préserver le hash du mot de passe dans le flux OAuth associé.'
+);
+google_test_assert(!isset($_SESSION['google_oauth_pending']), 'Le hash temporaire doit être effacé après la consommation du callback.');
+
+$_SESSION = ['google_oauth_pending' => [
+    'expired-state' => ['state' => 'expired-state', 'mode' => 'password', 'created_at' => $nowForPendingTest - 601],
+]];
+$_GET = ['state' => 'expired-state'];
+google_test_assert(GoogleOAuth::pendingCallbackMode() === null, 'Un callback expiré ne doit pas garder son mode ou son hash en session.');
+google_test_assert(!isset($_SESSION['google_oauth_pending']), 'Les données OAuth expirées doivent être supprimées de la session.');
+
 if (is_array($sessionBeforePendingTest)) $_SESSION = $sessionBeforePendingTest;
 else unset($_SESSION);
 $_GET = $queryBeforePendingTest;

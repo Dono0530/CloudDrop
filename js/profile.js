@@ -29,6 +29,22 @@ document.addEventListener('DOMContentLoaded', () => {
         if (previewUrl) URL.revokeObjectURL(previewUrl);
     });
 
+    document.querySelectorAll('form[data-oauth-submit]').forEach(form => {
+        form.addEventListener('submit', event => {
+            if (form.dataset.submitting === '1') {
+                event.preventDefault();
+                return;
+            }
+            form.dataset.submitting = '1';
+            const submitter = event.submitter instanceof HTMLButtonElement
+                ? event.submitter
+                : form.querySelector('button[type="submit"]');
+            if (!submitter) return;
+            submitter.textContent = form.dataset.submitLabel || 'Envoi en cours…';
+            submitter.setAttribute('aria-busy', 'true');
+        });
+    });
+
     const password = document.getElementById('newPassword');
     const strength = document.querySelector('[data-profile-password-strength]');
     const strengthLabel = document.querySelector('[data-profile-password-label]');
