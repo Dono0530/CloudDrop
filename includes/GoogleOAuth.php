@@ -7,6 +7,7 @@ final class GoogleOAuth
     private const PROVIDER = 'google';
     private const AUTHORIZATION_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
     private const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
+    private const USERINFO_ENDPOINT = 'https://openidconnect.googleapis.com/v1/userinfo';
     private const DISCOVERY_ENDPOINT = 'https://accounts.google.com/.well-known/openid-configuration';
     private const JWKS_CACHE_FILE = '.clouddrop-google-oidc-jwks.json';
     private static ?array $memoryJwks = null;
@@ -99,13 +100,21 @@ final class GoogleOAuth
 
         $jwks = self::getJwks();
         try {
-            return self::verifyIdTokenWithJwks($idToken, $jwks, $context['nonce'], self::clientId());
+            $claims = self::verifyIdTokenWithJwks($idToken, $jwks, $context['nonce'], self::clientId());
         } catch (Throwable $firstFailure) {
             // Google may rotate signing keys before the advertised cache expires.
             $freshJwks = self::getJwks(true);
             if ($freshJwks === $jwks) throw $firstFailure;
-            return self::verifyIdTokenWithJwks($idToken, $freshJwks, $context['nonce'], self::clientId());
+            $claims = self::verifyIdTokenWithJwks($idToken, $freshJwks, $context['nonce'], self::clientId());
         }
+
+        $accessToken = $response['json']['access_token'] ?? null;
+        if ((!is_string($claims['name'] ?? null) || !is_string($claims['picture'] ?? null))
+            && is_string($accessToken) && strlen($accessToken) <= 8192
+            && preg_match('/\A[A-Za-z0-9._~+\/-]+=*\z/D', $accessToken) === 1) {
+            $claims = array_replace($claims, self::fetchUserInfoProfile($accessToken, (string)$claims['sub']));
+        }
+        return $claims;
     }
 
     /** @param array<string,mixed> $jwks @return array<string,mixed> */
@@ -183,7 +192,11 @@ final class GoogleOAuth
         $subject = self::validatedSubject($claims);
         $email = self::validatedEmail($claims);
         $db = Database::getInstance();
-        $locks = DatabaseAdvisoryLock::acquire(['google:subject:' . $subject]);
+        $pseudoBase = self::pseudoBase($claims);
+        $locks = DatabaseAdvisoryLock::acquire([
+            'google:subject:' . $subject,
+            'google:pseudo:' . strtolower($pseudoBase),
+        ]);
         if ($locks === null) throw new RuntimeException('Connexion Google temporairement occupée.');
 
         $pdo = $db->getPdo();
@@ -201,7 +214,7 @@ final class GoogleOAuth
                     [$email, self::PROVIDER, $subject]
                 );
                 $pdo->commit();
-                return $user;
+                return self::syncGoogleProfile($user, $claims);
             }
 
             $emailLinked = $db->fetchOne(
@@ -212,7 +225,7 @@ final class GoogleOAuth
                 throw new RuntimeException('Cette adresse Google est déjà associée à un autre compte.');
             }
 
-            $pseudo = self::newPseudo($claims);
+            $pseudo = self::uniquePseudo($db, $pseudoBase);
             $randomPasswordHash = password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
             if (!is_string($randomPasswordHash)) throw new RuntimeException('Impossible de préparer le compte Google.');
             $userId = (int)$db->insert(
@@ -226,7 +239,7 @@ final class GoogleOAuth
             $user = self::userById($db, $userId);
             if ($user === null) throw new RuntimeException('La création du compte Google a échoué.');
             $pdo->commit();
-            return $user;
+            return self::syncGoogleProfile($user, $claims);
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $exception;
@@ -245,6 +258,7 @@ final class GoogleOAuth
         $locks = DatabaseAdvisoryLock::acquire([
             'google:subject:' . $subject,
             'google:user:' . $userId,
+            'google:pseudo:' . strtolower(self::pseudoBase($claims)),
         ]);
         if ($locks === null) throw new RuntimeException('Liaison Google temporairement occupée.');
 
@@ -283,6 +297,8 @@ final class GoogleOAuth
                 [$userId, clouddrop_client_ip()]
             );
             $pdo->commit();
+            $user = self::userById($db, $userId);
+            if ($user !== null) self::syncGoogleProfile($user, $claims);
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $exception;
@@ -367,15 +383,119 @@ final class GoogleOAuth
         return $email;
     }
 
-    private static function newPseudo(array $claims): string
+    /** Fetch optional Google profile claims transiently and bind them to the verified subject. */
+    private static function fetchUserInfoProfile(string $accessToken, string $expectedSubject): array
     {
-        $candidate = is_string($claims['given_name'] ?? null) ? $claims['given_name'] : '';
-        if ($candidate === '' && is_string($claims['name'] ?? null)) $candidate = $claims['name'];
-        if ($candidate === '') $candidate = strstr((string)$claims['email'], '@', true) ?: 'Google';
-        $prefix = preg_replace('/[^a-zA-Z0-9_-]/', '', $candidate) ?? '';
-        $prefix = substr($prefix, 0, 15);
-        if (strlen($prefix) < 2) $prefix = 'Google';
-        return $prefix . '_' . strtoupper(bin2hex(random_bytes(8)));
+        try {
+            $response = self::requestJson(self::USERINFO_ENDPOINT, null, ['Authorization: Bearer ' . $accessToken]);
+            $profile = $response['json'];
+            if (!is_string($profile['sub'] ?? null) || !hash_equals($expectedSubject, $profile['sub'])) return [];
+
+            $optionalClaims = [];
+            foreach (['name' => 256, 'given_name' => 128, 'picture' => 2048] as $claim => $maxLength) {
+                if (is_string($profile[$claim] ?? null) && strlen($profile[$claim]) <= $maxLength) {
+                    $optionalClaims[$claim] = $profile[$claim];
+                }
+            }
+            return $optionalClaims;
+        } catch (Throwable) {
+            error_log('CloudDrop Google profile enrichment failed.');
+            return [];
+        }
+    }
+
+    private static function pseudoBase(array $claims): string
+    {
+        $candidate = is_string($claims['name'] ?? null) ? trim($claims['name']) : '';
+        if ($candidate === '' && is_string($claims['given_name'] ?? null)) $candidate = trim($claims['given_name']);
+        if ($candidate === '') $candidate = strstr((string)($claims['email'] ?? ''), '@', true) ?: '';
+
+        if (function_exists('transliterator_transliterate')) {
+            $transliterated = transliterator_transliterate('Any-Latin; Latin-ASCII', $candidate);
+            if (is_string($transliterated)) $candidate = $transliterated;
+        } elseif (function_exists('iconv')) {
+            $transliterated = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $candidate);
+            if (is_string($transliterated)) $candidate = $transliterated;
+        }
+
+        $candidate = preg_replace('/[^a-zA-Z0-9_-]+/', '_', $candidate) ?? '';
+        $candidate = trim(substr($candidate, 0, 30), '_-');
+        return strlen($candidate) >= 3 ? $candidate : 'GoogleUser';
+    }
+
+    private static function uniquePseudo(Database $db, string $base, int $exceptUserId = 0): string
+    {
+        for ($suffix = 1; $suffix <= 100000; $suffix++) {
+            $ending = $suffix === 1 ? '' : '_' . $suffix;
+            $pseudo = substr($base, 0, 30 - strlen($ending)) . $ending;
+            if (strcasecmp($pseudo, 'Dono0530') === 0) continue;
+            $existing = $db->fetchOne(
+                'SELECT id FROM users WHERE pseudo = ? AND id != ? LIMIT 1',
+                [$pseudo, $exceptUserId]
+            );
+            if ($existing === null) return $pseudo;
+        }
+        throw new RuntimeException('Impossible de choisir un pseudo CloudDrop disponible.');
+    }
+
+    /** Met à jour une fois l'ancien alias automatique et importe la photo si aucun avatar CloudDrop n'existe. */
+    private static function syncGoogleProfile(array $user, array $claims): array
+    {
+        $userId = (int)($user['id'] ?? 0);
+        if ($userId <= 0) return $user;
+
+        try {
+            $db = Database::getInstance();
+            $current = $db->fetchOne('SELECT pseudo, avatar_filename FROM users WHERE id = ? LIMIT 1', [$userId]);
+            if ($current === null) return $user;
+
+            $pseudo = (string)$current['pseudo'];
+            if (preg_match('/^[A-Za-z0-9_-]{1,15}_[A-F0-9]{16}$/D', $pseudo) === 1) {
+                try {
+                    $googlePseudo = self::uniquePseudo($db, self::pseudoBase($claims), $userId);
+                    if ($googlePseudo !== $pseudo
+                        && $db->execute('UPDATE users SET pseudo = ? WHERE id = ? AND pseudo = ?', [$googlePseudo, $userId, $pseudo]) > 0) {
+                        $pseudo = $googlePseudo;
+                    }
+                } catch (Throwable) {
+                    error_log('CloudDrop Google display-name sync failed.');
+                }
+            }
+
+            $storedAvatar = is_string($current['avatar_filename'] ?? null) && $current['avatar_filename'] !== ''
+                ? (string)$current['avatar_filename']
+                : null;
+            if (!Avatar::validFilename($storedAvatar) && is_string($claims['picture'] ?? null)) {
+                $newAvatar = Avatar::importGooglePhoto($claims['picture']);
+                if ($newAvatar !== null) {
+                    try {
+                        if ($storedAvatar === null) {
+                            $updated = $db->execute(
+                                "UPDATE users SET avatar_filename = ? WHERE id = ? AND (avatar_filename IS NULL OR avatar_filename = '')",
+                                [$newAvatar, $userId]
+                            );
+                        } else {
+                            $updated = $db->execute(
+                                'UPDATE users SET avatar_filename = ? WHERE id = ? AND avatar_filename = ?',
+                                [$newAvatar, $userId, $storedAvatar]
+                            );
+                        }
+                        if ($updated === 0) Avatar::delete($newAvatar);
+                    } catch (Throwable) {
+                        Avatar::delete($newAvatar);
+                        error_log('CloudDrop Google avatar sync failed.');
+                    }
+                }
+            }
+
+            if (Auth::isLoggedIn() && (int)($_SESSION['user_id'] ?? 0) === $userId) {
+                $_SESSION['username'] = $pseudo;
+            }
+            return array_replace($user, ['pseudo' => $pseudo]);
+        } catch (Throwable) {
+            error_log('CloudDrop Google profile sync failed.');
+            return $user;
+        }
     }
 
     /** @return array<string,mixed> */
@@ -478,7 +598,7 @@ final class GoogleOAuth
     }
 
     /** @return array{json:array<string,mixed>,headers:array<string,string>} */
-    private static function requestJson(string $url, ?array $form = null): array
+    private static function requestJson(string $url, ?array $form = null, array $requestHeaders = []): array
     {
         if (!function_exists('curl_init')) throw new RuntimeException('L’extension PHP cURL est requise pour Google.');
         $headers = [];
@@ -491,7 +611,7 @@ final class GoogleOAuth
             CURLOPT_TIMEOUT => 12,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+            CURLOPT_HTTPHEADER => array_merge(['Accept: application/json'], $requestHeaders),
             CURLOPT_USERAGENT => 'CloudDrop Google OpenID Connect',
             CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$headers): int {
                 $length = strlen($line);

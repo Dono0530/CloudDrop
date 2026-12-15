@@ -30,6 +30,100 @@ final class Avatar
         return $rule === null ? null : bin2hex(random_bytes(24)) . '.' . $rule['extension'];
     }
 
+    /** Télécharge puis valide une photo Google sans suivre de redirection externe. */
+    public static function importGooglePhoto(?string $url): ?string
+    {
+        if (!is_string($url) || strlen($url) > 4096 || !self::isGooglePhotoUrl($url) || !function_exists('curl_init')) {
+            return null;
+        }
+
+        $contents = '';
+        $tooLarge = false;
+        $handle = curl_init($url);
+        if ($handle === false) return null;
+        try {
+            curl_setopt_array($handle, [
+                CURLOPT_RETURNTRANSFER => false,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_CONNECTTIMEOUT => 4,
+                CURLOPT_TIMEOUT => 10,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_HTTPHEADER => ['Accept: image/jpeg, image/png, image/webp'],
+                CURLOPT_USERAGENT => 'CloudDrop Google profile image',
+                CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$contents, &$tooLarge): int {
+                    if (strlen($contents) + strlen($chunk) > self::MAX_BYTES) {
+                        $tooLarge = true;
+                        return 0;
+                    }
+                    $contents .= $chunk;
+                    return strlen($chunk);
+                },
+            ]);
+            $downloaded = curl_exec($handle);
+            $status = (int)curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        } catch (Throwable) {
+            return null;
+        } finally {
+            curl_close($handle);
+        }
+
+        if ($downloaded === false || $tooLarge || $status !== 200 || $contents === '') return null;
+
+        try {
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->buffer($contents);
+            $rule = is_string($mime) ? (self::allowedMimes()[$mime] ?? null) : null;
+            $image = @getimagesizefromstring($contents);
+            if ($rule === null || !is_array($image)
+                || (int)($image[2] ?? 0) !== $rule['image_type']
+                || (int)($image[0] ?? 0) < 1 || (int)($image[1] ?? 0) < 1
+                || (int)$image[0] > self::MAX_DIMENSION || (int)$image[1] > self::MAX_DIMENSION
+                || (int)$image[0] * (int)$image[1] > self::MAX_PIXELS) {
+                return null;
+            }
+
+            $filename = self::newFilename($mime);
+            if ($filename === null) return null;
+            $target = self::ensureDirectory() . DIRECTORY_SEPARATOR . $filename;
+            $file = @fopen($target, 'xb');
+            if ($file === false) return null;
+            @chmod($target, 0600);
+            $written = 0;
+            try {
+                $length = strlen($contents);
+                while ($written < $length) {
+                    $count = fwrite($file, substr($contents, $written));
+                    if ($count === false || $count === 0) throw new RuntimeException('Photo write failed.');
+                    $written += $count;
+                }
+                if (!fflush($file)) throw new RuntimeException('Photo flush failed.');
+            } catch (Throwable) {
+                fclose($file);
+                @unlink($target);
+                return null;
+            }
+            fclose($file);
+            @chmod($target, 0600);
+            return $filename;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private static function isGooglePhotoUrl(string $url): bool
+    {
+        if ($url === '' || preg_match('/[\x00-\x20\x7f]/', $url)) return false;
+        $parts = parse_url($url);
+        if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https'
+            || !isset($parts['host'], $parts['path'])
+            || array_intersect(['user', 'pass', 'fragment'], array_keys($parts)) !== []
+            || (isset($parts['port']) && (int)$parts['port'] !== 443)) {
+            return false;
+        }
+        $host = strtolower((string)$parts['host']);
+        return $host === 'googleusercontent.com' || str_ends_with($host, '.googleusercontent.com');
+    }
+
     public static function ensureDirectory(): string
     {
         $directory = rtrim(AVATAR_DIR, DIRECTORY_SEPARATOR);

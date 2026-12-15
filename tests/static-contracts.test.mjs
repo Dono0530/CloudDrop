@@ -591,6 +591,12 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   assert.match(oauth, /\$claims\['aud'\]/);
   assert.match(oauth, /\$claims\['exp'\]/);
   assert.match(oauth, /email_verified/);
+  assert.match(oauth, /\$claims\['name'\]/);
+  assert.match(oauth, /Avatar::importGooglePhoto\(\$claims\['picture'\]\)/);
+  assert.match(oauth, /uniquePseudo\(\$db, \$pseudoBase\)/);
+  assert.match(oauth, /\$_SESSION\['username'\] = \$pseudo/);
+  assert.match(oauth, /USERINFO_ENDPOINT/);
+  assert.match(oauth, /hash_equals\(\$expectedSubject, \$profile\['sub'\]\)/);
   assert.doesNotMatch(oauth, /tokeninfo\.googleapis\.com/);
   assert.doesNotMatch(oauth, /\$_SESSION[^\n]*(access_token|refresh_token)/i);
   assert.match(start, /Auth::validateCsrf/);
@@ -601,6 +607,11 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   assert.match(callback, /Referrer-Policy: no-referrer/);
   assert.match(schema, /password_auth_enabled TINYINT\(1\) NOT NULL DEFAULT 1/);
   assert.match(schema, /UNIQUE KEY uq_oauth_provider_subject/);
+  const avatar = source('includes/Avatar.php');
+  assert.match(avatar, /str_ends_with\(\$host, '\.googleusercontent\.com'\)/);
+  assert.match(avatar, /CURLOPT_FOLLOWLOCATION\s*=>\s*false/);
+  assert.match(avatar, /MAX_BYTES/);
+  assert.match(avatar, /getimagesizefromstring/);
   assert.match(source('auth/login.php'), /GoogleOAuth::isConfigured\(\)/);
   assert.match(source('auth/register.php'), /GoogleOAuth::isConfigured\(\)/);
 });

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/GoogleOAuth.php';
+require_once __DIR__ . '/../includes/Avatar.php';
 
 function google_test_assert(bool $condition, string $message): void
 {
@@ -12,6 +13,20 @@ function google_test_base64url(string $value): string
 {
     return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
 }
+
+$pseudoBuilder = new ReflectionMethod(GoogleOAuth::class, 'pseudoBase');
+google_test_assert(
+    $pseudoBuilder->invoke(null, ['name' => 'Jean Dupont', 'given_name' => 'Jean', 'email' => 'jean@example.com']) === 'Jean_Dupont',
+    'Le pseudo doit venir du nom Google complet et rester lisible.'
+);
+google_test_assert(
+    $pseudoBuilder->invoke(null, ['name' => 'Élodie Noël', 'given_name' => 'Élodie', 'email' => 'elodie@example.com']) === 'Elodie_Noel',
+    'Le pseudo doit translittérer les caractères accentués vers le format CloudDrop.'
+);
+$photoUrlCheck = new ReflectionMethod(Avatar::class, 'isGooglePhotoUrl');
+google_test_assert($photoUrlCheck->invoke(null, 'https://lh4.googleusercontent.com/a/profile.jpg') === true, 'Une photo Google valide doit être autorisée.');
+google_test_assert($photoUrlCheck->invoke(null, 'https://googleusercontent.com.attacker.example/profile.jpg') === false, 'Une photo hors domaine Google doit être refusée.');
+google_test_assert($photoUrlCheck->invoke(null, 'http://lh4.googleusercontent.com/profile.jpg') === false, 'Une URL HTTP doit être refusée.');
 
 $privateKey = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
 if (!$privateKey instanceof OpenSSLAsymmetricKey) throw new RuntimeException('Impossible de créer une clé de test.');
@@ -76,7 +91,7 @@ $parts[2][0] = $parts[2][0] === 'A' ? 'B' : 'A';
 try {
     GoogleOAuth::verifyIdTokenWithJwks(implode('.', $parts), $jwks, 'expected-test-nonce', 'cloud-drop-test-client', $now);
 } catch (Throwable) {
-    echo "Google OIDC signature and claims tests passed.\n";
+    echo "Google OIDC, profile name, and photo safety tests passed.\n";
     exit(0);
 }
 throw new RuntimeException('Le vérificateur doit refuser une signature modifiée.');
