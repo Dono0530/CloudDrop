@@ -78,8 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="form-group-modern">
                     <label for="password">Mot de passe</label>
                     <input type="password" id="password" name="password" class="form-control-modern"
-                           placeholder="Minimum 12 caractères" required minlength="12" maxlength="72"
-                           oninput="checkPasswordStrength(this.value)">
+                           placeholder="Minimum 12 caractères" required minlength="12" maxlength="72">
                     <div class="password-strength">
                         <div class="strength-bar" id="strengthBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
                     </div>
@@ -113,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </div>
 
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
-<script>
+<script<?= Ui::cspNonceAttribute() ?>>
 function checkPasswordStrength(password) {
     const bar = document.getElementById('strengthBar');
     const text = document.getElementById('strengthText');
@@ -142,6 +141,7 @@ function checkPasswordStrength(password) {
     text.textContent = level.label ? 'Force : ' + level.label : '';
     text.style.color = level.color ? color : 'var(--text-muted)';
 }
+document.getElementById('password').addEventListener('input', event => checkPasswordStrength(event.currentTarget.value));
 </script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>

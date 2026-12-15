@@ -88,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 <?php if (defined('TURNSTILE_ENABLED') && TURNSTILE_ENABLED): ?>
                 <div class="turnstile-container" style="margin-top:1rem;display:flex;justify-content:center;">
-                    <script>
+                    <script<?= Ui::cspNonceAttribute() ?>>
                     window.cloudDropTurnstileValid = false;
                     window.updateCloudDropTurnstileLogin = function (valid, text) {
                         window.cloudDropTurnstileValid = valid;

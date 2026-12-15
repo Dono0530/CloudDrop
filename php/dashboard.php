@@ -125,7 +125,7 @@ if ($search) {
                                                 <?php endif; ?>
                                                 <?php if (!empty($file['storage_available'])): ?>
                                                     <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
-                                                    <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>, <?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'true' : 'false' ?>)"><i class="bi bi-share"></i></button>
+                                                    <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Partager" data-share-file data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>" data-file-risk="<?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'elevated' : 'normal' ?>"><i class="bi bi-share"></i></button>
                                                 <?php endif; ?>
                                                 <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer" style="display:inline;">
                                                     <?= Auth::csrfField() ?>
@@ -231,7 +231,7 @@ if ($search) {
                     <label style="font-size:0.85rem;font-weight:500;margin-bottom:0.3rem;display:block;">Lien de partage</label>
                     <div class="share-result-row">
                         <input type="text" id="shareLink" class="form-control-modern" readonly aria-label="Lien de partage créé">
-                        <button type="button" class="btn-modern btn-primary-modern share-result-copy" onclick="copyShareLink()" title="Copier le lien">
+                        <button type="button" class="btn-modern btn-primary-modern share-result-copy" data-copy-share-link title="Copier le lien">
                             <i class="bi bi-clipboard" aria-hidden="true"></i><span>Copier</span>
                         </button>
                     </div>
@@ -239,7 +239,7 @@ if ($search) {
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn-modern btn-ghost" data-bs-dismiss="modal">Fermer</button>
-                <button type="button" class="btn-modern btn-primary-modern" id="shareBtn" onclick="createShare()"><i class="bi bi-link-45deg"></i> Générer le lien</button>
+                <button type="button" class="btn-modern btn-primary-modern" id="shareBtn" data-create-share><i class="bi bi-link-45deg"></i> Générer le lien</button>
             </div>
         </div>
     </div>
@@ -248,7 +248,7 @@ if ($search) {
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
-<script>
+<script<?= Ui::cspNonceAttribute() ?>>
 let shareFileId = 0;
 let shareFileIsElevated = false;
 function formatLocalDateTimeInput(date) {
@@ -320,6 +320,15 @@ function copyShareLink() {
     navigator.clipboard.writeText(input.value);
     showToast('Lien copié !', 'success');
 }
+document.querySelectorAll('[data-share-file]').forEach(button => {
+    button.addEventListener('click', () => shareFile(
+        Number(button.dataset.fileId),
+        button.dataset.fileName || '',
+        button.dataset.fileRisk === 'elevated'
+    ));
+});
+document.querySelector('[data-create-share]')?.addEventListener('click', createShare);
+document.querySelector('[data-copy-share-link]')?.addEventListener('click', copyShareLink);
 </script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>

@@ -105,7 +105,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                         <div class="share-management-actions">
                             <?php if (!$fileDeleted): ?>
                                 <a href="/php/share.php?token=<?= rawurlencode($share['token']) ?>" class="btn-modern btn-outline-modern btn-sm" target="_blank" rel="noopener noreferrer"><i class="bi bi-box-arrow-up-right"></i> Ouvrir</a>
-                                <button type="button" class="btn-modern btn-primary-modern btn-sm" data-token="<?= Ui::escape($share['token']) ?>" onclick="copyShareLink(this)"><i class="bi bi-clipboard"></i><span>Copier le lien</span></button>
+                                <button type="button" class="btn-modern btn-primary-modern btn-sm" data-copy-share-token data-token="<?= Ui::escape($share['token']) ?>"><i class="bi bi-clipboard"></i><span>Copier le lien</span></button>
                                 <form method="POST" action="/php/actions.php" class="share-expiry-form">
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="update_share_expiry">
@@ -239,7 +239,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
 </main>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
-<script>
+<script<?= Ui::cspNonceAttribute() ?>>
 function copyShareLink(button) {
     const url = window.location.origin + '/php/share.php?token=' + encodeURIComponent(button.dataset.token);
     const original = button.innerHTML;
@@ -248,6 +248,9 @@ function copyShareLink(button) {
         setTimeout(() => button.innerHTML = original, 1500);
     }).catch(() => { void window.CloudDropDialogs?.showCopy(url); });
 }
+document.querySelectorAll('[data-copy-share-token]').forEach(button => {
+    button.addEventListener('click', () => copyShareLink(button));
+});
 function updateShareCountdowns() {
     document.querySelectorAll('.share-countdown').forEach((element) => {
         const seconds = Number(element.dataset.expires);

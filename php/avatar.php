@@ -46,7 +46,6 @@ if ($mime === null) {
 header('Content-Type: ' . $mime);
 header('Content-Length: ' . (string)filesize($path));
 header('Cache-Control: private, no-store');
-header('X-Content-Type-Options: nosniff');
 header('Cross-Origin-Resource-Policy: same-origin');
 header("Content-Security-Policy: default-src 'none'; sandbox");
 readfile($path);

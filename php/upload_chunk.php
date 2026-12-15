@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');
-header('X-Content-Type-Options: nosniff');
 
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
@@ -17,11 +16,6 @@ require_once __DIR__ . '/../includes/UploadSchema.php';
 function upload_chunk_response(int $status, array $payload): void
 {
     JsonResponse::send($payload, $status);
-}
-
-function upload_clean_name(string $name): string
-{
-    return $name;
 }
 
 if (!Auth::isLoggedIn()) upload_chunk_response(401, ['success' => false, 'error' => 'Connexion requise']);
@@ -40,7 +34,7 @@ $totalChunks = filter_var($_SERVER['HTTP_X_TOTAL_CHUNKS'] ?? null, FILTER_VALIDA
 $fileSize = filter_var($_SERVER['HTTP_X_FILE_SIZE'] ?? null, FILTER_VALIDATE_INT);
 $folderId = filter_var($_SERVER['HTTP_X_FOLDER_ID'] ?? '0', FILTER_VALIDATE_INT);
 $fileId = strtolower((string)($_SERVER['HTTP_X_FILE_ID'] ?? ''));
-$originalName = upload_clean_name((string)($_SERVER['HTTP_X_FILE_NAME'] ?? ''));
+$originalName = (string)($_SERVER['HTTP_X_FILE_NAME'] ?? '');
 $clientHash = strtolower((string)($_SERVER['HTTP_X_CHUNK_SHA256'] ?? ''));
 $nameInfo = UploadPolicy::validateName($originalName);
 if (is_array($nameInfo)) $originalName = $nameInfo['name'];
@@ -130,68 +124,125 @@ try {
             upload_chunk_response(200, ['success' => true, 'complete' => false, 'processing' => true, 'chunkIndex' => $chunkIndex]);
         }
     } else {
-        $now = time();
-        $activeMetaPaths = array_values(array_filter(
-            glob(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $userId . '_*.meta') ?: [],
-            static fn(string $path): bool => is_file($path) && !is_link($path)
-        ));
-        $reservedBytes = 0;
-        $activeTransfers = 0;
-        foreach ($activeMetaPaths as $activeMetaPath) {
-            $activeMeta = UploadStorage::readJson($activeMetaPath);
-            if (!is_array($activeMeta)) continue;
-            $lastActivity = max((int)($activeMeta['updated_at'] ?? 0), (int)@filemtime($activeMetaPath));
-            if ($now - $lastActivity > UPLOAD_RESUME_TTL) continue;
-            $activeState = (string)($activeMeta['state'] ?? 'receiving');
-            if (!in_array($activeState, ['receiving', 'queued', 'assembling', 'encrypting'], true)) continue;
-            $reservedSize = filter_var($activeMeta['transfer']['file_size'] ?? null, FILTER_VALIDATE_INT);
-            if ($reservedSize === false || $reservedSize < 1 || $reservedSize > MAX_FILE_SIZE) continue;
-            $reservedBytes += $reservedSize;
-            $activeTransfers++;
-        }
-        if ($activeTransfers >= UPLOAD_CONCURRENT_LIMIT) {
+        $diskLocks = DatabaseAdvisoryLock::acquire(['upload:global-disk-reservation']);
+        if ($diskLocks === null) {
             flock($userLock, LOCK_UN);
             fclose($userLock);
-            upload_chunk_response(429, ['success' => false, 'error' => 'Nombre maximal de transferts simultanés atteint']);
-        }
-        $usedBytes = $fm->getUserStorageUsage($userId);
-        $storageQuota = $fm->getUserStorageQuota($userId);
-        if ($usedBytes + $reservedBytes + $fileSize > $storageQuota) {
-            flock($userLock, LOCK_UN);
-            fclose($userLock);
-            upload_chunk_response(413, [
-                'success' => false,
-                'error' => 'Quota de stockage atteint (' . FileManager::formatBytes($storageQuota) . '). Supprimez des fichiers avant d’en envoyer d’autres.',
-            ]);
+            upload_chunk_response(503, ['success' => false, 'error' => 'Réservation de stockage temporairement occupée. Réessayez.']);
         }
 
-        $temporaryBytes = (2 * $fileSize) + (28 * (int)ceil($fileSize / 65536)) + (24 * $totalChunks) + 1048576;
-        $finalBytes = $fileSize + 32 + (16 * (int)ceil($fileSize / ENCRYPTION_BLOCK_SIZE)) + 1048576;
-        $tempFree = @disk_free_space(TEMP_DIR);
-        $finalFree = @disk_free_space(UPLOAD_DIR);
-        $minimumFree = max(0, (int)UPLOAD_MIN_FREE_BYTES);
-        if ($tempFree === false || $tempFree < $temporaryBytes + $minimumFree
-            || $finalFree === false || $finalFree < $finalBytes + $minimumFree) {
-            flock($userLock, LOCK_UN);
-            fclose($userLock);
-            upload_chunk_response(507, [
-                'success' => false,
-                'error' => 'Espace disque insuffisant pour les morceaux chiffrés et la finalisation. Libérez de l’espace puis réessayez.',
-            ]);
-        }
+        try {
+            $now = time();
+            $activeMetaPaths = glob(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '*.meta');
+            if ($activeMetaPaths === false) throw new RuntimeException('Impossible d’inspecter les réservations d’upload.');
+            $reservedBytes = 0;
+            $activeTransfers = 0;
+            $globalTemporaryReserved = 0;
+            $globalFinalReserved = 0;
+            $reservedStates = ['receiving', 'queued', 'assembling', 'encrypting', 'retry_wait', 'failed'];
+            $activeStates = ['receiving', 'queued', 'assembling', 'encrypting', 'retry_wait'];
 
-        $temporaryKey = CryptoManager::newDataKey($uploadContext);
-        $meta = [
-            'created_at' => $now,
-            'updated_at' => $now,
-            'state' => 'receiving',
-            'progress_chunks' => 0,
-            'transfer' => $transferData,
-            'extension' => $nameInfo['extension'],
-            'encrypted_original_name' => CryptoManager::encryptName($originalName, $uploadContext),
-            'crypto' => ['wrapped_dek' => $temporaryKey['wrapped_dek'], 'version' => 2],
-        ];
-        UploadStorage::writeJson($paths['meta'], $meta);
+            foreach ($activeMetaPaths as $activeMetaPath) {
+                if (!is_file($activeMetaPath) || is_link($activeMetaPath)
+                    || !preg_match('/^(\d{1,10})_([a-f0-9]{32,64})\.meta$/D', basename($activeMetaPath), $metaMatch)) {
+                    continue;
+                }
+                $fileModifiedAt = @filemtime($activeMetaPath);
+                if ($fileModifiedAt === false || $now - $fileModifiedAt > UPLOAD_RESUME_TTL) continue;
+                $activeMeta = UploadStorage::readJson($activeMetaPath);
+                if (!is_array($activeMeta)) throw new RuntimeException('Métadonnées de réservation illisibles.');
+                $lastActivity = max((int)($activeMeta['updated_at'] ?? 0), $fileModifiedAt);
+                if ($now - $lastActivity > UPLOAD_RESUME_TTL) continue;
+                $activeState = (string)($activeMeta['state'] ?? 'receiving');
+                if (!in_array($activeState, $reservedStates, true)) continue;
+
+                $activeUserId = (int)$metaMatch[1];
+                $activePaths = UploadStorage::paths($activeUserId, $metaMatch[2]);
+                if (is_file($activePaths['cancel'])) continue;
+
+                $activeTransfer = $activeMeta['transfer'] ?? null;
+                if (!is_array($activeTransfer)) throw new RuntimeException('Réservation d’upload incomplète.');
+                $reservedSize = filter_var($activeTransfer['file_size'] ?? null, FILTER_VALIDATE_INT);
+                $reservedChunks = filter_var($activeTransfer['total_chunks'] ?? null, FILTER_VALIDATE_INT);
+                if ($reservedSize === false || $reservedChunks === false) throw new RuntimeException('Valeurs de réservation invalides.');
+                try {
+                    $budget = UploadStorage::reservationBudget((int)$reservedSize, (int)$reservedChunks);
+                } catch (InvalidArgumentException) {
+                    throw new RuntimeException('Réservation de taille invalide.');
+                }
+
+                $globalTemporaryReserved += $budget['temporary'];
+                $globalFinalReserved += $budget['final'];
+                if ($activeUserId === $userId) {
+                    $reservedBytes += (int)$reservedSize;
+                    if (in_array($activeState, $activeStates, true)) $activeTransfers++;
+                }
+            }
+
+            if ($activeTransfers >= UPLOAD_CONCURRENT_LIMIT) {
+                DatabaseAdvisoryLock::release($diskLocks);
+                $diskLocks = null;
+                flock($userLock, LOCK_UN);
+                fclose($userLock);
+                upload_chunk_response(429, ['success' => false, 'error' => 'Nombre maximal de transferts simultanés atteint']);
+            }
+            $usedBytes = $fm->getUserStorageUsage($userId);
+            $storageQuota = $fm->getUserStorageQuota($userId);
+            if ($usedBytes + $reservedBytes + $fileSize > $storageQuota) {
+                DatabaseAdvisoryLock::release($diskLocks);
+                $diskLocks = null;
+                flock($userLock, LOCK_UN);
+                fclose($userLock);
+                upload_chunk_response(413, [
+                    'success' => false,
+                    'error' => 'Quota de stockage atteint (' . FileManager::formatBytes($storageQuota) . '). Supprimez des fichiers avant d’en envoyer d’autres.',
+                ]);
+            }
+
+            $newBudget = UploadStorage::reservationBudget((int)$fileSize, (int)$totalChunks);
+            $tempFree = @disk_free_space(TEMP_DIR);
+            $finalFree = @disk_free_space(UPLOAD_DIR);
+            $minimumFree = max(0, (int)UPLOAD_MIN_FREE_BYTES);
+            $tempStat = @stat(TEMP_DIR);
+            $finalStat = @stat(UPLOAD_DIR);
+            $sameVolume = !is_array($tempStat) || !is_array($finalStat)
+                || (int)($tempStat['dev'] ?? -1) === (int)($finalStat['dev'] ?? -2);
+
+            $insufficientSpace = $tempFree === false || $finalFree === false;
+            if (!$insufficientSpace && $sameVolume) {
+                $required = $globalTemporaryReserved + $globalFinalReserved
+                    + $newBudget['temporary'] + $newBudget['final'] + $minimumFree;
+                $insufficientSpace = min($tempFree, $finalFree) < $required;
+            } elseif (!$insufficientSpace) {
+                $insufficientSpace = $tempFree < $globalTemporaryReserved + $newBudget['temporary'] + $minimumFree
+                    || $finalFree < $globalFinalReserved + $newBudget['final'] + $minimumFree;
+            }
+            if ($insufficientSpace) {
+                DatabaseAdvisoryLock::release($diskLocks);
+                $diskLocks = null;
+                flock($userLock, LOCK_UN);
+                fclose($userLock);
+                upload_chunk_response(507, [
+                    'success' => false,
+                    'error' => 'Espace disque insuffisant pour les morceaux chiffrés et la finalisation. Libérez de l’espace puis réessayez.',
+                ]);
+            }
+
+            $temporaryKey = CryptoManager::newDataKey($uploadContext);
+            $meta = [
+                'created_at' => $now,
+                'updated_at' => $now,
+                'state' => 'receiving',
+                'progress_chunks' => 0,
+                'transfer' => $transferData,
+                'extension' => $nameInfo['extension'],
+                'encrypted_original_name' => CryptoManager::encryptName($originalName, $uploadContext),
+                'crypto' => ['wrapped_dek' => $temporaryKey['wrapped_dek'], 'version' => 2],
+            ];
+            UploadStorage::writeJson($paths['meta'], $meta);
+        } finally {
+            DatabaseAdvisoryLock::release($diskLocks);
+        }
     }
 } catch (Throwable $e) {
     flock($userLock, LOCK_UN);

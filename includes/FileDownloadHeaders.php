@@ -14,7 +14,6 @@ final class FileDownloadHeaders
 
         header('Content-Type: application/octet-stream');
         header('Content-Disposition: attachment; filename="' . $asciiName . '"; filename*=UTF-8' . "''" . rawurlencode($name));
-        header('X-Content-Type-Options: nosniff');
         header("Content-Security-Policy: sandbox; default-src 'none'");
         header('Cross-Origin-Resource-Policy: same-origin');
         header('Cache-Control: private, no-store');

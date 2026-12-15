@@ -36,11 +36,9 @@ header('Content-Type: ' . $mime);
 header('Content-Disposition: inline');
 header('Content-Length: ' . $size);
 header('Cache-Control: private, no-store');
-header('X-Content-Type-Options: nosniff');
 // Les aperçus accessibles par jeton restent dans la même origine : le sandbox
 // empêche qu'un moteur de rendu de document ne puisse exécuter du contenu actif.
 header("Content-Security-Policy: sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self'");
-header('X-Frame-Options: SAMEORIGIN');
 header('Cross-Origin-Resource-Policy: same-origin');
 header('Accept-Ranges: bytes');
 

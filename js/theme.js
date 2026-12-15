@@ -51,6 +51,9 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     bindMenu('.site-nav-toggle', '.site-nav-menu');
     bindMenu('.admin-section-toggle', '.admin-section-menu');
+    document.querySelectorAll('.theme-toggle').forEach(button => {
+        button.addEventListener('click', toggleTheme);
+    });
 });
 
 // ═══════════════════════════════════════════════════════════════

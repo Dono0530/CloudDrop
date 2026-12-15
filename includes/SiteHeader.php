@@ -52,7 +52,7 @@ $siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
                     <a href="/auth/login.php" class="nav-link nav-link-cta<?= $siteHeaderActive('login') ?>"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Connexion</a>
                     <a href="/auth/register.php" class="btn-modern btn-outline-modern btn-sm<?= $siteHeaderActive('register') ?>"><i class="bi bi-person-plus" aria-hidden="true"></i> S'inscrire</a>
                 <?php endif; ?>
-                <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Changer de thème" aria-label="Changer de thème"></button>
+                <button type="button" class="theme-toggle" title="Changer de thème" aria-label="Changer de thème"></button>
             </div>
         </div>
     </div>

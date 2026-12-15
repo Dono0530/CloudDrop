@@ -9,6 +9,11 @@ final class Ui
         return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    public static function cspNonceAttribute(): string
+    {
+        return defined('CSP_NONCE') ? ' nonce="' . self::escape(CSP_NONCE) . '"' : '';
+    }
+
     public static function asset(string $path): string
     {
         $relative = ltrim($path, '/');
@@ -24,7 +29,7 @@ final class Ui
     public static function themeBootstrap(): string
     {
         return '<meta name="color-scheme" content="light dark">'
-            . '<script>(function(){try{var t=localStorage.getItem("theme");'
+            . '<script' . self::cspNonceAttribute() . '>(function(){try{var t=localStorage.getItem("theme");'
             . 'if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))'
             . '{document.documentElement.setAttribute("data-theme","dark");}}catch(e){}})();</script>';
     }

@@ -330,15 +330,15 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                 <?php endif; ?>
                                                 <?php if ($available && $canManageFile): ?>
                                                     <button type="button" class="explorer-icon-button" title="Créer un lien de partage"
-                                                        onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>, <?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'true' : 'false' ?>)"
+                                                        data-file-action="share" data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>" data-file-risk="<?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'elevated' : 'normal' ?>"
                                                         aria-label="Partager <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-share" aria-hidden="true"></i></button>
                                                 <?php endif; ?>
                                                 <?php if ($available && $canWriteFile): ?>
                                                     <button type="button" class="explorer-icon-button" title="Renommer"
-                                                        onclick="openRenameModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"
+                                                        data-file-action="rename" data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>"
                                                         aria-label="Renommer <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-pencil" aria-hidden="true"></i></button>
                                                     <button type="button" class="explorer-icon-button" title="Déplacer"
-                                                        onclick="openMoveModal(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"
+                                                        data-file-action="move" data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>"
                                                         aria-label="Déplacer <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-folder-symlink" aria-hidden="true"></i></button>
                                                 <?php endif; ?>
                                                 <?php if ($canWriteFile): ?>
@@ -564,7 +564,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                     <label style="font-size:0.85rem;font-weight:500;margin-bottom:0.3rem;display:block;">Lien de partage</label>
                     <div class="share-result-row">
                         <input type="text" id="shareLink" class="form-control-modern" readonly aria-label="Lien de partage créé">
-                        <button type="button" class="btn-modern btn-primary-modern share-result-copy" onclick="copyShareLink()" title="Copier le lien">
+                        <button type="button" class="btn-modern btn-primary-modern share-result-copy" data-copy-share-link title="Copier le lien">
                             <i class="bi bi-clipboard" aria-hidden="true"></i><span>Copier</span>
                         </button>
                     </div>
@@ -572,7 +572,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn-modern btn-ghost" data-bs-dismiss="modal">Fermer</button>
-                <button type="button" class="btn-modern btn-primary-modern" id="shareBtn" onclick="createShare()"><i class="bi bi-link-45deg"></i> Générer le lien</button>
+                <button type="button" class="btn-modern btn-primary-modern" id="shareBtn" data-create-share><i class="bi bi-link-45deg"></i> Générer le lien</button>
             </div>
         </div>
     </div>
@@ -582,7 +582,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/file-filters.js') ?>" defer></script>
-<script>
+<script<?= Ui::cspNonceAttribute() ?>>
 const folderShareModal = document.getElementById('folderShareModal');
 const folderShareRecipient = document.getElementById('folderShareRecipient');
 const folderShareSuggestions = document.getElementById('folderShareSuggestions');
@@ -790,6 +790,21 @@ function copyShareLink() {
     navigator.clipboard.writeText(input.value);
     showToast('Lien copié !', 'success');
 }
+document.querySelectorAll('[data-file-action]').forEach(button => {
+    button.addEventListener('click', () => {
+        const fileId = Number(button.dataset.fileId);
+        const fileName = button.dataset.fileName || '';
+        if (button.dataset.fileAction === 'share') {
+            shareFile(fileId, fileName, button.dataset.fileRisk === 'elevated');
+        } else if (button.dataset.fileAction === 'rename') {
+            openRenameModal(fileId, fileName);
+        } else if (button.dataset.fileAction === 'move') {
+            openMoveModal(fileId, fileName);
+        }
+    });
+});
+document.querySelector('[data-create-share]')?.addEventListener('click', createShare);
+document.querySelector('[data-copy-share-link]')?.addEventListener('click', copyShareLink);
 </script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>

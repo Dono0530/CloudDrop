@@ -62,57 +62,75 @@ class Auth {
             : strtolower(substr($username, 0, 100));
 
         $ip = clouddrop_client_ip();
-        $ipAttempts = $db->fetchOne(
-            "SELECT COUNT(*) AS attempts FROM login_attempts WHERE ip_address = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
-            [$ip, LOGIN_LOCKOUT_TIME]
-        );
-        $accountAttempts = $normalizedUsername === '' ? null : $db->fetchOne(
-            "SELECT COUNT(*) AS attempts FROM login_attempts WHERE username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
-            [$normalizedUsername, LOGIN_LOCKOUT_TIME]
-        );
-        if (($ipAttempts && (int)$ipAttempts['attempts'] >= LOGIN_MAX_ATTEMPTS)
-            || ($accountAttempts && (int)$accountAttempts['attempts'] >= LOGIN_ACCOUNT_MAX_ATTEMPTS)) {
-            return ['success' => false, 'error' => 'Identifiants incorrects ou trop de tentatives. Réessayez plus tard.'];
+        $locks = DatabaseAdvisoryLock::acquire(array_values(array_filter([
+            'login:ip:' . $ip,
+            $normalizedUsername === '' ? null : 'login:account:' . $normalizedUsername,
+        ])));
+        if ($locks === null) {
+            return ['success' => false, 'error' => 'Connexion temporairement occupée. Réessayez.'];
         }
 
-        $user = $db->fetchOne("SELECT id, pseudo, mdp, role FROM users WHERE pseudo = ?", [$username]);
-        if (!$user || !password_verify($password, $user['mdp'])) {
-            $db->execute(
-                "INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())",
-                [$ip, $normalizedUsername]
+        try {
+            $ipAttempts = $db->fetchOne(
+                "SELECT COUNT(*) AS attempts FROM login_attempts WHERE ip_address = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
+                [$ip, LOGIN_LOCKOUT_TIME]
             );
-            return ['success' => false, 'error' => 'Identifiants incorrects'];
+            $accountAttempts = $normalizedUsername === '' ? null : $db->fetchOne(
+                "SELECT COUNT(*) AS attempts FROM login_attempts WHERE username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
+                [$normalizedUsername, LOGIN_LOCKOUT_TIME]
+            );
+            $ipAttemptCount = (int)($ipAttempts['attempts'] ?? 0);
+            $accountAttemptCount = (int)($accountAttempts['attempts'] ?? 0);
+            if ($ipAttemptCount >= LOGIN_MAX_ATTEMPTS) {
+                return ['success' => false, 'error' => 'Identifiants incorrects ou trop de tentatives. Réessayez plus tard.'];
+            }
+
+            // Throttle repeated guesses for one account without locking its
+            // owner out: a correct password can still log in and clear the
+            // account's failed attempts.
+            if ($accountAttemptCount >= LOGIN_ACCOUNT_MAX_ATTEMPTS) {
+                $delayMicros = min(2000000, 250000 * (1 + $accountAttemptCount - LOGIN_ACCOUNT_MAX_ATTEMPTS));
+                usleep($delayMicros);
+            }
+
+            $user = $db->fetchOne("SELECT id, pseudo, mdp, role FROM users WHERE pseudo = ?", [$username]);
+            if (!$user || !password_verify($password, $user['mdp'])) {
+                $db->execute(
+                    "INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())",
+                    [$ip, $normalizedUsername]
+                );
+                return ['success' => false, 'error' => 'Identifiants incorrects'];
+            }
+
+            $ban = SiteControl::isUserBanned((int)$user['id']);
+            if ($ban) {
+                return ['success' => false, 'error' => SiteControl::formatBanMessage($ban, true)];
+            }
+
+            if (password_needs_rehash($user['mdp'], PASSWORD_DEFAULT, ['cost' => BCRYPT_COST])) {
+                $newHash = password_hash($password, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
+                $db->execute("UPDATE users SET mdp = ? WHERE id = ?", [$newHash, $user['id']]);
+            }
+
+            // Clear failures from every source IP after valid authentication.
+            $db->execute("DELETE FROM login_attempts WHERE username = ?", [$normalizedUsername]);
+
+            session_regenerate_id(true);
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['username'] = $user['pseudo'];
+            $_SESSION['user_role'] = $user['role'];
+            $_SESSION['logged_in'] = true;
+            $_SESSION['login_time'] = time();
+            $_SESSION['last_regeneration'] = time();
+            $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
+
+            $db->execute("INSERT INTO activity_log (user_id, action, ip_address, created_at) VALUES (?, 'login', ?, NOW())",
+                [$user['id'], $ip]);
+
+            return ['success' => true, 'user' => ['id' => $user['id'], 'pseudo' => $user['pseudo'], 'role' => $user['role']]];
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
         }
-
-        $ban = SiteControl::isUserBanned((int)$user['id']);
-        if ($ban) {
-            return ['success' => false, 'error' => SiteControl::formatBanMessage($ban, true)];
-        }
-
-        // Mettre à jour le hash si nécessaire (upgrade bcrypt cost)
-        if (password_needs_rehash($user['mdp'], PASSWORD_DEFAULT, ['cost' => BCRYPT_COST])) {
-            $newHash = password_hash($password, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
-            $db->execute("UPDATE users SET mdp = ? WHERE id = ?", [$newHash, $user['id']]);
-        }
-
-        // Nettoyer les tentatives échouées
-        $db->execute("DELETE FROM login_attempts WHERE ip_address = ? AND username = ?", [$ip, $normalizedUsername]);
-
-        // Créer la session
-        session_regenerate_id(true);
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['username'] = $user['pseudo'];
-        $_SESSION['user_role'] = $user['role'];
-        $_SESSION['logged_in'] = true;
-        $_SESSION['login_time'] = time();
-        $_SESSION['last_regeneration'] = time();
-        $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
-
-        // Logger la connexion
-        $db->execute("INSERT INTO activity_log (user_id, action, ip_address, created_at) VALUES (?, 'login', ?, NOW())",
-            [$user['id'], $ip]);
-
-        return ['success' => true, 'user' => ['id' => $user['id'], 'pseudo' => $user['pseudo'], 'role' => $user['role']]];
     }
 
     /**
@@ -203,34 +221,45 @@ class Auth {
         // un mot de passe ni modifier le schéma de production.
         $attemptKey = 'reauth:' . $userId;
         $ip = clouddrop_client_ip();
-        $ipAttempts = $db->fetchOne(
-            'SELECT COUNT(*) AS attempts FROM login_attempts WHERE ip_address = ? AND username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)',
-            [$ip, $attemptKey, LOGIN_LOCKOUT_TIME]
-        );
-        $accountAttempts = $db->fetchOne(
-            'SELECT COUNT(*) AS attempts FROM login_attempts WHERE username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)',
-            [$attemptKey, LOGIN_LOCKOUT_TIME]
-        );
-        if ((int)($ipAttempts['attempts'] ?? 0) >= SENSITIVE_PASSWORD_IP_MAX_ATTEMPTS
-            || (int)($accountAttempts['attempts'] ?? 0) >= SENSITIVE_PASSWORD_ACCOUNT_MAX_ATTEMPTS) {
-            $_SESSION['sensitive_password_rate_limited_until'] = time() + LOGIN_LOCKOUT_TIME;
+        $locks = DatabaseAdvisoryLock::acquire([
+            'reauth:ip:' . $ip,
+            'reauth:account:' . $userId,
+        ]);
+        if ($locks === null) {
+            $_SESSION['sensitive_password_rate_limited_until'] = time() + 2;
             return false;
         }
 
-        $user = $db->fetchOne('SELECT mdp FROM users WHERE id = ?', [$userId]);
-        if ($user === null || !password_verify($password, (string)$user['mdp'])) {
-            $db->execute(
-                'INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())',
-                [$ip, $attemptKey]
+        try {
+            $ipAttempts = $db->fetchOne(
+                'SELECT COUNT(*) AS attempts FROM login_attempts WHERE ip_address = ? AND username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)',
+                [$ip, $attemptKey, LOGIN_LOCKOUT_TIME]
             );
-            return false;
-        }
+            $accountAttempts = $db->fetchOne(
+                'SELECT COUNT(*) AS attempts FROM login_attempts WHERE username = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)',
+                [$attemptKey, LOGIN_LOCKOUT_TIME]
+            );
+            if ((int)($ipAttempts['attempts'] ?? 0) >= SENSITIVE_PASSWORD_IP_MAX_ATTEMPTS
+                || (int)($accountAttempts['attempts'] ?? 0) >= SENSITIVE_PASSWORD_ACCOUNT_MAX_ATTEMPTS) {
+                $_SESSION['sensitive_password_rate_limited_until'] = time() + LOGIN_LOCKOUT_TIME;
+                return false;
+            }
 
-        // Une confirmation valide annule les essais précédents pour permettre
-        // au propriétaire légitime de reprendre immédiatement son action.
-        $db->execute('DELETE FROM login_attempts WHERE username = ?', [$attemptKey]);
-        unset($_SESSION['sensitive_password_rate_limited_until']);
-        return true;
+            $user = $db->fetchOne('SELECT mdp FROM users WHERE id = ?', [$userId]);
+            if ($user === null || !password_verify($password, (string)$user['mdp'])) {
+                $db->execute(
+                    'INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())',
+                    [$ip, $attemptKey]
+                );
+                return false;
+            }
+
+            $db->execute('DELETE FROM login_attempts WHERE username = ?', [$attemptKey]);
+            unset($_SESSION['sensitive_password_rate_limited_until']);
+            return true;
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
+        }
     }
 
     public static function isSensitivePasswordRateLimited(): bool {

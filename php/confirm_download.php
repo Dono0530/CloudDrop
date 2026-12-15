@@ -6,8 +6,8 @@ require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/DownloadConfirmation.php';
 
-header('Cache-Control: private, no-store');
 header('Referrer-Policy: no-referrer');
+header('Cache-Control: private, no-store');
 
 if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'POST'], true)) {
     header('Allow: GET, POST');

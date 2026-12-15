@@ -21,18 +21,36 @@ if (!$expired && !empty($share['password_hash']) && $_SERVER['REQUEST_METHOD'] =
         render_error_page(403);
     }
     $ipAddress = clouddrop_client_ip();
-    if ($fm->isSharePasswordRateLimited((int)$share['id'], $ipAddress)) {
-        $unlockError = 'Trop de tentatives. Réessayez dans 15 minutes.';
-    } elseif (!is_string($_POST['share_password'] ?? null)
-        || !password_verify($_POST['share_password'], $share['password_hash'])) {
-        $fm->recordFailedSharePasswordAttempt((int)$share['id'], $ipAddress);
-        $unlockError = 'Mot de passe incorrect.';
+    $shareId = (int)$share['id'];
+    $locks = DatabaseAdvisoryLock::acquire(['share-password:' . $shareId . ':' . $ipAddress]);
+    if ($locks === null) {
+        $unlockError = 'Trop de tentatives simultanées. Réessayez.';
     } else {
-        $fm->clearSharePasswordAttempts((int)$share['id'], $ipAddress);
-        if (!isset($_SESSION['share_link_access'])) $_SESSION['share_link_access'] = [];
-        $_SESSION['share_link_access'][(int)$share['id']] = time() + 900;
-        header('Location: /php/share.php?token=' . rawurlencode($token));
-        exit;
+        $unlocked = false;
+        try {
+            if ($fm->isSharePasswordRateLimited($shareId, $ipAddress)) {
+                $unlockError = 'Trop de tentatives. Réessayez dans 15 minutes.';
+            } else {
+                $providedPassword = is_string($_POST['share_password'] ?? null)
+                    && strlen($_POST['share_password']) <= 128
+                    ? $_POST['share_password'] : null;
+                if ($providedPassword === null || !password_verify($providedPassword, $share['password_hash'])) {
+                    $fm->recordFailedSharePasswordAttempt($shareId, $ipAddress);
+                    $unlockError = 'Mot de passe incorrect.';
+                } else {
+                    $fm->clearSharePasswordAttempts($shareId, $ipAddress);
+                    if (!isset($_SESSION['share_link_access'])) $_SESSION['share_link_access'] = [];
+                    $_SESSION['share_link_access'][$shareId] = time() + 900;
+                    $unlocked = true;
+                }
+            }
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
+        }
+        if ($unlocked) {
+            header('Location: /php/share.php?token=' . rawurlencode($token));
+            exit;
+        }
     }
 }
 
@@ -155,7 +173,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
 </div>
 
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
-<script>
+<script<?= Ui::cspNonceAttribute() ?>>
 document.querySelectorAll('.countdown').forEach(function(el) {
     const expires = new Date(el.dataset.expires.replace(' ', 'T') + 'Z').getTime();
     function update() {

@@ -164,11 +164,10 @@ function clouddrop_display_ip(string $address): string {
 
 // ── HEADERS DE SÉCURITÉ ──────────────────────────────────────────
 if (PHP_SAPI !== 'cli') {
-    header('X-Content-Type-Options: nosniff');
-    header('X-Frame-Options: SAMEORIGIN');
+    defined('CSP_NONCE') || define('CSP_NONCE', base64_encode(random_bytes(18)));
+    $scriptNonce = CSP_NONCE;
     header('Referrer-Policy: strict-origin-when-cross-origin');
-    header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
-    header("Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com");
+    header("Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-{$scriptNonce}' https://challenges.cloudflare.com; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com");
     if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
     } elseif (isset($_SERVER['HTTP_CF_VISITOR'])) {

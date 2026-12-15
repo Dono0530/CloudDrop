@@ -472,7 +472,8 @@ test('les téléchargements de blobs sont neutres et les aperçus vérifient MIM
   assert.match(headers, /Content-Disposition: attachment/);
   assert.match(headers, /filename="/);
   assert.match(headers, /filename\*=UTF-8/);
-  assert.match(headers, /X-Content-Type-Options: nosniff/);
+  assert.doesNotMatch(headers, /X-Content-Type-Options: nosniff/);
+  assert.match(source('.htaccess'), /Header always set X-Content-Type-Options "nosniff"/);
   assert.match(headers, /Content-Security-Policy: sandbox; default-src 'none'/);
   assert.match(headers, /Cross-Origin-Resource-Policy: same-origin/);
   assert.match(headers, /Cache-Control: private, no-store/);
@@ -497,6 +498,65 @@ test('les fichiers à risque demandent confirmation et les liens peuvent être i
   assert.match(source('php/share.php'), /Non analysé/);
   assert.match(source('php/dashboard.php'), /shareRiskWarning/);
   assert.match(source('php/download.php'), /shareRiskWarning/);
+});
+
+test('les scripts intégrés utilisent un nonce et aucun gestionnaire d’événement HTML', () => {
+  const init = source('config/init.php');
+  const ui = source('includes/Ui.php');
+  const headers = source('.htaccess');
+  assert.match(init, /script-src[^;]*'nonce-\{\$scriptNonce\}'/);
+  assert.doesNotMatch(init, /script-src[^;]*unsafe-inline/);
+  assert.doesNotMatch(headers, /Content-Security-Policy/);
+  assert.match(ui, /function cspNonceAttribute/);
+  assert.match(ui, /<script' \s*\. self::cspNonceAttribute\(\)/);
+  for (const file of [
+    'auth/login.php', 'auth/register.php', 'includes/SuperAdminPasswordModal.php',
+    'php/dashboard.php', 'php/download.php', 'php/preview.php', 'php/share.php', 'php/shares.php',
+  ]) {
+    const page = source(file);
+    assert.match(page, /<script<\?= Ui::cspNonceAttribute\(\) \?>/);
+    assert.doesNotMatch(page, /\son(?:click|input|change|submit|load)\s*=/i);
+  }
+  assert.doesNotMatch(source('includes/SiteHeader.php'), /\sonclick\s*=/i);
+  assert.doesNotMatch(source('auth/register.php'), /\soninput\s*=/i);
+});
+
+test('les limites d’authentification et de disque sont sérialisées entre travailleurs', () => {
+  const lock = source('includes/DatabaseAdvisoryLock.php');
+  const auth = source('includes/Auth.php');
+  const share = source('php/share.php');
+  const upload = source('php/upload_chunk.php');
+  const budget = source('includes/UploadStorage.php');
+  assert.match(lock, /GET_LOCK/);
+  assert.match(lock, /RELEASE_LOCK/);
+  assert.match(auth, /DatabaseAdvisoryLock::acquire/);
+  assert.match(auth, /finally\s*\{\s*DatabaseAdvisoryLock::release/);
+  assert.match(auth, /\$delayMicros = min\(2000000/);
+  assert.match(share, /share-password:/);
+  assert.match(upload, /upload:global-disk-reservation/);
+  assert.match(upload, /globalTemporaryReserved/);
+  assert.match(upload, /globalFinalReserved/);
+  assert.match(upload, /sameVolume/);
+  assert.match(upload, /UploadStorage::reservationBudget/);
+  assert.match(budget, /function reservationBudget/);
+});
+
+test('les en-têtes HTTP communs ne sont définis qu’à une seule couche', () => {
+  const apache = source('.htaccess');
+  const init = source('config/init.php');
+  assert.match(apache, /Header always set X-Content-Type-Options/);
+  assert.match(apache, /Header always set X-Frame-Options/);
+  assert.match(apache, /Header always set Permissions-Policy/);
+  assert.doesNotMatch(apache, /Referrer-Policy/);
+  assert.match(init, /Referrer-Policy: strict-origin-when-cross-origin/);
+  for (const file of [
+    'includes/JsonResponse.php', 'includes/FileDownloadHeaders.php', 'php/avatar.php',
+    'php/preview_serve.php', 'php/share_preview.php', 'php/upload_chunk.php',
+    'php/upload_cancel.php', 'php/upload_resume.php', 'php/upload_progress.php',
+  ]) {
+    assert.doesNotMatch(source(file), /header\(['"]X-(?:Content-Type-Options|Frame-Options):/);
+  }
+  assert.match(source('php/confirm_download.php'), /Referrer-Policy: no-referrer/);
 });
 
 test('les fichiers absents sont signalés sans suppression automatique', () => {

@@ -23,7 +23,7 @@
         </div>
     </div>
 </div>
-<script>
+<script<?= Ui::cspNonceAttribute() ?>>
 document.addEventListener('DOMContentLoaded', function () {
     var modalElement = document.getElementById('superAdminPasswordModal');
     var promptForm = document.getElementById('superAdminPasswordPrompt');

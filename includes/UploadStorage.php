@@ -4,6 +4,20 @@ declare(strict_types=1);
 /** Petits utilitaires pour le stockage privé des blocs et de l'état d'upload. */
 final class UploadStorage
 {
+    /** @return array{temporary:int,final:int} */
+    public static function reservationBudget(int $fileSize, int $totalChunks): array
+    {
+        if ($fileSize < 1 || $fileSize > MAX_FILE_SIZE || $totalChunks < 1
+            || $totalChunks !== (int)ceil($fileSize / CHUNK_SIZE)) {
+            throw new InvalidArgumentException('Paramètres de réservation invalides.');
+        }
+
+        return [
+            'temporary' => (2 * $fileSize) + (28 * (int)ceil($fileSize / 65536)) + (24 * $totalChunks) + 1048576,
+            'final' => $fileSize + 32 + (16 * (int)ceil($fileSize / ENCRYPTION_BLOCK_SIZE)) + 1048576,
+        ];
+    }
+
     public static function ensureDirectories(): void
     {
         foreach ([UPLOAD_DIR, TEMP_DIR, UPLOAD_LOCK_DIR] as $directory) {

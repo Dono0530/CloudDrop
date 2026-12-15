@@ -38,9 +38,7 @@ if ($mime === null) render_error_page(403);
 header('Content-Type: ' . $mime);
 header('Content-Disposition: inline');
 header('Cache-Control: private, no-store');
-header('X-Content-Type-Options: nosniff');
 header("Content-Security-Policy: sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self'");
-header('X-Frame-Options: SAMEORIGIN');
 header('Cross-Origin-Resource-Policy: same-origin');
 header('Accept-Ranges: bytes');
 

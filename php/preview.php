@@ -101,7 +101,7 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <?php if ($type === 'text'): ?>
-<script>
+<script<?= Ui::cspNonceAttribute() ?>>
 fetch('<?= $fileUrl ?>')
     .then(r => { if (!r.ok) throw new Error(); return r.text(); })
     .then(t => { document.getElementById('textContent').textContent = t; })
