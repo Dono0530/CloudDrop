@@ -6,6 +6,10 @@ if (PHP_SAPI !== 'cli' && !(defined('CLOUDDROP_INTERNAL_FINALIZER') && CLOUDDROP
     exit;
 }
 
+if (PHP_SAPI === 'cli' && !defined('CLOUDDROP_INTERNAL_FINALIZER')) {
+    define('CLOUDDROP_INTERNAL_FINALIZER', true);
+}
+
 require_once __DIR__ . '/../../config/init.php';
 require_once __DIR__ . '/../../includes/FileManager.php';
 require_once __DIR__ . '/../../includes/UploadPolicy.php';
@@ -13,6 +17,7 @@ require_once __DIR__ . '/../../includes/UploadStorage.php';
 require_once __DIR__ . '/../../includes/CryptoManager.php';
 require_once __DIR__ . '/../../includes/UploadFinalizer.php';
 require_once __DIR__ . '/../../includes/UploadSchema.php';
+require_once __DIR__ . '/../../includes/UploadAssembler.php';
 
 set_time_limit(0);
 ignore_user_abort(true);
@@ -25,8 +30,8 @@ try {
     if (PHP_SAPI === 'cli') exit(1);
     throw $e;
 }
-if (!CryptoManager::isRequired() || !class_exists('finfo')) {
-    $message = "Le chiffrement et l'extension Fileinfo sont requis pour finaliser les uploads.";
+if (!CryptoManager::isRequired()) {
+    $message = 'Le chiffrement est requis pour finaliser les uploads.';
     if (PHP_SAPI === 'cli') fwrite(STDERR, $message . PHP_EOL);
     UploadFinalizer::log(0, 'system', $message);
     if (PHP_SAPI === 'cli') exit(1);
@@ -116,8 +121,7 @@ foreach ($entries as $entry) {
         $extension = strtolower((string)($meta['extension'] ?? ''));
         UploadSchema::assertReady();
         if ($fileSize === false || $totalChunks === false || $folderId === false || $fileSize < 1 || $fileSize > MAX_FILE_SIZE || $folderId < 0
-            || $totalChunks < 1 || $totalChunks !== (int)ceil($fileSize / CHUNK_SIZE)
-            || !UploadPolicy::extensionAllowed($extension)) {
+            || $totalChunks < 1 || $totalChunks !== (int)ceil($fileSize / CHUNK_SIZE)) {
             throw new RuntimeException('Paramètres de transfert invalides.');
         }
         if ($folderId > 0 && !$fileManager->canWriteFolder((int)$folderId, $userId)) {
@@ -130,108 +134,25 @@ foreach ($entries as $entry) {
         $uploadContext = 'upload:' . $userId . ':' . $fileId;
         $temporaryDek = CryptoManager::unwrapDataKey($wrappedTemporaryKey, $uploadContext);
         $originalName = CryptoManager::decryptName($encryptedName, $uploadContext);
-        if (!is_array(UploadPolicy::validateName($originalName))) throw new RuntimeException('Nom de fichier invalide.');
-
-        $assembledPath = $paths['assembled'];
-        if ($state !== 'encrypting') {
-            $meta['state'] = 'assembling';
-            $meta['phase'] = 'assembling';
-            $meta['progress_chunks'] = 0;
-            $meta['progress_percent'] = 90;
-            $meta['updated_at'] = time();
-            UploadStorage::writeJson($paths['meta'], $meta);
-            @unlink($paths['assembled_part']);
-            @unlink($assembledPath);
-            $assembled = @fopen($paths['assembled_part'], 'xb');
-            if ($assembled === false) throw new RuntimeException('Impossible de préparer l’assemblage.');
-            @chmod($paths['assembled_part'], 0600);
-            $wholeHash = hash_init('sha256');
-            $written = 0;
-            $progressStep = max(1, (int)floor($totalChunks / 100));
-            try {
-                for ($index = 0; $index < $totalChunks; $index++) {
-                    if (is_file($paths['cancel'])) throw new RuntimeException('__UPLOAD_CANCELLED__');
-                    $chunkPath = $paths['prefix'] . $index;
-                    $digestPath = $chunkPath . '.sha256';
-                    if (is_link($chunkPath) || is_link($digestPath) || !is_file($chunkPath) || !is_file($digestPath)) {
-                        throw new RuntimeException('Un ou plusieurs morceaux sont manquants.');
-                    }
-                    $expectedHash = trim((string)@file_get_contents($digestPath, false, null, 0, 65));
-                    if (!preg_match('/^[a-f0-9]{64}$/D', $expectedHash)) throw new RuntimeException('Hash de morceau invalide.');
-                    $expectedLength = min(CHUNK_SIZE, $fileSize - ($index * CHUNK_SIZE));
-                    $chunkInput = @fopen($chunkPath, 'rb');
-                    if ($chunkInput === false) throw new RuntimeException('Lecture d’un morceau impossible.');
-                    try {
-                        $chunkHash = CryptoManager::decryptTemporaryChunkStream(
-                            $chunkInput,
-                            $assembled,
-                            $temporaryDek,
-                            $uploadContext,
-                            $index,
-                            $expectedLength,
-                            $wholeHash
-                        );
-                    } finally {
-                        fclose($chunkInput);
-                    }
-                    if (!hash_equals($expectedHash, $chunkHash)) throw new RuntimeException('Le hash d’un morceau ne correspond pas.');
-                    $written += $expectedLength;
-                    if (($index + 1) % $progressStep === 0 || $index === $totalChunks - 1) {
-                        $meta['progress_chunks'] = $index + 1;
-                        $meta['progress_percent'] = 90 + (4 * (($index + 1) / $totalChunks));
-                        $meta['updated_at'] = time();
-                        UploadStorage::writeJson($paths['meta'], $meta);
-                    }
-                }
-                if ($written !== $fileSize || !fflush($assembled)) throw new RuntimeException('Assemblage du fichier incomplet.');
-                if (function_exists('fsync') && !@fsync($assembled)) throw new RuntimeException('Synchronisation de l’assemblage impossible.');
-            } finally {
-                fclose($assembled);
-            }
-            if (!@rename($paths['assembled_part'], $assembledPath)) throw new RuntimeException('Impossible de valider le fichier assemblé.');
-            @chmod($assembledPath, 0600);
-
-            $meta['phase'] = 'mime_check';
-            $meta['updated_at'] = time();
-            UploadStorage::writeJson($paths['meta'], $meta);
-            $mimeType = UploadPolicy::validatedMime($assembledPath, $extension);
-            if ($mimeType === null) throw new RuntimeException('__MIME_REJECTED__');
-            $plainHash = hash_final($wholeHash);
-            $meta['mime_type'] = $mimeType;
-            $meta['plain_sha256'] = $plainHash;
-            $meta['state'] = 'encrypting';
-            $meta['phase'] = 'encrypting';
-            $meta['progress_percent'] = 94;
-            $meta['progress_bytes'] = 0;
-            $meta['updated_at'] = time();
-            UploadStorage::writeJson($paths['meta'], $meta);
-            $state = 'encrypting';
-
-        }
-
-        if (is_file($paths['cancel'])) throw new RuntimeException('__UPLOAD_CANCELLED__');
-        $mimeType = (string)($meta['mime_type'] ?? '');
-        $plainHash = (string)($meta['plain_sha256'] ?? '');
-        if (!is_file($assembledPath) || !preg_match('/^[a-f0-9]{64}$/D', $plainHash)
-            || UploadPolicy::validatedMime($assembledPath, $extension) !== $mimeType) {
-            throw new RuntimeException('Le fichier temporaire de finalisation est invalide.');
-        }
+        $nameInfo = UploadPolicy::validateName($originalName);
+        if (!is_array($nameInfo)) throw new RuntimeException('Nom de fichier invalide.');
+        $originalName = $nameInfo['name'];
+        $extension = $nameInfo['extension'];
 
         $storageName = (string)($meta['storage_name'] ?? '');
-        if ($storageName !== '' && preg_match('/^[a-f0-9]{64}\.[a-z0-9]{1,20}$/D', $storageName)) {
-            $alreadyRecorded = $fileManager->getFileByFilename($storageName);
-            if (is_array($alreadyRecorded) && (int)($alreadyRecorded['user_id'] ?? 0) === $userId) {
-                $response = ['success' => true, 'complete' => true, 'fileSize' => (int)$fileSize, 'fileId' => (int)$alreadyRecorded['id']];
-                UploadStorage::writeJson($paths['done'], ['transfer' => $transfer, 'response' => $response]);
-                UploadStorage::removeTransferFiles($paths['prefix']);
-                @unlink($paths['meta']);
-                $processed++;
-                continue;
-            }
-        } else {
-            $storageName = bin2hex(random_bytes(32)) . '.' . $extension;
+        if (!preg_match('/^[a-f0-9]{64}(?:\.[a-z0-9]{1,20})?$/D', $storageName)) {
+            $storageName = bin2hex(random_bytes(32));
             $meta['storage_name'] = $storageName;
-            UploadStorage::writeJson($paths['meta'], $meta);
+        }
+        $alreadyRecorded = $fileManager->getFileByFilename($storageName);
+        if (is_array($alreadyRecorded) && (int)($alreadyRecorded['user_id'] ?? 0) === $userId) {
+            $response = ['success' => true, 'complete' => true, 'fileSize' => (int)$fileSize, 'fileId' => (int)$alreadyRecorded['id']];
+            UploadStorage::writeJson($paths['done'], ['transfer' => $transfer, 'response' => $response]);
+            UploadStorage::removeTransferFiles($paths['prefix']);
+            @unlink($paths['assembled']);
+            @unlink($paths['meta']);
+            $processed++;
+            continue;
         }
 
         $uploadDirectory = realpath(UPLOAD_DIR);
@@ -239,57 +160,107 @@ foreach ($entries as $entry) {
         $finalPath = $uploadDirectory . DIRECTORY_SEPARATOR . $storageName;
         $finalPart = $uploadDirectory . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part';
         if (is_link($finalPath) || is_link($finalPart)) throw new RuntimeException('Chemin final invalide.');
-        @unlink($finalPart);
-        @unlink($finalPath);
-        $fileCrypto = CryptoManager::newDataKey('file:' . $storageName);
-        $lastProgressBytes = 0;
-        $cryptoResult = CryptoManager::encryptFile(
-            $assembledPath,
-            $finalPart,
-            $fileCrypto['dek'],
-            ENCRYPTION_BLOCK_SIZE,
-            static function (int $written, int $total) use (&$meta, &$lastProgressBytes, $paths): void {
-                if (is_file($paths['cancel'])) throw new RuntimeException('__UPLOAD_CANCELLED__');
-                $step = max(1048576, (int)floor($total / 100));
-                if ($written === $total || $written - $lastProgressBytes >= $step) {
-                    $meta['progress_bytes'] = $written;
-                    $meta['progress_percent'] = 94 + (5 * ($total > 0 ? $written / $total : 1));
-                    $meta['phase'] = 'encrypting';
+
+        $fileCryptoMeta = $meta['file_crypto'] ?? null;
+        if (!is_array($fileCryptoMeta) || !is_string($fileCryptoMeta['wrapped_dek'] ?? null)) {
+            $fileCrypto = CryptoManager::newDataKey('file:' . $storageName);
+            $fileCryptoMeta = ['wrapped_dek' => $fileCrypto['wrapped_dek'], 'version' => 1, 'block_size' => ENCRYPTION_BLOCK_SIZE];
+            $meta['file_crypto'] = $fileCryptoMeta;
+            $meta['storage_name'] = $storageName;
+            UploadStorage::writeJson($paths['meta'], $meta);
+        } else {
+            $fileCrypto = [
+                'wrapped_dek' => $fileCryptoMeta['wrapped_dek'],
+                'dek' => CryptoManager::unwrapDataKey((string)$fileCryptoMeta['wrapped_dek'], 'file:' . $storageName),
+            ];
+        }
+
+        $phase = (string)($meta['phase'] ?? '');
+        $mimeType = (string)($meta['mime_type'] ?? 'application/octet-stream');
+        $riskLevel = in_array(($meta['risk_level'] ?? ''), ['normal', 'elevated'], true)
+            ? (string)$meta['risk_level'] : 'normal';
+        $plainHash = (string)($meta['sha256'] ?? $meta['plain_sha256'] ?? '');
+        if ($phase === 'publish' && preg_match('/^[a-f0-9]{64}$/D', $plainHash)) {
+            $candidatePath = is_file($finalPart) ? $finalPart : $finalPath;
+            if (!is_file($candidatePath) || is_link($candidatePath)
+                || CryptoManager::plainSize($candidatePath) !== (int)$fileSize
+                || !CryptoManager::verifyEncryptedFile($candidatePath, (string)$fileCryptoMeta['wrapped_dek'], 'file:' . $storageName, $plainHash)) {
+                throw new RuntimeException('Le fichier temporaire chiffré est invalide.');
+            }
+            $cryptoResult = [
+                'plain_size' => (int)$fileSize,
+                'sha256' => $plainHash,
+                'block_size' => (int)($fileCryptoMeta['block_size'] ?? ENCRYPTION_BLOCK_SIZE),
+            ];
+        } else {
+            if (is_file($finalPath) && !@unlink($finalPath)) throw new RuntimeException('Chemin final invalide.');
+            @unlink($finalPart);
+            $meta['state'] = 'assembling';
+            $meta['phase'] = 'assembling';
+            $meta['progress_chunks'] = 0;
+            $meta['progress_percent'] = 90;
+            $meta['updated_at'] = time();
+            UploadStorage::writeJson($paths['meta'], $meta);
+            $cryptoResult = UploadAssembler::encryptChunks(
+                $paths,
+                $finalPart,
+                $temporaryDek,
+                (string)$fileCrypto['dek'],
+                $uploadContext,
+                $originalName,
+                (int)$fileSize,
+                (int)$totalChunks,
+                $paths['cancel'],
+                static function (int $done, int $total) use (&$meta, $paths): void {
+                    $meta['progress_chunks'] = $done;
+                    $meta['progress_percent'] = 90 + (9 * ($done / max(1, $total)));
+                    $meta['phase'] = 'assembling';
                     $meta['updated_at'] = time();
                     UploadStorage::writeJson($paths['meta'], $meta);
-                    $lastProgressBytes = $written;
                 }
-            }
-        );
-        @chmod($finalPart, 0600);
-        if ((int)$cryptoResult['plain_size'] !== (int)$fileSize || !hash_equals($plainHash, (string)$cryptoResult['sha256'])) {
-            @unlink($finalPart);
-            throw new RuntimeException('La vérification SHA-256 du fichier a échoué.');
+            );
+            @chmod($finalPart, 0600);
+            $mimeType = $cryptoResult['mime_type'];
+            $riskLevel = $cryptoResult['risk_level'];
+            $plainHash = $cryptoResult['sha256'];
+            $meta['mime_type'] = $mimeType;
+            $meta['risk_level'] = $riskLevel;
+            $meta['plain_sha256'] = $plainHash;
+            $meta['sha256'] = $plainHash;
+            $meta['encrypted_block_size'] = $cryptoResult['block_size'];
+            $meta['state'] = 'encrypting';
+            $meta['phase'] = 'publish';
+            $meta['progress_percent'] = 99;
+            $meta['updated_at'] = time();
+            UploadStorage::writeJson($paths['meta'], $meta);
         }
-        if (!@rename($finalPart, $finalPath)) {
-            @unlink($finalPart);
-            throw new RuntimeException('Publication atomique du fichier impossible.');
+
+        if (is_file($paths['cancel'])) throw new RuntimeException('__UPLOAD_CANCELLED__');
+        if (!is_file($finalPath)) {
+            if (!is_file($finalPart) || !@rename($finalPart, $finalPath)) {
+                throw new RuntimeException('Publication atomique du fichier impossible.');
+            }
         }
 
         $cryptoData = [
-            'wrapped_dek' => $fileCrypto['wrapped_dek'],
+            'wrapped_dek' => $fileCryptoMeta['wrapped_dek'],
             'version' => 1,
-            'block_size' => $cryptoResult['block_size'],
-            'sha256' => $cryptoResult['sha256'],
+            'block_size' => (int)$cryptoResult['block_size'],
+            'sha256' => $plainHash,
         ];
         try {
-            $record = $fileManager->recordUpload($storageName, $userId, (int)$fileSize, $originalName, (int)$folderId, $cryptoData, $mimeType);
+            $record = $fileManager->recordUpload($storageName, $userId, (int)$fileSize, $originalName, (int)$folderId, $cryptoData, $mimeType, $riskLevel, $extension);
         } catch (Throwable $e) {
             $record = $fileManager->getFileByFilename($storageName) ?? [];
             if ((int)($record['user_id'] ?? 0) !== $userId) {
-                @unlink($finalPath);
                 throw $e;
             }
         }
         $response = ['success' => true, 'complete' => true, 'fileSize' => (int)$fileSize, 'fileId' => (int)($record['id'] ?? 0)];
         UploadStorage::writeJson($paths['done'], ['transfer' => $transfer, 'response' => $response]);
         UploadFinalizer::log($userId, $fileId, 'Transfert finalisé avec succès.');
-        @unlink($assembledPath);
+        @unlink($paths['assembled']);
+        @unlink($paths['assembled_part']);
         UploadStorage::removeTransferFiles($paths['prefix']);
         @unlink($paths['meta']);
         $processed++;
@@ -297,7 +268,7 @@ foreach ($entries as $entry) {
         $meta = UploadStorage::readJson($paths['meta']) ?? [];
         $state = (string)($meta['state'] ?? $state ?? 'queued');
         $knownStorageName = (string)($meta['storage_name'] ?? '');
-        if ($fileManager instanceof FileManager && $knownStorageName !== '' && preg_match('/^[a-f0-9]{64}\.[a-z0-9]{1,20}$/D', $knownStorageName)) {
+        if ($fileManager instanceof FileManager && $knownStorageName !== '' && preg_match('/^[a-f0-9]{64}(?:\.[a-z0-9]{1,20})?$/D', $knownStorageName)) {
             try {
                 $knownRecord = $fileManager->getFileByFilename($knownStorageName);
                 if (is_array($knownRecord) && (int)($knownRecord['user_id'] ?? 0) === $userId) {
@@ -315,10 +286,6 @@ foreach ($entries as $entry) {
                     $processed++;
                     continue;
                 }
-                if ($knownRecord === null) {
-                    $uploadDirectory = realpath(UPLOAD_DIR);
-                    if ($uploadDirectory !== false) @unlink($uploadDirectory . DIRECTORY_SEPARATOR . $knownStorageName);
-                }
             } catch (Throwable $recoveryError) {
                 UploadFinalizer::log($userId, $fileId, 'Réconciliation SQL reportée : ' . $recoveryError->getMessage());
             }
@@ -327,33 +294,31 @@ foreach ($entries as $entry) {
             @unlink($paths['assembled']);
             @unlink($paths['assembled_part']);
             UploadStorage::removeTransferFiles($paths['prefix']);
-            @unlink(rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part');
             @unlink($paths['meta']);
             @unlink($paths['cancel']);
             UploadFinalizer::log($userId, $fileId, 'Transfert annulé par le propriétaire.');
         } else {
             $message = $e->getMessage();
+            @unlink($paths['assembled']);
+            @unlink($paths['assembled_part']);
             unset($meta['worker_started_at']);
             $attempts = max(1, (int)($meta['attempt_count'] ?? 1));
             $age = time() - (int)($meta['created_at'] ?? time());
             $permanent = UploadFinalizer::isPermanentFailure($message);
             $exhausted = $attempts >= UPLOAD_FINALIZE_MAX_ATTEMPTS || $age >= UPLOAD_RESUME_TTL;
             UploadFinalizer::log($userId, $fileId, 'Finalisation échouée (' . ($permanent ? 'définitive' : 'temporaire') . ', tentative ' . $attempts . '): ' . $message);
-            @unlink(rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part');
-
             if ($permanent || $exhausted) {
-                @unlink($paths['assembled']);
-                @unlink($paths['assembled_part']);
-                if ($knownStorageName !== '' && preg_match('/^[a-f0-9]{64}\.[a-z0-9]{1,20}$/D', $knownStorageName)) {
-                    $uploadDirectory = realpath(UPLOAD_DIR);
-                    if ($uploadDirectory !== false) @unlink($uploadDirectory . DIRECTORY_SEPARATOR . $knownStorageName);
+                if (($meta['phase'] ?? '') !== 'publish') {
+                    @unlink(rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part');
                 }
                 $meta['state'] = 'failed';
                 $meta['phase'] = 'failed';
                 $meta['error'] = UploadFinalizer::userMessage($message);
                 $meta['last_error'] = substr($message, 0, 1000);
-                UploadStorage::removeTransferFiles($paths['prefix']);
             } else {
+                if (($meta['phase'] ?? '') !== 'publish') {
+                    @unlink(rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part');
+                }
                 $retryState = in_array($state, ['queued', 'assembling', 'encrypting'], true) ? $state : 'queued';
                 $meta['state'] = 'retry_wait';
                 $meta['phase'] = 'retry_wait';

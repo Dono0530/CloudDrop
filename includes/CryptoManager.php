@@ -125,10 +125,11 @@ final class CryptoManager
     }
 
     /** Déchiffre un morceau temporaire CDTMP02 en flux et vérifie son SHA-256. */
-    public static function decryptTemporaryChunkStream($input, $output, string $dek, string $context, int $index, int $expectedLength, ?HashContext $wholeHash = null): string
+    public static function decryptTemporaryChunkStream($input, $output, string $dek, string $context, int $index, int $expectedLength, ?HashContext $wholeHash = null, ?string &$sample = null): string
     {
         self::assertCryptoSupport();
-        if (!is_resource($input) || !is_resource($output) || strlen($dek) !== 32 || $index < 0 || $expectedLength < 1) {
+        if (!is_resource($input) || (!is_resource($output) && !($output instanceof EncryptedFileWriter))
+            || strlen($dek) !== 32 || $index < 0 || $expectedLength < 1) {
             throw new RuntimeException('Paramètres de chunk temporaire invalides.');
         }
         $magic = self::readExact($input, 8);
@@ -139,6 +140,7 @@ final class CryptoManager
         if ($magic !== "CDTMP02\0" || $plainSize !== $expectedLength) throw new RuntimeException('Chunk temporaire chiffré invalide.');
 
         $hash = hash_init('sha256');
+        $sample ??= '';
         $remaining = $expectedLength;
         $blockIndex = 0;
         while ($remaining > 0) {
@@ -160,7 +162,9 @@ final class CryptoManager
             }
             hash_update($hash, $plain);
             if ($wholeHash !== null) hash_update($wholeHash, $plain);
-            self::writeAll($output, $plain);
+            if (strlen($sample) < 1048576) $sample .= substr($plain, 0, 1048576 - strlen($sample));
+            if ($output instanceof EncryptedFileWriter) $output->write($plain);
+            else self::writeAll($output, $plain);
             $remaining -= $plainLength;
             $blockIndex++;
         }
@@ -476,7 +480,8 @@ final class EncryptedFileWriter
                 $this->writeBlock($this->buffer);
                 $this->buffer = '';
             }
-            fflush($this->output);
+            if (!fflush($this->output)) throw new RuntimeException('Synchronisation du fichier chiffré impossible.');
+            if (function_exists('fsync') && !@fsync($this->output)) throw new RuntimeException('Synchronisation durable du fichier chiffré impossible.');
             return ['plain_size' => $this->written, 'sha256' => hash_final($this->hash), 'block_size' => $this->blockSize];
         } finally {
             if (is_resource($this->output)) fclose($this->output);

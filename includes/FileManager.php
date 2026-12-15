@@ -17,8 +17,19 @@ class FileManager {
     // ── FICHIERS ──────────────────────────────────────────────────
 
     /** @param array{wrapped_dek?:string,version?:int,block_size?:int,sha256?:string} $crypto */
-    public function recordUpload(string $filename, int $userId, int $fileSize, string $originalName, int $folderId = 0, array $crypto = [], string $mimeType = 'application/octet-stream'): array {
-        $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+    public function recordUpload(
+        string $filename,
+        int $userId,
+        int $fileSize,
+        string $originalName,
+        int $folderId = 0,
+        array $crypto = [],
+        string $mimeType = 'application/octet-stream',
+        string $riskLevel = 'normal',
+        string $extension = ''
+    ): array {
+        $ext = preg_match('/^[a-z0-9]{1,20}$/D', strtolower($extension)) ? strtolower($extension) : '';
+        if (!in_array($riskLevel, ['normal', 'elevated'], true)) $riskLevel = 'normal';
         $ip = clouddrop_client_ip();
         $encrypted = !empty($crypto['wrapped_dek']);
         if (!preg_match('~^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$~iD', $mimeType)) {
@@ -28,20 +39,20 @@ class FileManager {
         if ($encrypted) {
             $encryptedName = CryptoManager::encryptName($originalName, 'file:' . $filename);
             $id = $this->db->insert(
-                "INSERT INTO files (filename, original_name, original_name_encrypted, user_id, file_size, file_extension, mime_type, ip_address, folder_id, uploaded_at, encryption_state, encryption_version, encryption_block_size, encrypted_dek, plain_sha256)
-                 VALUES (?, '[chiffré]', ?, ?, ?, ?, ?, ?, ?, NOW(), 'encrypted', ?, ?, ?, ?)",
-                [$filename, $encryptedName, $userId, $fileSize, $ext, $mimeType, $ip, $folderId, (int)($crypto['version'] ?? 1), (int)($crypto['block_size'] ?? ENCRYPTION_BLOCK_SIZE), $crypto['wrapped_dek'], $crypto['sha256'] ?? null]
+                "INSERT INTO files (filename, original_name, original_name_encrypted, user_id, file_size, file_extension, mime_type, risk_level, ip_address, folder_id, uploaded_at, encryption_state, encryption_version, encryption_block_size, encrypted_dek, plain_sha256, sha256)
+                 VALUES (?, '[chiffré]', ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 'encrypted', ?, ?, ?, ?, ?)",
+                [$filename, $encryptedName, $userId, $fileSize, $ext, $mimeType, $riskLevel, $ip, $folderId, (int)($crypto['version'] ?? 1), (int)($crypto['block_size'] ?? ENCRYPTION_BLOCK_SIZE), $crypto['wrapped_dek'], $crypto['sha256'] ?? null, $crypto['sha256'] ?? null]
             );
         } else {
             $id = $this->db->insert(
-                "INSERT INTO files (filename, original_name, user_id, file_size, file_extension, mime_type, ip_address, folder_id, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())",
-                [$filename, $originalName, $userId, $fileSize, $ext, $mimeType, $ip, $folderId]
+                "INSERT INTO files (filename, original_name, user_id, file_size, file_extension, mime_type, risk_level, ip_address, folder_id, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+                [$filename, $originalName, $userId, $fileSize, $ext, $mimeType, $riskLevel, $ip, $folderId]
             );
         }
         // Les journaux administratifs ne doivent jamais divulguer un nom de fichier privé.
         $activityFolderId = $folderId > 0 ? $folderId : null;
         $this->db->insert("INSERT INTO activity_log (user_id, action, details, ip_address, folder_id, created_at) VALUES (?, 'upload', ?, ?, ?, NOW())",
-            [$userId, 'Fichier ajouté (' . self::formatBytes($fileSize) . ')', $ip, $activityFolderId]);
+            [$userId, 'Fichier ajouté (' . self::formatBytes($fileSize) . ', risque : ' . ($riskLevel === 'elevated' ? 'élevé' : 'normal') . ')', $ip, $activityFolderId]);
         return $this->getFileById((int)$id) ?? [];
     }
 
@@ -348,15 +359,16 @@ class FileManager {
 
     
 
-    public function isPreviewable(string $ext): bool { return UploadPolicy::isPreviewable($ext); }
+    public function isPreviewable(string $ext, ?string $mimeType = null): bool { return UploadPolicy::isPreviewable($ext, $mimeType); }
 
-    public static function getPreviewType(string $ext): string {
-        $ext = strtolower($ext);
-        if (in_array($ext, ['jpg','jpeg','png','gif','bmp','webp'])) return 'image';
-        if (in_array($ext, ['mp4','webm','ogg'])) return 'video';
-        if (in_array($ext, ['mp3','wav','flac'])) return 'audio';
-        if ($ext === 'pdf') return 'pdf';
-        if (in_array($ext, ['txt','json','xml','html','css','js','csv','md'])) return 'text';
+    public static function getPreviewType(string $ext, ?string $mimeType = null): string {
+        $mime = UploadPolicy::previewMime($ext, $mimeType);
+        if ($mime === null) return 'none';
+        if (str_starts_with($mime, 'image/')) return 'image';
+        if (str_starts_with($mime, 'video/')) return 'video';
+        if (str_starts_with($mime, 'audio/')) return 'audio';
+        if ($mime === 'application/pdf') return 'pdf';
+        if (str_starts_with($mime, 'text/plain')) return 'text';
         return 'none';
     }
 
@@ -645,6 +657,10 @@ class FileManager {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
         if ((int)$file['user_id'] !== $userId) throw new Exception('Permission refusée');
+        if (($file['risk_level'] ?? 'normal') === 'elevated'
+            && SiteControl::settings()['block_elevated_share_links'] === '1') {
+            throw new Exception('Les liens de partage des fichiers signalés sont désactivés par l’administrateur.');
+        }
         $this->validateShareSettings($password, $downloadLimit);
 
         $token = bin2hex(random_bytes(32));
@@ -819,7 +835,7 @@ class FileManager {
     public function getShareByToken(string $token): ?array {
         $cryptoFields = $this->fileCryptoFields('f');
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, u.pseudo as owner_name
+            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
@@ -832,7 +848,7 @@ class FileManager {
     public function getShareByTokenForDisplay(string $token): ?array {
         $cryptoFields = $this->fileCryptoFields('f');
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, u.pseudo as owner_name, s.expires_at
+            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name, s.expires_at
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id

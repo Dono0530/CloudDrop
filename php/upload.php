@@ -53,7 +53,6 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
         'chunk_concurrency' => UPLOAD_CHUNK_CONCURRENCY,
         'resume_ttl_seconds' => UPLOAD_RESUME_TTL,
         'user_id' => (int)$_SESSION['user_id'],
-        'allowed_extensions' => UploadPolicy::allowedExtensions(),
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <script type="application/json" id="fileIconConfig"><?= json_encode(FileManager::getFileIconClasses(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
     <title>Upload - CloudDrop</title>

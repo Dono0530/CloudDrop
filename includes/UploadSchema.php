@@ -9,7 +9,7 @@ final class UploadSchema
     private const REQUIRED_COLUMNS = [
         'files' => [
             'id', 'filename', 'original_name', 'original_name_encrypted', 'user_id', 'file_size',
-            'file_extension', 'mime_type', 'ip_address', 'folder_id', 'uploaded_at', 'deleted_at',
+            'file_extension', 'mime_type', 'risk_level', 'sha256', 'ip_address', 'folder_id', 'uploaded_at', 'deleted_at',
             'deleted_by', 'encryption_state', 'encryption_version', 'encryption_block_size',
             'encrypted_dek', 'plain_sha256',
         ],
@@ -48,6 +48,7 @@ final class UploadSchema
         foreach ($missing as $tableColumn) {
             $migration = match ($tableColumn) {
                 'files.mime_type' => 'config/migrations/20261207_upload_mime_type.sql',
+                'files.risk_level', 'files.sha256' => 'config/migrations/20261215_upload_risk_sha.sql',
                 'files.original_name_encrypted', 'files.encryption_state', 'files.encryption_version', 'files.encryption_block_size', 'files.encrypted_dek', 'files.plain_sha256',
                 'folders.name_encrypted', 'folders.encryption_version', 'users.role', 'users.is_banned', 'users.banned_until', 'users.ban_reason'
                     => 'config/migrations/20261202_encryption_roles.sql',

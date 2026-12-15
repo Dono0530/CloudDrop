@@ -36,6 +36,7 @@ define('CHUNK_SIZE', 8 * 1024 * 1024); // 8 Mio par requête
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
 define('UPLOAD_CHUNK_CONCURRENCY', 3); // Morceaux simultanés par fichier
 define('UPLOAD_RESUME_TTL', 86400); // Reprise d'un upload interrompu pendant 24 heures
+define('UPLOAD_MIN_FREE_BYTES', 1024 * 1024 * 1024); // Garder au moins 1 Gio libre sur les volumes temporaires et fichiers
 define('UPLOAD_SYNC_FINALIZE_MAX_SIZE', 16 * 1024 * 1024); // Finalisation immédiate dans la requête jusqu'à 16 Mio
 define('UPLOAD_FINALIZE_MAX_ATTEMPTS', 8); // Après ces échecs, conserver une erreur visible puis nettoyer à expiration
 define('PHP_CLI_BINARY', '/usr/bin/php84'); // Binaire CLI PHP vérifié pour les gros uploads; adapter au serveur
@@ -50,9 +51,6 @@ define('ENCRYPTION_BLOCK_SIZE', 65536); // 64 Kio, compatible avec les requêtes
 // en charge. Les journaux gardent l'adresse réelle CF-Connecting-IP (IPv4 ou
 // IPv6); une adresse Pseudo IPv4 n'est pas une adresse publique du visiteur.
 define('TRUSTED_PROXY_CIDRS', ['192.168.1.96/32']);
-define('UPLOAD_EXTRA_EXTENSIONS', [
-    // Ajoutez ici un format après lui avoir associé un MIME dans UploadPolicy.php.
-]);
 define('SHARE_DURATIONS', [1, 24, 168, 720]); // heures
 define('SHARE_MAX_DURATION_HOURS', 8760); // échéance personnalisée : jusqu'à un an
 define('SHARE_DOWNLOAD_LIMITS', [1, 5, 10, 25, 50, 100]);
@@ -67,16 +65,6 @@ define('SENSITIVE_PASSWORD_ACCOUNT_MAX_ATTEMPTS', 10);
 define('SESSION_COOKIE_SECURE', null); // null = détection HTTPS directe ou Cloudflare
 define('LOGIN_LOCKOUT_TIME', 900);
 define('BCRYPT_COST', 12);
-
-// ── TYPES DE FICHIERS AUTORISÉS ──────────────────────────────────
-// UploadPolicy contient déjà les formats étendus courants. Cette liste ajoute
-// seulement des extensions locales après leur validation MIME dans UploadPolicy.
-define('ALLOWED_EXTENSIONS', []);
-define('UPLOAD_BLOCKED_EXTENSIONS', []); // Formats supplémentaires à refuser.
-define('DANGEROUS_EXTENSIONS', [
-    'php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'php8', 'phar',
-    'cgi', 'fcgi', 'jsp', 'asp', 'aspx'
-]);
 
 define('IMAGE_EXTENSIONS', ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg', 'webp']);
 

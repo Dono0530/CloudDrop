@@ -10,6 +10,7 @@ class SiteControl {
         'maintenance_mode' => '0',
         'uploads_disabled' => '0',
         'downloads_disabled' => '0',
+        'block_elevated_share_links' => '0',
         'maintenance_message' => 'Le service est temporairement indisponible pour maintenance.',
     ];
 
@@ -28,7 +29,7 @@ class SiteControl {
     }
 
     public function saveSettings(array $input): void {
-        $allowed = ['maintenance_mode', 'uploads_disabled', 'downloads_disabled'];
+        $allowed = ['maintenance_mode', 'uploads_disabled', 'downloads_disabled', 'block_elevated_share_links'];
         $db = Database::getInstance();
         foreach ($allowed as $key) {
             $value = !empty($input[$key]) ? '1' : '0';
@@ -122,6 +123,7 @@ class SiteControl {
     }
 
     public static function enforceRequestPolicy(): void {
+        if (defined('CLOUDDROP_INTERNAL_FINALIZER') && CLOUDDROP_INTERNAL_FINALIZER === true) return;
         self::refreshSessionRole();
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
         $isAdmin = in_array($_SESSION['user_role'] ?? '', ['admin', 'super_admin'], true);

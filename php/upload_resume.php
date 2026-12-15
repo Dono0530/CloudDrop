@@ -37,21 +37,18 @@ $fileId = strtolower((string)($input['file_id'] ?? ''));
 $fileSize = filter_var($input['file_size'] ?? null, FILTER_VALIDATE_INT);
 $totalChunks = filter_var($input['total_chunks'] ?? null, FILTER_VALIDATE_INT);
 $folderId = filter_var($input['folder_id'] ?? null, FILTER_VALIDATE_INT);
-$originalName = basename(str_replace('\\', '/', (string)($input['name'] ?? '')));
-$originalName = trim(preg_replace('/[\\x00-\\x1F\\x7F]/u', '', $originalName) ?? '');
+$originalName = (string)($input['name'] ?? '');
 $nameInfo = UploadPolicy::validateName($originalName);
+if (is_array($nameInfo)) $originalName = $nameInfo['name'];
 
 if ($fileSize === false || $totalChunks === false || $folderId === false
     || !preg_match('/^[a-f0-9]{32,64}$/D', $fileId)
-    || $originalName === '' || !preg_match('//u', $originalName) || strlen($originalName) > 1020
+    || $originalName === '' || !preg_match('//u', $originalName) || strlen($originalName) > 255
     || !is_array($nameInfo) || $fileSize < 1 || $fileSize > MAX_FILE_SIZE || $totalChunks < 1
     || $totalChunks !== (int)ceil($fileSize / CHUNK_SIZE)
     || $totalChunks > (int)ceil(MAX_FILE_SIZE / CHUNK_SIZE) || $folderId < 0) {
     upload_resume_response(400, ['success' => false, 'error' => 'Données de reprise invalides']);
 }
-if (function_exists('mb_substr')) $originalName = mb_substr($originalName, 0, 255, 'UTF-8');
-else $originalName = preg_replace('/^(.{0,255}).*$/us', '$1', $originalName) ?? '';
-
 $userId = (int)$_SESSION['user_id'];
 $fileManager = new FileManager();
 if ($folderId > 0 && !$fileManager->canWriteFolder($folderId, $userId)) {

@@ -12,7 +12,7 @@ require_once __DIR__ . '/../includes/UploadSchema.php';
 
 try {
     UploadSchema::assertReady();
-    fwrite(STDOUT, "Schéma CloudDrop prêt pour les uploads chiffrés.\n");
+    fwrite(STDOUT, "Schéma CloudDrop prêt pour les uploads chiffrés, les niveaux de risque et les empreintes SHA-256.\n");
 } catch (Throwable $e) {
     fwrite(STDERR, $e->getMessage() . PHP_EOL);
     exit(1);

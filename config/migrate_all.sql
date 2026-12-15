@@ -181,3 +181,16 @@ PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clo
 -- Type MIME détecté par finfo lors du nouvel upload; les anciens fichiers sont téléchargés en octet-stream.
 ALTER TABLE files
     ADD COLUMN IF NOT EXISTS mime_type VARCHAR(127) NOT NULL DEFAULT 'application/octet-stream' AFTER file_extension;
+
+-- Le risque est une indication destinée aux utilisateurs; SHA-256 couvre le contenu clair.
+ALTER TABLE files
+    ADD COLUMN IF NOT EXISTS risk_level ENUM('normal', 'elevated') NOT NULL DEFAULT 'normal' AFTER mime_type,
+    ADD COLUMN IF NOT EXISTS sha256 CHAR(64) DEFAULT NULL AFTER risk_level;
+UPDATE files SET risk_level = 'elevated'
+WHERE LOWER(file_extension) REGEXP '^(exe|msi|msix|appx|msu|msp|apk|aab|ipa|app|dmg|pkg|deb|rpm|appimage|run|bin|jar|war|ear|com|scr|dll|so|dylib|sys|drv|ocx|elf|bat|cmd|sh|bash|zsh|fish|ps1|psm1|vbs|vbe|wsf|wsh|hta|php|php3|php4|php5|php7|php8|phtml|pht|phtm|phar|cgi|fcgi|asp|aspx|jsp|jspx|js|mjs|cjs|jsx|ts|tsx|py|pyw|pyc|pyo|rb|rake|pl|pm|perl|lua|r|dart|sql|reg|desktop|lnk|url|webloc|scf|doc|dot|xls|xlt|xla|xll|xlsb|xlam|ppt|pot|pps|ppa|ppam|docm|xlsm|pptm|dotm|xltm|potm|zip|rar|7z|tar|tgz|gz|bz2|xz|zst|lz|lz4|br|cab|iso|arj|ace|lzh|z|torrent|whl|egg|xpi|crx|vsix|wasm|swf|img|vhd|vhdx|html|htm|xhtml|svg|svgz|xml|xsl|xslt|mht|mhtml|htaccess)$';
+SET @has_plain_sha = (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'files' AND COLUMN_NAME = 'plain_sha256');
+SET @sql = IF(@has_plain_sha > 0,
+    "UPDATE files SET sha256 = plain_sha256 WHERE sha256 IS NULL AND plain_sha256 REGEXP '^[a-f0-9]{64}$'",
+    'SELECT 1'
+);
+PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;

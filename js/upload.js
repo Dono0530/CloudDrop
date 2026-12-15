@@ -13,7 +13,6 @@ const CHUNK_SIZE = Number(uploadConfig.chunk_size) || 8 * 1024 * 1024;
 const MAX_FILE = Number(uploadConfig.max_file_size) || 100 * 1024 * 1024 * 1024;
 const CONCURRENT = Math.max(1, Number(uploadConfig.concurrent_limit) || 2);
 const CHUNK_CONCURRENCY = Math.max(1, Number(uploadConfig.chunk_concurrency) || 2);
-const ALLOWED_EXTENSIONS = new Set((uploadConfig.allowed_extensions || []).map(ext => String(ext).toLowerCase()));
 const FILE_ICON_CLASSES = readJsonConfig('fileIconConfig');
 const MAX_RETRIES = 5;
 const ENDPOINT = '/php/upload_chunk.php';
@@ -105,9 +104,8 @@ function fmtETA(sec) {
 function uploadPhaseLabel(phase) {
     return ({
         queued: 'Morceaux reçus · Démarrage de la finalisation',
-        assembling: 'Assemblage des morceaux',
-        mime_check: 'Vérification du type de fichier',
-        encrypting: 'Chiffrement du fichier',
+        assembling: 'Assemblage, empreinte et chiffrement',
+        encrypting: 'Publication du fichier chiffré',
         retry_wait: 'Nouvelle tentative automatique en attente',
     })[phase] || 'Finalisation du fichier';
 }
@@ -175,9 +173,13 @@ class UploadItem {
         }
         if (resumed.ok && ['failed', 'cancelled'].includes(resumed.state)) {
             this.status = resumed.state === 'cancelled' ? 'cancelled' : 'error';
-            this.error = resumed.error || 'Le transfert a échoué. Sélectionnez à nouveau le fichier pour repartir.';
-            if (resumed.state === 'failed' || resumed.state === 'cancelled') forgetResumeTransfer(this.id);
-            await this._cleanupRemote();
+            this.error = resumed.error || (resumed.state === 'failed'
+                ? 'La finalisation a échoué. Les morceaux sont conservés pendant 24 h; relancez l’envoi depuis cette liste.'
+                : 'Le transfert a été annulé.');
+            if (resumed.state === 'cancelled') {
+                forgetResumeTransfer(this.id);
+                await this._cleanupRemote();
+            }
             onProgress(this);
             return;
         }
@@ -411,9 +413,7 @@ class UploadItem {
                     }
                     if (data.state === 'failed') {
                         this.status = 'error';
-                        this.error = data.error || 'La finalisation a échoué.';
-                        forgetResumeTransfer(this.id);
-                        await this._cleanupRemote();
+                        this.error = data.error || 'La finalisation a échoué. Les morceaux sont conservés pendant 24 h; relancez l’envoi depuis cette liste.';
                         onProgress(this);
                         return;
                     }
@@ -436,9 +436,7 @@ class UploadItem {
             }
             if (Date.now() - lastServerActivity > FINALIZE_IDLE_TIMEOUT_MS) {
                 this.status = 'error';
-                this.error = 'Le serveur n’a signalé aucun progrès depuis 5 minutes. Les données temporaires ont été supprimées; sélectionnez à nouveau le fichier pour repartir.';
-                forgetResumeTransfer(this.id);
-                await this._cleanupRemote();
+                this.error = 'Le serveur ne signale plus de progrès depuis 5 minutes. Les morceaux restent conservés jusqu’à expiration (24 h); relancez l’envoi depuis cette liste.';
                 onProgress(this);
                 return;
             }
@@ -480,11 +478,6 @@ class UploadQueue {
     add(file, folderId) {
         if (file.size > MAX_FILE) {
             showToast(file.name + ' dépasse 100 Go', 'error');
-            return null;
-        }
-        const ext = fileExt(file.name);
-        if (ext && ALLOWED_EXTENSIONS.size > 0 && !ALLOWED_EXTENSIONS.has(ext)) {
-            showToast(file.name + ' : type .' + ext + ' non autorisé', 'error');
             return null;
         }
         if (file.size === 0) {

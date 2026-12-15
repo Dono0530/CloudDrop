@@ -20,7 +20,7 @@ final class UploadFinalizer
 
             $assembledReady = is_file($paths['assembled']) && !is_link($paths['assembled'])
                 && (int)@filesize($paths['assembled']) === (int)$fileSize
-                && preg_match('/^[a-f0-9]{64}$/D', (string)($meta['plain_sha256'] ?? ''))
+                && preg_match('/^[a-f0-9]{64}$/D', (string)($meta['sha256'] ?? $meta['plain_sha256'] ?? ''))
                 && is_string($meta['mime_type'] ?? null);
             $chunksReady = true;
             for ($index = 0; $index < (int)$totalChunks; $index++) {
@@ -86,7 +86,7 @@ final class UploadFinalizer
         }
 
         if (!self::spawn($userId, $fileId)) {
-            self::defer($userId, $fileId, 'Démarrage du worker détaché impossible; le transfert attend le cron de secours.');
+            self::defer($userId, $fileId, 'Démarrage du worker détaché impossible; le navigateur relancera la finalisation par polling.');
             return false;
         }
         return false;
@@ -122,7 +122,7 @@ final class UploadFinalizer
     public static function isPermanentFailure(string $message): bool
     {
         foreach ([
-            '__MIME_REJECTED__', '__UPLOAD_CANCELLED__', 'SHA-256', 'Paramètres de transfert invalides',
+            '__UPLOAD_CANCELLED__', 'SHA-256', 'Paramètres de transfert invalides',
             'Un ou plusieurs morceaux sont manquants', 'Hash de morceau invalide',
             'Le hash d’un morceau ne correspond pas', 'Métadonnées chiffrées invalides',
             'Nom de fichier invalide', 'Les droits sur le dossier ont changé',
@@ -141,9 +141,7 @@ final class UploadFinalizer
             return 'Base de données temporairement indisponible. Nouvelle tentative automatique en cours.';
         }
         if (self::isPermanentFailure($message)) {
-            return $message === '__MIME_REJECTED__'
-                ? 'Le contenu du fichier ne correspond pas à son extension.'
-                : 'Le fichier est invalide ou incomplet et ne peut pas être finalisé.';
+            return 'Le fichier est invalide ou incomplet et peut être repris tant que ses morceaux sont conservés.';
         }
         return 'Finalisation temporairement interrompue. Nouvelle tentative automatique en cours.';
     }
@@ -169,7 +167,7 @@ final class UploadFinalizer
     private static function spawn(int $userId, string $fileId): bool
     {
         if (!function_exists('exec') && !function_exists('proc_open')) {
-            self::log($userId, $fileId, 'exec et proc_open sont désactivées; le transfert reste en file pour le cron.');
+            self::log($userId, $fileId, 'exec et proc_open sont désactivées; le navigateur relancera la finalisation par polling.');
             return false;
         }
 
@@ -223,7 +221,7 @@ final class UploadFinalizer
 
     private static function isCliBinary(string $binary): bool
     {
-        $probe = 'echo PHP_SAPI, ":", extension_loaded("fileinfo") ? "1" : "0", ":", extension_loaded("openssl") ? "1" : "0";';
+        $probe = 'echo PHP_SAPI, ":", extension_loaded("openssl") ? "1" : "0";';
         if (function_exists('proc_open')) {
             $pipes = [];
             $process = @proc_open([$binary, '-r', $probe], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, null, ['bypass_shell' => true]);
@@ -232,14 +230,14 @@ final class UploadFinalizer
                 fclose($pipes[1]);
                 stream_get_contents($pipes[2]);
                 fclose($pipes[2]);
-                return proc_close($process) === 0 && trim((string)$stdout) === 'cli:1:1';
+                return proc_close($process) === 0 && trim((string)$stdout) === 'cli:1';
             }
         }
         if (!function_exists('exec')) return false;
         $output = [];
         $exitCode = 1;
         @exec(escapeshellarg($binary) . ' -r ' . escapeshellarg($probe), $output, $exitCode);
-        return $exitCode === 0 && trim(implode("\n", $output)) === 'cli:1:1';
+        return $exitCode === 0 && trim(implode("\n", $output)) === 'cli:1';
     }
 
     /** @param list<string> $output */

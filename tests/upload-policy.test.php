@@ -3,68 +3,41 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../includes/UploadPolicy.php';
 
-if (!class_exists('finfo')) {
-    fwrite(STDERR, "Fileinfo est requis pour les tests MIME.\n");
-    exit(2);
-}
-
-$directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'clouddrop-policy-' . bin2hex(random_bytes(6));
-if (!mkdir($directory, 0700)) throw new RuntimeException('Impossible de créer le répertoire temporaire.');
-
 $assert = static function (bool $condition, string $message): void {
     if (!$condition) throw new RuntimeException($message);
 };
-$write = static function (string $name, string $content) use ($directory): string {
-    $path = $directory . DIRECTORY_SEPARATOR . $name;
-    if (file_put_contents($path, $content) !== strlen($content)) throw new RuntimeException('Écriture de fixture impossible.');
-    return $path;
-};
-$makeZip = static function (string $entryName, string $content): string {
-    $nameLength = strlen($entryName);
-    $dataLength = strlen($content);
-    $crc = crc32($content);
-    $local = pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, 0, 0, $crc, $dataLength, $dataLength, $nameLength, 0)
-        . $entryName . $content;
-    $central = pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, 0, 0, $crc, $dataLength, $dataLength,
-        $nameLength, 0, 0, 0, 0, 0, 0) . $entryName;
-    $end = pack('VvvvvVVv', 0x06054b50, 0, 0, 1, 1, strlen($central), strlen($local), 0);
-    return $local . $central . $end;
-};
 
-try {
-    // JPEG 1x1 minimal and a recognizable PNG header.
-    $jpeg = hex2bin('ffd8ffe000104a46494600010100000100010000ffd9');
-    $png = hex2bin('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489');
-    $jpegPath = $write('photo.jpg', (string)$jpeg);
-    $pngPath = $write('photo.png', (string)$png);
-    $scriptAsImage = $write('renamed.jpg', "#!/bin/sh\necho unsafe\n");
-    $phpAsImage = $write('php-source.jpg', "<?php echo 'unsafe'; ?>");
-    $plainText = $write('notes.txt', "CloudDrop text fixture\n");
-    $binary = $write('opaque.bin', random_bytes(128));
-    $emptyPath = $write('empty.jpg', '');
-    $zipPath = $write('archive.zip', $makeZip('readme.txt', 'CloudDrop archive fixture'));
-    $docxPath = $write('document.docx', $makeZip('word/document.xml', '<document/>'));
-    $docxMime = UploadPolicy::validatedMime($docxPath, 'docx');
-
-    $assert(UploadPolicy::validatedMime($jpegPath, 'jpg') === 'image/jpeg', 'Un JPEG valide doit être accepté.');
-    $assert(UploadPolicy::validatedMime($pngPath, 'png') === 'image/png', 'Un PNG valide doit être accepté.');
-    $assert(UploadPolicy::validatedMime($jpegPath, 'png') === null, 'Un JPEG renommé en PNG doit être refusé.');
-    $assert(UploadPolicy::validatedMime($scriptAsImage, 'jpg') === null, 'Un script renommé en image doit être refusé.');
-    $assert(UploadPolicy::validatedMime($phpAsImage, 'jpg') === null, 'Un fichier PHP renommé en image doit être refusé.');
-    $assert(UploadPolicy::earlyMimeStatusContent("<?php echo 'unsafe'; ?>", 'txt') === 'rejected', 'Un contenu PHP ne doit pas passer sous une extension texte.');
-    $assert(UploadPolicy::validatedMime($plainText, 'txt') !== null, 'Un fichier texte valide doit être accepté.');
-    $assert(UploadPolicy::validatedMime($zipPath, 'zip') === 'application/zip', 'Une archive ZIP valide doit être acceptée.');
-    $assert(UploadPolicy::validatedMime($zipPath, 'docx') === 'application/zip', 'Un DOCX détecté seulement comme ZIP doit être accepté.');
-    $assert(in_array($docxMime, ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'], true), 'Un DOCX valide doit être accepté.');
-    $assert(UploadPolicy::validatedMime($emptyPath, 'jpg') === null, 'Un fichier vide doit être refusé.');
-    $assert(UploadPolicy::earlyMimeStatus($binary, 'zip') === 'unknown', 'application/octet-stream doit attendre la validation finale.');
-
-    foreach (['script.php', 'double.php.jpg', 'installer.exe', 'run.sh', 'tool.py', 'app.js', 'book.xlsm', '.htaccess', 'sans-extension'] as $name) {
-        $assert(UploadPolicy::validateName($name) === null, "Le nom dangereux ou sans extension doit être refusé : {$name}");
-    }
-    $assert(UploadPolicy::validateName('archive.zip') !== null, 'Une archive avec extension autorisée doit passer le contrôle de nom.');
-    fwrite(STDOUT, "Tests UploadPolicy réussis.\n");
-} finally {
-    foreach (glob($directory . DIRECTORY_SEPARATOR . '*') ?: [] as $path) @unlink($path);
-    @rmdir($directory);
+foreach (['run.exe', 'script.php', 'command.sh', 'page.html', 'vector.svg', 'archive.zip', 'macro.xlsb', 'program.unknownext', '.secret', 'sans-extension'] as $name) {
+    $assert(is_array(UploadPolicy::validateName($name)), "Tout nom sans danger structurel doit être accepté : {$name}");
 }
+$assert(UploadPolicy::validateName('a.php%00.jpg')['name'] === 'a.php%00.jpg', 'Un %00 littéral ne doit pas être décodé en NUL.');
+$assert(UploadPolicy::validateName('..\\..\\x') === null, 'Les séparateurs de chemin Windows doivent être refusés.');
+$assert(UploadPolicy::validateName('../x') === null, 'Les séparateurs de chemin POSIX doivent être refusés.');
+$assert(UploadPolicy::validateName("a\0b") === null, 'Le NUL doit être refusé.');
+$assert(UploadPolicy::validateName("a\nb") === null, 'Les contrôles doivent être refusés.');
+$assert(UploadPolicy::validateName("photo\u{202E}gpj.exe") === null, 'Les contrôles bidi doivent être refusés.');
+$assert(UploadPolicy::validateName('') === null && UploadPolicy::validateName('.') === null && UploadPolicy::validateName('..') === null, 'Les noms vides et relatifs doivent être refusés.');
+$assert(UploadPolicy::validateName(str_repeat('a', 256)) === null, 'La limite est de 255 octets après normalisation.');
+
+if (!class_exists('Normalizer')) {
+    throw new RuntimeException('L’extension PHP intl est requise pour garantir les noms Unicode NFC.');
+}
+$decomposed = "e\u{0301}.txt";
+$normalized = UploadPolicy::validateName($decomposed);
+$assert(is_array($normalized) && $normalized['name'] === "é.txt", 'Les noms doivent être normalisés en NFC.');
+
+$assert(UploadPolicy::riskLevel('run.exe', 'application/octet-stream') === 'elevated', 'Un suffixe exécutable doit être signalé.');
+$assert(UploadPolicy::riskLevel('document.docm', 'application/octet-stream') === 'elevated', 'Les macros Office doivent être signalées.');
+$assert(UploadPolicy::riskLevel('macro.xlsb', 'application/octet-stream') === 'elevated', 'Les classeurs binaires Office peuvent contenir des macros.');
+$assert(UploadPolicy::riskLevel('archive.tar.gz', 'application/octet-stream') === 'elevated', 'Les archives doivent être signalées.');
+$assert(UploadPolicy::riskLevel('notes.txt', 'application/x-executable') === 'elevated', 'Un MIME exécutable doit être signalé indépendamment du nom.');
+$assert(UploadPolicy::riskLevel('notes.txt', 'application/vnd.ms-excel') === 'elevated', 'Un MIME Office pouvant contenir du contenu actif doit être signalé.');
+$assert(UploadPolicy::riskLevel('notes.txt', 'application/octet-stream') === 'normal', 'Une détection indéterminée ne bloque pas un upload.');
+
+$assert(UploadPolicy::previewMime('jpg', 'image/jpeg') === 'image/jpeg', 'Un MIME raster cohérent doit pouvoir être prévisualisé.');
+$assert(UploadPolicy::previewMime('txt', 'text/plain') === 'text/plain; charset=utf-8', 'Le texte brut doit être prévisualisé comme texte.');
+foreach ([['html', 'text/html'], ['svg', 'image/svg+xml'], ['xml', 'text/xml'], ['js', 'text/javascript'], ['txt', 'text/html'], ['jpg', 'text/plain']] as [$extension, $mime]) {
+    $assert(UploadPolicy::previewMime($extension, $mime) === null, "L’aperçu doit être refusé pour {$extension} / {$mime}.");
+}
+
+fwrite(STDOUT, "Tests UploadPolicy réussis.\n");

@@ -21,10 +21,7 @@ function upload_chunk_response(int $status, array $payload): void
 
 function upload_clean_name(string $name): string
 {
-    $name = basename(str_replace('\\', '/', rawurldecode($name)));
-    $name = trim(preg_replace('/[\\x00-\\x1F\\x7F]/u', '', $name) ?? '');
-    if (function_exists('mb_substr')) return mb_substr($name, 0, 255, 'UTF-8');
-    return preg_replace('/^(.{0,255}).*$/us', '$1', $name) ?? '';
+    return $name;
 }
 
 if (!Auth::isLoggedIn()) upload_chunk_response(401, ['success' => false, 'error' => 'Connexion requise']);
@@ -38,10 +35,6 @@ if (!Auth::validateCsrf((string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
 if (!CryptoManager::isRequired()) {
     upload_chunk_response(503, ['success' => false, 'error' => 'Le chiffrement des fichiers doit être activé avant les nouveaux envois.']);
 }
-if (!class_exists('finfo')) {
-    upload_chunk_response(503, ['success' => false, 'error' => 'La détection MIME est indisponible sur le serveur.']);
-}
-
 $chunkIndex = filter_var($_SERVER['HTTP_X_CHUNK_INDEX'] ?? null, FILTER_VALIDATE_INT);
 $totalChunks = filter_var($_SERVER['HTTP_X_TOTAL_CHUNKS'] ?? null, FILTER_VALIDATE_INT);
 $fileSize = filter_var($_SERVER['HTTP_X_FILE_SIZE'] ?? null, FILTER_VALIDATE_INT);
@@ -50,10 +43,11 @@ $fileId = strtolower((string)($_SERVER['HTTP_X_FILE_ID'] ?? ''));
 $originalName = upload_clean_name((string)($_SERVER['HTTP_X_FILE_NAME'] ?? ''));
 $clientHash = strtolower((string)($_SERVER['HTTP_X_CHUNK_SHA256'] ?? ''));
 $nameInfo = UploadPolicy::validateName($originalName);
+if (is_array($nameInfo)) $originalName = $nameInfo['name'];
 
 if ($chunkIndex === false || $totalChunks === false || $fileSize === false || $folderId === false
     || !preg_match('/^[a-f0-9]{32,64}$/D', $fileId)
-    || $originalName === '' || !preg_match('//u', $originalName) || strlen($originalName) > 1020
+    || $originalName === '' || !preg_match('//u', $originalName) || strlen($originalName) > 255
     || !is_array($nameInfo) || !preg_match('/^[a-f0-9]{64}$/D', $clientHash)) {
     upload_chunk_response(400, ['success' => false, 'error' => 'Nom ou paramètres de fichier invalides']);
 }
@@ -175,7 +169,9 @@ try {
         $finalBytes = $fileSize + 32 + (16 * (int)ceil($fileSize / ENCRYPTION_BLOCK_SIZE)) + 1048576;
         $tempFree = @disk_free_space(TEMP_DIR);
         $finalFree = @disk_free_space(UPLOAD_DIR);
-        if ($tempFree === false || $tempFree < $temporaryBytes || $finalFree === false || $finalFree < $finalBytes) {
+        $minimumFree = max(0, (int)UPLOAD_MIN_FREE_BYTES);
+        if ($tempFree === false || $tempFree < $temporaryBytes + $minimumFree
+            || $finalFree === false || $finalFree < $finalBytes + $minimumFree) {
             flock($userLock, LOCK_UN);
             fclose($userLock);
             upload_chunk_response(507, [
@@ -296,15 +292,6 @@ if (!hash_equals($clientHash, $serverHash)) {
     upload_chunk_response(422, ['success' => false, 'error' => 'Le hash du morceau ne correspond pas. Réessayez cet envoi.']);
 }
 
-if ($chunkIndex === 0 && UploadPolicy::earlyMimeStatusContent($sample, $nameInfo['extension']) === 'rejected') {
-    @unlink($partPath);
-    UploadStorage::removeTransferFiles($paths['prefix']);
-    @unlink($paths['meta']);
-    flock($chunkLock, LOCK_UN);
-    fclose($chunkLock);
-    upload_chunk_response(415, ['success' => false, 'error' => 'Le contenu du fichier ne correspond pas à son extension']);
-}
-
 $digestTemp = $digestPath . '.' . bin2hex(random_bytes(6)) . '.tmp';
 if (file_put_contents($digestTemp, $serverHash, LOCK_EX) !== 64) {
     @unlink($partPath);
@@ -344,12 +331,19 @@ fclose($chunkLock);
 $transferLock = UploadStorage::lock($paths['lock'], true);
 if ($transferLock === false) upload_chunk_response(503, ['success' => false, 'error' => 'Transfert temporairement indisponible']);
 $meta = UploadStorage::readJson($paths['meta']);
-if (!is_array($meta) || in_array((string)($meta['state'] ?? ''), ['failed', 'cancelled'], true) || is_file($paths['cancel'])) {
-    @unlink($chunkPath);
-    @unlink($digestPath);
+if (!is_array($meta) || ($meta['state'] ?? '') === 'cancelled' || is_file($paths['cancel'])) {
+    if (($meta['state'] ?? '') === 'cancelled' || is_file($paths['cancel'])) {
+        @unlink($chunkPath);
+        @unlink($digestPath);
+    }
     flock($transferLock, LOCK_UN);
     fclose($transferLock);
     upload_chunk_response(410, ['success' => false, 'error' => 'Transfert annulé ou expiré']);
+}
+if (($meta['state'] ?? '') === 'failed') {
+    flock($transferLock, LOCK_UN);
+    fclose($transferLock);
+    upload_chunk_response(200, ['success' => true, 'complete' => false, 'processing' => true, 'chunkIndex' => $chunkIndex]);
 }
 if (($meta['state'] ?? '') !== 'receiving') {
     flock($transferLock, LOCK_UN);
