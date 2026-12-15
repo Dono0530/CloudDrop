@@ -5,7 +5,7 @@ CloudDrop est une application auto-hébergée de dépôt, d’organisation et de
 ## Fonctionnalités
 
 - Comptes avec inscription ouverte, profil complet (photo privée, stockage, statistiques et sécurité) et connexion protégée contre les tentatives répétées.
-- Téléversement reprenable en morceaux chiffrés de 8 Mio, jusqu’à 100 Go par fichier et 100 Go cumulés par compte, extensions autorisées avec contrôle MIME et deux fichiers simultanés par compte.
+- Téléversement reprenable en morceaux chiffrés de 8 Mio, jusqu’à 100 Go par fichier et 100 Go cumulés par compte ; tout type de fichier est accepté et deux transferts peuvent être actifs par compte.
 - Les fichiers restent privés. Seuls leur propriétaire, les personnes auxquelles le dossier a été partagé et les détenteurs d’un lien valide peuvent les lire. Les administrateurs n’ont pas accès au contenu.
 - Dossiers personnels et partages nominatifs entre comptes CloudDrop. Un partage donne accès en lecture seule ou en lecture et écriture ; il s’étend aux sous-dossiers.
 - Gestion de ses liens de partage de fichiers : durée, mot de passe, nombre maximal de téléchargements, aperçu, historique et révocation.
@@ -16,7 +16,7 @@ Les fichiers ne sont pas publiés sur l’accueil et ne sont pas accessibles san
 
 ## Prérequis
 
-- PHP 8.2 ou plus récent, avec PDO MySQL, Fileinfo et OpenSSL avec AES-256-GCM.
+- PHP 8.2 ou plus récent, avec PDO MySQL, Intl pour normaliser les noms en NFC, et OpenSSL avec AES-256-GCM. Fileinfo est recommandé pour enregistrer le MIME informatif.
 - MySQL 8.0 ou plus récent.
 - Apache avec `mod_rewrite`, `mod_headers` et `AllowOverride All`. Nginx est possible, mais doit recevoir les règles de protection équivalentes.
 - HTTPS pour toute installation accessible depuis Internet.
@@ -87,16 +87,16 @@ Remplacez `apache:apache` par le compte effectif du processus PHP-FPM, si néces
 
 Pointez le domaine vers la racine du projet, activez HTTPS et vérifiez que les règles `.htaccess` s’appliquent. Les fichiers déposés ne doivent jamais être exécutés ni accessibles directement.
 
-Le fichier `php/.user.ini` prévoit 16 Mo par requête pour accepter un morceau de 8 Mio avec une marge. Les blocs sont écrits en flux et l’assemblage/chiffrement est réalisé par un script CLI planifié, afin que le dernier bloc ne déclenche pas une réponse de plusieurs minutes via Cloudflare. Sur Apache, gardez `TimeOut` à au moins 120 secondes et vérifiez que `LimitRequestBody` autorise 16 Mio. Ajoutez aussi cette règle dans la configuration Apache, même si le chemin n’est normalement pas routable :
+Le fichier `php/.user.ini` prévoit 16 Mo par requête pour accepter un morceau de 8 Mio avec une marge. À l’arrivée du dernier bloc, un worker PHP CLI détaché assemble, hache et chiffre les données en flux ; le navigateur relance le worker par polling si nécessaire. Aucun cron de finalisation n’est requis. Sur Apache, gardez `TimeOut` à au moins 120 secondes et vérifiez que `LimitRequestBody` autorise 16 Mio. Ajoutez aussi cette règle dans la configuration Apache, même si le chemin n’est normalement pas routable :
 
-Sur Alpine, installez Fileinfo pour la même version PHP que le serveur web et la CLI. Par exemple, pour PHP 8.4 :
+Sur Alpine, installez Intl pour la même version PHP que le serveur web et la CLI afin que les noms Unicode soient normalisés en NFC. Fileinfo peut aussi être installé pour fournir le MIME informatif ; son absence ou une détection indéterminée ne bloque pas l’upload. Pour PHP 8.4 :
 
 ~~~bash
-doas apk add php84-fileinfo
-php84 -m | grep -i '^fileinfo$'
+doas apk add php84-intl php84-fileinfo
+php84 -m | grep -E '^(intl|fileinfo)$'
 ~~~
 
-Pour PHP 8.2, remplacez par `php82-fileinfo` et `php82`. Redémarrez PHP-FPM et Apache après l’installation, puis vérifiez que Fileinfo est actif dans les deux SAPI.
+Pour PHP 8.2, remplacez par `php82-intl`, `php82-fileinfo` et `php82`. Redémarrez PHP-FPM et Apache après l’installation, puis vérifiez qu’Intl est actif dans les deux SAPI.
 
 ~~~bash
 doas rc-service php-fpm84 restart
@@ -163,18 +163,22 @@ La migration unifiée rend également privés tous les anciens fichiers publics 
 
 Le script ciblé `config/migrations/20261201_folder_shares_superadmin.sql` ne met à jour que le rôle superadmin et les partages de dossiers. Utilisez `migrate_all.sql` pour une installation existante qui n’a pas déjà reçu toutes les migrations. Après la migration, `Dono0530` est superadmin si ce compte existe déjà ; utilisez le script de création initiale seulement si le compte n’existe pas.
 
-Une installation neuve importe `config/schema.sql` et n’exécute pas de migration. `config/migrate_all.sql` ajoute aussi le champ MIME validé en base; la migration autonome `config/migrations/20261207_upload_mime_type.sql` permet d’appliquer seulement ce changement.
+Une installation neuve importe `config/schema.sql` et n’exécute pas de migration. `config/migrate_all.sql` ajoute aussi le MIME informatif, le niveau de risque et l’empreinte SHA-256. Si cette migration unifiée a déjà été appliquée, exécutez `20261215_upload_risk_sha.sql` après les migrations de chiffrement et de MIME.
+
+Pour une base existante, l’ordre recommandé est `config/migrate_all.sql`, puis `config/migrations/20261202_encryption_roles.sql`, puis `config/migrations/20261215_upload_risk_sha.sql` afin de copier les empreintes historiques après l’ajout de `plain_sha256`. La migration du 15 décembre est relançable. Vérifiez ensuite avec `php84 bin/check_schema.php` avant de réactiver les uploads.
 
 ## Utilisation
 
 ### Fichiers
 
 1. Dans Upload, choisissez les fichiers et leur dossier de destination. La création d’un dossier est disponible depuis cet écran.
-2. Un fichier privé est consultable par son propriétaire, l’administration et les comptes disposant d’un accès au dossier qui le contient.
+2. Un fichier privé est consultable par son propriétaire et les comptes disposant d’un accès au dossier qui le contient. Les administrateurs n’accèdent ni au contenu ni aux noms privés.
 3. Les fichiers restent privés. Partagez un dossier à un pseudo en lecture ou écriture, ou créez un lien temporaire depuis Fichiers.
 4. Dans Fichiers, ouvrez un dossier pour voir son contenu et ses sous-dossiers. Vous pouvez prévisualiser, télécharger, renommer, déplacer ou supprimer un fichier lorsque vos droits le permettent.
 
-CloudDrop accepte les formats courants de documents, livres numériques, images, audio, vidéo, archives, sources compilées, polices et bases de données. Les scripts interprétés, exécutables, installateurs et documents Office avec macros (`.php`, `.phar`, `.sh`, `.py`, `.js`, `.exe`, `.msi`, `.apk`, `.jar`, `.xlsm` et variantes) sont refusés, y compris derrière une double extension. `finfo` contrôle le fichier assemblé avant chiffrement. Le type validé est enregistré en base et réutilisé au téléchargement avec `Content-Disposition: attachment` et `X-Content-Type-Options: nosniff`.
+CloudDrop accepte tout nom de fichier sûr et tout contenu, quelle que soit l’extension ou le MIME détecté. Le contenu est stocké comme un blob opaque chiffré hors du webroot : le serveur ne l’exécute pas, ne l’extrait pas et ne le décompresse pas. Le MIME trouvé par Fileinfo est une métadonnée indicative ; s’il manque ou vaut `application/octet-stream`, l’upload continue.
+
+Les téléchargements sont toujours envoyés en `application/octet-stream` avec `Content-Disposition: attachment`, `nosniff`, CSP sandbox et une politique same-origin. Les aperçus exigent un MIME détecté cohérent avec l’extension et se limitent aux images raster, PDF, audio/vidéo courants et texte brut. HTML, SVG, XML, JavaScript et XHTML ne sont jamais prévisualisés. Les exécutables, scripts, archives, installateurs, macros Office et documents actifs sont marqués « Exécutable / Script / Archive » ; chaque fichier porte aussi la mention « Non analysé ». Un destinataire autre que le propriétaire doit confirmer explicitement le téléchargement d’un fichier signalé. L’expéditeur est averti avant de créer un lien ; l’administration peut désactiver par défaut les liens vers ces fichiers, sans voir leurs noms privés ni leur contenu.
 
 ### Partager un dossier avec une personne
 
@@ -250,16 +254,15 @@ Pour réellement masquer l’adresse IP de l’origine, configurez le pare-feu d
 - En production, `APP_DEBUG` est désactivé : PHP n’affiche pas les erreurs au visiteur et les écrit dans le journal configuré par l’hébergement.
 - Le quota cumulé par compte est de 100 Go par défaut (`USER_STORAGE_QUOTA`) ; l’écran d’envoi affiche l’espace consommé et restant. Les transferts actifs réservent leur taille avant la réception du premier bloc. Une reprise est conservée 24 heures; après rechargement, il faut sélectionner à nouveau le même fichier. Chaque bloc a un SHA-256 vérifié côté serveur, et les blocs repris sont comparés au fichier local. À la réception du dernier morceau, les fichiers jusqu’à `UPLOAD_SYNC_FINALIZE_MAX_SIZE` (16 Mio par défaut) sont finalisés immédiatement dans la requête ; les fichiers plus grands lancent immédiatement un worker PHP CLI détaché. Le binaire est configurable dans `PHP_CLI_BINARY` et vérifié comme CLI avant lancement. Les transferts en échec temporaire restent conservés et sont réessayés avec délai. Les erreurs de schéma sont détectées avant d’accepter les morceaux, et `php/maintenance/finalize_uploads.php` contourne les politiques HTTP en CLI. Vérifiez le schéma après migration avec `php84 bin/check_schema.php`.
 
-Le cron ne sert que de filet de sécurité : il relance les transferts en attente ou dont le worker s’est arrêté, et purge les données expirées. Sur Alpine, ajoutez ces lignes dans `/etc/crontabs/apache` (remplacez `/usr/bin/php84` si `command -v php84` indique un autre chemin) :
+Un cron n’est pas requis pour finaliser les uploads. Le polling du navigateur relance les transferts en attente. Sur Alpine, vous pouvez planifier uniquement la purge des données expirées dans `/etc/crontabs/apache` (remplacez `/usr/bin/php84` si `command -v php84` indique un autre chemin) :
 
-Le module Fileinfo doit être activé pour PHP dans le serveur web et dans la CLI. Dans `php/.user.ini`, les limites sont réglées à 16 Mo pour `post_max_size` et `upload_max_filesize`, et à 64 Mo pour `memory_limit`; adaptez la configuration PHP-FPM ou mod_php si ce fichier n’est pas chargé par votre SAPI. Le proxy doit autoriser les requêtes de 16 Mo. `CHUNK_SIZE` est fixé à 8 Mio; l’interface et l’API limitent à trois morceaux en cours par fichier et deux fichiers simultanés par compte, soit six requêtes de 8 Mio au plus en vol par compte.
+Intl doit être activé pour PHP dans le serveur web et dans la CLI afin de garantir la normalisation NFC des noms Unicode. Fileinfo est facultatif : sans détection, le MIME enregistré vaut `application/octet-stream` et les uploads continuent, mais les aperçus sont refusés faute de MIME fiable. Dans `php/.user.ini`, les limites sont réglées à 16 Mo pour `post_max_size` et `upload_max_filesize`, et à 64 Mo pour `memory_limit`; adaptez la configuration PHP-FPM ou mod_php si ce fichier n’est pas chargé par votre SAPI. Le proxy doit autoriser les requêtes de 16 Mo. `CHUNK_SIZE` est fixé à 8 Mio; l’interface et l’API limitent à trois morceaux en cours par fichier et deux fichiers simultanés par compte, soit six requêtes de 8 Mio au plus en vol par compte.
 
 ~~~cron
-* * * * * /usr/bin/php84 /var/www/clouddrop/php/maintenance/finalize_uploads.php >> /var/log/clouddrop-upload-finalizer.log 2>&1
 */5 * * * * /usr/bin/php84 /var/www/clouddrop/php/maintenance/purge_uploads.php >> /var/log/clouddrop-upload-finalizer.log 2>&1
 ~~~
 
-Les fichiers stockés sont chiffrés, hors webroot et jamais servis directement. Les aperçus sont limités aux types sûrs; les téléchargements authentifiés et par lien utilisent le MIME validé en base, diffusent en flux et prennent en charge Range.
+Les fichiers stockés sont chiffrés, hors webroot et jamais servis directement. Les réponses de téléchargement ne réutilisent jamais le MIME de la base. `UPLOAD_MIN_FREE_BYTES` garde au moins 1 Gio libre par défaut sur les volumes temporaires et de stockage final avant de réserver un nouvel upload.
 - Apache refuse explicitement l’accès HTTP à `config/`, `includes/`, `bin/`, `tests/` et `uploads/`. Si vous utilisez Nginx, reproduisez ce refus dans le vhost : `location ~ ^/(?:config|includes|bin|tests|uploads)(?:/|$) { deny all; return 404; }`.
 - Bootstrap et Bootstrap Icons sont épinglés à une version et vérifiés par SRI. La CSP autorise encore les scripts inline hérités du projet ; une politique avec nonce nécessitera une harmonisation ultérieure du JavaScript.
 - Stockez les sauvegardes hors du webroot et testez leur restauration. Les fichiers uploadés et les journaux peuvent contenir des données privées.
@@ -272,10 +275,10 @@ Les contrôles statiques sans dépendance s’exécutent avec :
 node --test tests/static-contracts.test.mjs
 ~~~
 
-Les tests de validation MIME nécessitent Fileinfo :
+Les tests de politique nécessitent l’extension Intl pour vérifier la normalisation NFC :
 
 ~~~bash
-php tests/upload-policy.test.php
+php84 tests/upload-policy.test.php
 ~~~
 
 Les tests visuels doivent être effectués sur une instance PHP de test, en clair et en sombre :
@@ -290,7 +293,7 @@ Les tests visuels doivent être effectués sur une instance PHP de test, en clai
 - [ ] Essayer de bannir ou supprimer `Dono0530` par l’interface et par une requête forgée ; vérifier que le serveur refuse.
 - [ ] Créer un dossier, le partager avec un autre compte en lecture, puis en écriture ; tester les sous-dossiers, la visibilité des fichiers privés, l’ajout, le renommage, le déplacement, la suppression, le changement de droits, la révocation et l’action « Quitter ».
 - [ ] Vérifier qu’un compte sans partage ne peut ni ouvrir un dossier ni récupérer un fichier privé en modifiant l’URL ou l’identifiant.
-- [ ] Téléverser des fichiers autorisés et un fichier à extension dangereuse ; vérifier la limite de deux transferts, la réservation du quota de 100 Go et la reprise/erreur d’un transfert interrompu.
+- [ ] Téléverser des fichiers `.php`, `.sh`, `.exe`, `.html` et `.svg` sans les exécuter ; vérifier le téléchargement forcé, l’absence d’aperçu HTML/SVG, la limite de deux transferts, la réservation du quota et la reprise après interruption.
 - [ ] Vérifier l’aperçu, le téléchargement, les liens de partage, leurs mots de passe, leur expiration, leur quota et leur révocation.
 - [ ] Bloquer puis réactiver les uploads et downloads depuis l’administration ; vérifier que les pages et endpoints affichent le bon refus.
 - [ ] Vérifier le nettoyage après expiration avec `php/maintenance/purge_uploads.php`, les logs, les permissions Cloudflare et l’impossibilité d’ouvrir directement `uploads/`, `config/`, `includes/`, `bin/`, `tests/` et `.git/`.

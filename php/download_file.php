@@ -3,7 +3,8 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/FileStream.php';
-require_once __DIR__ . '/../includes/UploadPolicy.php';
+require_once __DIR__ . '/../includes/FileDownloadHeaders.php';
+require_once __DIR__ . '/../includes/DownloadConfirmation.php';
 
 if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     header('Allow: GET, HEAD');
@@ -29,8 +30,17 @@ if (!$file || !$fm->canAccessFile(
     render_error_page(404);
 }
 
+$downloadUserId = Auth::isLoggedIn() ? (int)$_SESSION['user_id'] : 0;
+if (($file['risk_level'] ?? 'normal') === 'elevated' && (int)$file['user_id'] !== $downloadUserId) {
+    $confirmation = is_string($_GET['confirm'] ?? null) ? $_GET['confirm'] : '';
+    $scope = (string)(int)$file['id'];
+    if (!DownloadConfirmation::valid($confirmation, 'file', $scope)) {
+        header('Location: /php/confirm_download.php?id=' . (int)$file['id'], true, 303);
+        exit;
+    }
+}
+
 $extension = strtolower((string)$file['file_extension']);
-if (UploadPolicy::isForbiddenExtension($extension)) render_error_page(403);
 try {
     $realPath = FileStream::resolvePath($file);
     $fileSize = FileStream::plainSize($file, $realPath);
@@ -71,18 +81,10 @@ if ($rangeHeader !== '') {
     header('Content-Range: bytes ' . $start . '-' . $end . '/' . $fileSize);
 }
 
-$displayName = str_replace(["\\r", "\\n", "\\0"], '', (string)($file['original_name'] ?? basename($realPath)));
-$asciiFileName = preg_replace('/[^A-Za-z0-9._ -]/', '_', $displayName) ?: 'download';
 $length = $fileSize === 0 ? 0 : $end - $start + 1;
-$storedMime = is_string($file['mime_type'] ?? null) && preg_match('~^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$~iD', $file['mime_type'])
-    ? $file['mime_type'] : 'application/octet-stream';
-header('Content-Type: ' . $storedMime);
-header('Content-Disposition: attachment; filename="' . $asciiFileName . '"; filename*=UTF-8' . "''" . rawurlencode($displayName));
+FileDownloadHeaders::send((string)($file['original_name'] ?? basename($realPath)));
 header('Content-Length: ' . $length);
 header('Accept-Ranges: bytes');
-header('Cache-Control: private, no-store');
-header('X-Content-Type-Options: nosniff');
-header('Cross-Origin-Resource-Policy: same-origin');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
 try {

@@ -14,13 +14,14 @@ if (!preg_match('/^[a-f0-9]{64}$/i', $token)) render_error_page(404);
 $fm = new FileManager();
 $share = $fm->getShareByToken($token);
 if (!$share) render_error_page(404);
+if (SiteControl::settings()['block_elevated_share_links'] === '1' && ($share['risk_level'] ?? 'normal') === 'elevated') render_error_page(404);
 if (!empty($share['password_hash'])
     && (int)($_SESSION['share_link_access'][(int)$share['id']] ?? 0) <= time()) {
     render_error_page(403);
 }
 
 $extension = strtolower((string)$share['file_extension']);
-$mime = UploadPolicy::previewMime($extension);
+$mime = UploadPolicy::previewMime($extension, (string)($share['mime_type'] ?? ''));
 if ($mime === null) render_error_page(403);
 
 try {

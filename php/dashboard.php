@@ -108,21 +108,24 @@ if ($search) {
                                             <div class="file-name">
                                                 <span class="icon"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
                                                 <?= Ui::escape($file['original_name']) ?>
+                                                <?php if (($file['risk_level'] ?? 'normal') === 'elevated'): ?><span class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</span><?php endif; ?>
+                                                <span class="file-not-analyzed">Non analysé</span>
                                                 <?php if (empty($file['storage_available'])): ?>
                                                     <span class="badge-modern badge-warning file-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Indisponible</span>
                                                 <?php endif; ?>
+                                                <?php if (preg_match('/^[a-f0-9]{64}$/D', (string)($file['sha256'] ?? ''))): ?><details class="file-hash-details"><summary>SHA-256</summary><code><?= Ui::escape((string)$file['sha256']) ?></code></details><?php endif; ?>
                                             </div>
                                         </td>
                                         <td><?= FileManager::formatBytes($file['file_size']) ?></td>
                                         <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                         <td>
                                             <div class="d-flex gap-1">
-                                                <?php if (!empty($file['storage_available']) && $fm->isPreviewable($file['file_extension'])): ?>
+                                                <?php if (!empty($file['storage_available']) && $fm->isPreviewable($file['file_extension'], $file['mime_type'] ?? null)): ?>
                                                 <a href="/php/preview.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
                                                 <?php endif; ?>
                                                 <?php if (!empty($file['storage_available'])): ?>
                                                     <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
-                                                    <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"><i class="bi bi-share"></i></button>
+                                                    <button class="btn-modern btn-outline-modern btn-sm" title="Partager" onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>, <?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'true' : 'false' ?>)"><i class="bi bi-share"></i></button>
                                                 <?php endif; ?>
                                                 <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer" style="display:inline;">
                                                     <?= Auth::csrfField() ?>
@@ -203,6 +206,7 @@ if ($search) {
             </div>
             <div class="modal-body">
                 <p id="shareFileName" style="font-weight:500;"></p>
+                <p id="shareRiskWarning" class="alert-modern alert-warning-modern" hidden>Ce fichier n’a pas été analysé. En créant le lien, tu assumes la responsabilité de sa diffusion.</p>
                 <div class="share-expiry-picker" data-share-expiry-picker>
                     <div class="share-expiry-mode" aria-label="Type d'expiration">
                         <button type="button" data-expiry-mode="preset"><i class="bi bi-lightning-charge"></i> Durées rapides</button>
@@ -246,13 +250,16 @@ if ($search) {
 <script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
 <script>
 let shareFileId = 0;
+let shareFileIsElevated = false;
 function formatLocalDateTimeInput(date) {
     const pad = value => String(value).padStart(2, '0');
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
 }
-function shareFile(id, name) {
+function shareFile(id, name, isElevated = false) {
     shareFileId = id;
+    shareFileIsElevated = Boolean(isElevated);
     document.getElementById('shareFileName').textContent = name;
+    document.getElementById('shareRiskWarning').hidden = !shareFileIsElevated;
     document.getElementById('shareResult').style.display = 'none';
     document.getElementById('shareBtn').disabled = false;
     const customExpiry = document.getElementById('shareCustomExpiry');
@@ -266,6 +273,7 @@ function shareFile(id, name) {
     new bootstrap.Modal(document.getElementById('shareModal')).show();
 }
 async function createShare() {
+    if (shareFileIsElevated && !window.confirm('Ce fichier n’a pas été analysé. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?')) return;
     const btn = document.getElementById('shareBtn');
     btn.disabled = true;
     const fd = new FormData();

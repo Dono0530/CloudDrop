@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
+require_once __DIR__ . '/../includes/UploadPolicy.php';
 
 $fm = new FileManager();
 $token = is_string($_GET['token'] ?? null) ? $_GET['token'] : '';
@@ -11,6 +12,8 @@ $share = $fm->getShareByToken($token);
 $expired = !$share;
 $unlockError = '';
 if (!$share) $share = $fm->getShareByTokenForDisplay($token);
+if (!$expired && $share && SiteControl::settings()['block_elevated_share_links'] === '1'
+    && ($share['risk_level'] ?? 'normal') === 'elevated') render_error_page(404);
 
 if (!$expired && !empty($share['password_hash']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['action'] ?? '') !== 'unlock_share'
@@ -36,13 +39,16 @@ if (!$expired && !empty($share['password_hash']) && $_SERVER['REQUEST_METHOD'] =
 $passwordProtected = !$expired && !empty($share['password_hash']);
 $shareUnlocked = !$passwordProtected
     || (int)($_SESSION['share_link_access'][(int)$share['id']] ?? 0) > time();
-$canPreviewExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'mp4', 'webm', 'ogg', 'mp3', 'wav', 'pdf', 'txt', 'json', 'xml', 'csv', 'md', 'html', 'css', 'js'];
-$canPreviewShare = !$expired && in_array(strtolower((string)$share['file_extension']), $canPreviewExtensions, true);
 $previewExtension = strtolower((string)($share['file_extension'] ?? ''));
+$previewMime = !$expired ? UploadPolicy::previewMime($previewExtension, (string)($share['mime_type'] ?? '')) : null;
+$canPreviewShare = !$expired && $previewMime !== null;
 $previewUrl = '/php/share_preview.php?token=' . rawurlencode($token);
-$previewIsImage = in_array($previewExtension, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'], true);
-$previewIsVideo = in_array($previewExtension, ['mp4', 'webm', 'ogg'], true);
-$previewIsAudio = in_array($previewExtension, ['mp3', 'wav'], true);
+$previewIsImage = is_string($previewMime) && str_starts_with($previewMime, 'image/');
+$previewIsVideo = is_string($previewMime) && str_starts_with($previewMime, 'video/');
+$previewIsAudio = is_string($previewMime) && str_starts_with($previewMime, 'audio/');
+$shareDownloadUrl = ($share['risk_level'] ?? 'normal') === 'elevated'
+    ? '/php/confirm_download.php?share=' . rawurlencode($token)
+    : '/php/actions.php?share=' . rawurlencode($token);
 $downloadLimitReached = !$expired && $share['download_limit'] !== null
     && (int)$share['download_count'] >= (int)$share['download_limit'];
 ?>
@@ -93,6 +99,10 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                 <div class="share-file-info">
                     <div class="share-file-icon"><?= FileManager::getFileIcon($share['file_extension']) ?></div>
                     <h2 class="share-filename"><?= Ui::escape($share['original_name']) ?></h2>
+                    <?php if (($share['risk_level'] ?? 'normal') === 'elevated'): ?>
+                        <div class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</div>
+                    <?php endif; ?>
+                    <p class="file-not-analyzed"><i class="bi bi-info-circle" aria-hidden="true"></i> Non analysé : CloudDrop ne garantit pas que ce fichier est sûr.</p>
                     <div class="share-file-meta">
                         <span><i class="bi bi-hdd-fill"></i> <?= FileManager::formatBytes($share['file_size']) ?></span>
                         <span><i class="bi bi-person-fill"></i> Partagé par <strong><?= Ui::escape($share['owner_name']) ?></strong></span>
@@ -108,7 +118,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                 <?php if ($downloadLimitReached): ?>
                     <div class="alert-modern alert-warning-modern">La limite de téléchargements est atteinte.</div>
                 <?php else: ?>
-                    <a href="/php/actions.php?share=<?= rawurlencode($token) ?>" class="btn-modern btn-primary-modern btn-lg w-100 share-download-btn">
+                    <a href="<?= Ui::escape($shareDownloadUrl) ?>" class="btn-modern btn-primary-modern btn-lg w-100 share-download-btn">
                         <i class="bi bi-download"></i> Télécharger le fichier
                     </a>
                 <?php endif; ?>

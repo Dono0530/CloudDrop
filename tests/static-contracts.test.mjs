@@ -19,21 +19,37 @@ test('les fichiers ne peuvent plus être rendus publics par l’application', ()
   assert.match(fileManager, /if \(\$userId === null\) return false;/);
 });
 
-test('la politique d’upload accepte largement sans exposer de format serveur ni de prévisualisation risquée', () => {
+test('la politique accepte tout contenu, valide les noms et limite les aperçus aux formats inertes', () => {
   const policy = source('includes/UploadPolicy.php');
   const upload = source('php/upload_chunk.php');
   const preview = source('php/preview_serve.php');
   const sharedPreview = source('php/share_preview.php');
-  assert.match(policy, /FORBIDDEN_EXTENSIONS/);
-  assert.match(policy, /'exe'/);
-  assert.match(policy, /'apk'/);
+  assert.doesNotMatch(policy, /DEFAULT_ALLOWED_EXTENSIONS|FORBIDDEN_EXTENSIONS|mimeMatchesExtension|extensionAllowed/);
+  assert.match(policy, /Normalizer::normalize\(\$name, \\Normalizer::FORM_C\)/);
+  assert.match(policy, /ELEVATED_EXTENSIONS/);
+  assert.match(policy, /ELEVATED_MIMES/);
+  assert.doesNotMatch(upload, /earlyMimeStatus|validatedMime/);
+  assert.doesNotMatch(source('js/upload.js'), /ALLOWED_EXTENSIONS|allowed_extensions/);
+  assert.doesNotMatch(source('php/upload.php'), /allowed_extensions/);
   assert.match(upload, /UploadPolicy::validateName/);
   assert.match(preview, /UploadPolicy::previewMime/);
   assert.match(sharedPreview, /UploadPolicy::previewMime/);
-  assert.doesNotMatch(policy, /'svg'\s*=>\s*'image\/svg\+xml'/);
-  assert.match(source('includes/FileManager.php'), /if \(in_array\(\$ext, \['mp3','wav','flac'\]\)\) return 'audio'/);
-  assert.doesNotMatch(source('includes/FileManager.php'), /\$ext === 'svg'/);
+  assert.match(policy, /'txt' => \['mime' => 'text\/plain; charset=utf-8'/);
+  assert.doesNotMatch(policy.slice(policy.indexOf('private const PREVIEW_TYPES'), policy.indexOf('private const ELEVATED_EXTENSIONS')), /'html'|'svg'|'xml'|'js'|'xhtml'/);
+  assert.match(source('includes/FileManager.php'), /UploadPolicy::previewMime\(\$ext, \$mimeType\)/);
   assert.match(source('uploads/.htaccess'), /Require all denied/);
+  assert.match(source('.htaccess'), /RewriteRule \^\(\?:config\|includes\|bin\|tests\|uploads\)/);
+});
+
+test('la finalisation ne lance aucun scanner ou programme externe sur le contenu reçu', () => {
+  const uploadPath = [
+    source('php/upload_chunk.php'),
+    source('php/maintenance/finalize_uploads.php'),
+    source('includes/UploadAssembler.php'),
+    source('includes/CryptoManager.php'),
+    source('includes/UploadFinalizer.php'),
+  ].join('\n');
+  assert.doesNotMatch(uploadPath, /clamav|yara|antivirus|malware.?scanner/i);
 });
 
 test('la migration idempotente privatise les anciennes entrées avant de retirer la colonne', () => {
@@ -97,20 +113,22 @@ test('l’accueil applique les mêmes droits de visibilité aux administrateurs'
 test('les filtres de fichiers utilisent une interface dédiée et responsive', () => {
   const files = source('php/download.php');
   const css = source('css/modern.css');
-  assert.match(files, /file-filters-grid/);
+  assert.match(files, /explorer-filter-form/);
+  assert.match(files, /explorer-search/);
   assert.match(files, /fileSort/);
   assert.match(files, /fileExtension/);
   assert.match(files, /file-filter-select/);
   assert.match(files, /js\/file-filters\.js/);
-  assert.match(files, /Réinitialiser/);
-  assert.match(css, /\.file-filters-grid/);
-  assert.match(css, /\.file-filters-card\s*\{[^}]*z-index:\s*10/s);
+  assert.match(files, /explorer-reset/);
+  assert.match(css, /\.explorer-toolbar/);
+  assert.match(css, /\.explorer-sort/);
+  assert.match(css, /\.explorer-type-filter/);
   assert.match(css, /\.file-filter-select/);
   const filterScript = source('js/file-filters.js');
   assert.match(filterScript, /aria-haspopup/);
   assert.match(filterScript, /role', 'listbox'/);
   assert.match(filterScript, /file-filter-select-option/);
-  assert.match(css, /\.file-filter-actions/);
+  assert.match(css, /\.explorer-reset/);
   assert.match(css, /@media \(max-width: 575\.98px\)/);
 });
 
@@ -148,7 +166,9 @@ test('le chiffrement par blocs et le refus d’accès admin sont câblés côté
   assert.match(stream, /CryptoManager::streamRange/);
   const access = manager.slice(manager.indexOf('public function canAccessFile'), manager.indexOf('public function canWriteFile'));
   assert.doesNotMatch(access, /if \(\$isAdmin\) return true/);
-  assert.match(source('admin/views/files.php'), /sans accès aux noms, contenus, aperçus ni téléchargements/i);
+  const adminFiles = source('admin/views/files.php');
+  assert.match(adminFiles, /sans accéder aux contenus privés/i);
+  assert.doesNotMatch(adminFiles, /original_name|FileStream::|FileDownloadHeaders::/);
 });
 
 test('la clé maître de chiffrement est refusée dans le webroot ou avec des droits Unix trop ouverts', () => {
@@ -317,7 +337,7 @@ test('les avatars sont affichés dans les listes connectées et l’upload cible
   assert.match(manager, /u\.avatar_filename as uploader_avatar_filename/);
   assert.match(manager, /u\.id, u\.pseudo, u\.avatar_filename/);
   assert.match(header, /Avatar::render/);
-  assert.match(files, /Uploader ici/);
+  assert.match(files, /Importer un fichier/);
   assert.match(files, /\/php\/upload\.php/);
   assert.match(files, /Avatar::render/);
   assert.match(source('php/dashboard.php'), /Avatar::render/);
@@ -359,22 +379,31 @@ test('un upload interrompu se reprend uniquement par son propriétaire pendant 2
   assert.match(purge, /: 86400/);
 });
 
-test('les uploads sont reçus et finalisés en flux avec un MIME validé en base', () => {
+test('les uploads sont assemblés, hachés et chiffrés en flux sans rejet MIME', () => {
   const chunk = source('php/upload_chunk.php');
   const finalizer = source('php/maintenance/finalize_uploads.php');
   const crypto = source('includes/CryptoManager.php');
-  const uploadPolicy = source('includes/UploadPolicy.php');
   assert.match(chunk, /encryptTemporaryChunkStream/);
-  assert.match(finalizer, /decryptTemporaryChunkStream/);
-  assert.match(finalizer, /UploadPolicy::validatedMime/);
+  assert.match(finalizer, /UploadAssembler::encryptChunks/);
+  assert.match(source('includes/UploadAssembler.php'), /CryptoManager::decryptTemporaryChunkStream/);
+  assert.match(source('includes/UploadAssembler.php'), /CryptoManager::createWriter/);
+  assert.doesNotMatch(finalizer, /__MIME_REJECTED__|validatedMime/);
+  assert.match(source('includes/UploadAssembler.php'), /sha256/);
   assert.match(finalizer, /rename\(\$finalPart, \$finalPath\)/);
-  assert.match(crypto, /function encryptFile/);
+  assert.match(crypto, /class EncryptedFileWriter/);
   assert.match(source('config/schema.sql'), /mime_type VARCHAR\(127\)/);
+  assert.match(source('config/schema.sql'), /risk_level ENUM\('normal', 'elevated'\)/);
+  assert.match(source('config/schema.sql'), /sha256 CHAR\(64\)/);
   assert.match(source('config/migrations/20261207_upload_mime_type.sql'), /ADD COLUMN IF NOT EXISTS mime_type/);
-  assert.match(uploadPolicy, /'rar' => \[[^\]]*'application\/x-rar'/);
+  assert.match(source('config/migrations/20261215_upload_risk_sha.sql'), /information_schema/);
+  assert.match(source('config/migrations/20261215_upload_risk_sha.sql'), /UPDATE files SET risk_level = 'elevated'/);
+  assert.match(source('config/config.example.php'), /UPLOAD_MIN_FREE_BYTES/);
+  assert.match(source('php/upload_chunk.php'), /disk_free_space\(TEMP_DIR\)/);
+  assert.match(source('php/upload_chunk.php'), /\$minimumFree/);
+  assert.match(source('includes/UploadAssembler.php'), /application\/octet-stream/);
 });
 
-test('la finalisation démarre dès le dernier morceau et garde un cron de secours', () => {
+test('la finalisation démarre dès le dernier morceau et le polling relance un worker détaché', () => {
   const chunk = source('php/upload_chunk.php');
   const progress = source('php/upload_progress.php');
   const dispatcher = source('includes/UploadFinalizer.php');
@@ -382,12 +411,14 @@ test('la finalisation démarre dès le dernier morceau et garde un cron de secou
   const init = source('config/init.php');
   assert.match(chunk, /UploadFinalizer::dispatch\(\$userId, \$fileId, \$fileSize\)/);
   assert.match(progress, /UploadFinalizer::dispatch\(\$userId, \$fileId/);
+  assert.match(source('js/upload.js'), /PROGRESS_ENDPOINT/);
   assert.match(dispatcher, /UPLOAD_SYNC_FINALIZE_MAX_SIZE/);
   assert.match(dispatcher, /PHP_CLI_BINARY/);
   assert.match(dispatcher, /PHP_SAPI/);
   assert.match(dispatcher, /function_exists\('proc_open'\)/);
   assert.match(dispatcher, /function_exists\('exec'\)/);
   assert.match(worker, /CLOUDDROP_INTERNAL_FINALIZER/);
+  assert.ok(worker.indexOf("define('CLOUDDROP_INTERNAL_FINALIZER'") < worker.indexOf("require_once __DIR__ . '/../../config/init.php'"));
   assert.match(worker, /\$paths\['lock'\]/);
   assert.match(init, /if \(PHP_SAPI !== 'cli'\) SiteControl::enforceRequestPolicy\(\)/);
   assert.match(source('config/config.example.php'), /UPLOAD_SYNC_FINALIZE_MAX_SIZE/);
@@ -400,23 +431,72 @@ test('les erreurs temporaires conservent les morceaux et exposent leur état', (
   const upload = source('js/upload.js');
   assert.match(worker, /retry_wait/);
   assert.match(worker, /UPLOAD_FINALIZE_MAX_ATTEMPTS/);
+  const permanentFailureBlock = worker.slice(worker.indexOf('if ($permanent || $exhausted)'));
+  assert.doesNotMatch(permanentFailureBlock, /UploadStorage::removeTransferFiles/);
   assert.match(worker, /UploadFinalizer::userMessage/);
   assert.match(dispatcher, /retry_after/);
   assert.match(dispatcher, /UPLOAD_LOG_FILE/);
   assert.match(progress, /'phase'/);
   assert.match(upload, /FINALIZE_IDLE_TIMEOUT_MS/);
-  assert.match(upload, /Les morceaux sont conservés/);
+  assert.match(upload, /Les morceaux sont conservés pendant 24 h/);
+  assert.doesNotMatch(upload, /data\.state === 'failed'[\s\S]{0,240}forgetResumeTransfer/);
+  assert.doesNotMatch(upload, /Date\.now\(\) - lastServerActivity[\s\S]{0,400}_cleanupRemote/);
 });
 
-test('le schéma requis est vérifié avant réception et migration MIME relançable', () => {
+test('le schéma requis vérifie MIME, niveau de risque et empreinte', () => {
   const schema = source('includes/UploadSchema.php');
   const chunk = source('php/upload_chunk.php');
   const migration = source('config/migrations/20261207_upload_mime_type.sql');
   assert.match(chunk, /UploadSchema::assertReady\(\)/);
   assert.match(schema, /information_schema\.COLUMNS/);
   assert.match(schema, /files\.mime_type/);
+  assert.match(schema, /files\.risk_level/);
+  assert.match(schema, /files\.sha256/);
   assert.match(source('bin/check_schema.php'), /UploadSchema::assertReady/);
   assert.match(migration, /ADD COLUMN IF NOT EXISTS mime_type/);
+  assert.match(source('config/migrations/20261215_upload_risk_sha.sql'), /ADD COLUMN sha256 CHAR\(64\)/);
+});
+
+test('les téléchargements de blobs sont neutres et les aperçus vérifient MIME et extension', () => {
+  const headers = source('includes/FileDownloadHeaders.php');
+  const download = source('php/download_file.php');
+  const sharedDownload = source('php/actions.php');
+  const preview = source('php/preview_serve.php');
+  const sharedPreview = source('php/share_preview.php');
+  for (const controller of [download, sharedDownload]) {
+    assert.match(controller, /FileDownloadHeaders::send/);
+    assert.doesNotMatch(controller, /header\('Content-Type: '\s*\.\s*\$.*mime|mime_type.*Content-Type/i);
+    assert.doesNotMatch(controller, /isForbiddenExtension/);
+  }
+  assert.match(headers, /Content-Type: application\/octet-stream/);
+  assert.match(headers, /Content-Disposition: attachment/);
+  assert.match(headers, /filename="/);
+  assert.match(headers, /filename\*=UTF-8/);
+  assert.match(headers, /X-Content-Type-Options: nosniff/);
+  assert.match(headers, /Content-Security-Policy: sandbox; default-src 'none'/);
+  assert.match(headers, /Cross-Origin-Resource-Policy: same-origin/);
+  assert.match(headers, /Cache-Control: private, no-store/);
+  assert.match(preview, /previewMime\(\$extension, \(string\)\(\$file\['mime_type'\]/);
+  assert.match(sharedPreview, /previewMime\(\$extension, \(string\)\(\$share\['mime_type'\]/);
+  assert.match(preview, /Content-Security-Policy: sandbox; default-src 'none'/);
+});
+
+test('les fichiers à risque demandent confirmation et les liens peuvent être interdits par réglage admin', () => {
+  const confirmation = source('includes/DownloadConfirmation.php');
+  const endpoint = source('php/confirm_download.php');
+  const fileDownload = source('php/download_file.php');
+  const shareDownload = source('php/actions.php');
+  const siteControl = source('includes/SiteControl.php');
+  const adminSettings = source('admin/views/settings.php');
+  assert.match(confirmation, /expires_at' => time\(\) \+ 300/);
+  assert.match(endpoint, /Auth::validateCsrf/);
+  assert.match(fileDownload, /DownloadConfirmation::valid/);
+  assert.match(shareDownload, /DownloadConfirmation::valid/);
+  assert.match(siteControl, /'block_elevated_share_links' => '0'/);
+  assert.match(adminSettings, /block_elevated_share_links/);
+  assert.match(source('php/share.php'), /Non analysé/);
+  assert.match(source('php/dashboard.php'), /shareRiskWarning/);
+  assert.match(source('php/download.php'), /shareRiskWarning/);
 });
 
 test('les fichiers absents sont signalés sans suppression automatique', () => {

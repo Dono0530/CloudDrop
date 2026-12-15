@@ -304,8 +304,10 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                     <?php endif; ?>
                                                     <span class="explorer-item-detail">
                                                         <?php if (!$available): ?><span class="explorer-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Fichier indisponible</span>
-                                                        <?php else: ?>Ajouté le <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y à H:i') ?><?php endif; ?>
+                                                        <?php else: ?>Ajouté le <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y à H:i') ?> · Non analysé<?php endif; ?>
+                                                        <?php if (($file['risk_level'] ?? 'normal') === 'elevated'): ?><span class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</span><?php endif; ?>
                                                     </span>
+                                                    <?php if (preg_match('/^[a-f0-9]{64}$/D', (string)($file['sha256'] ?? ''))): ?><details class="file-hash-details"><summary>SHA-256</summary><code><?= Ui::escape((string)$file['sha256']) ?></code></details><?php endif; ?>
                                                 </div>
                                             </div>
                                         </td>
@@ -320,7 +322,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                         <td data-label="Date"><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                         <td data-label="Actions">
                                             <div class="explorer-row-actions">
-                                                <?php if ($available && $fm->isPreviewable($file['file_extension'])): ?>
+                                                <?php if ($available && $fm->isPreviewable($file['file_extension'], $file['mime_type'] ?? null)): ?>
                                                     <a href="/php/preview.php?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Aperçu" aria-label="Prévisualiser <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-eye" aria-hidden="true"></i></a>
                                                 <?php endif; ?>
                                                 <?php if ($available): ?>
@@ -328,7 +330,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                 <?php endif; ?>
                                                 <?php if ($available && $canManageFile): ?>
                                                     <button type="button" class="explorer-icon-button" title="Créer un lien de partage"
-                                                        onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>)"
+                                                        onclick="shareFile(<?= (int)$file['id'] ?>, <?= htmlspecialchars(json_encode((string)$file['original_name'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8') ?>, <?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'true' : 'false' ?>)"
                                                         aria-label="Partager <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-share" aria-hidden="true"></i></button>
                                                 <?php endif; ?>
                                                 <?php if ($available && $canWriteFile): ?>
@@ -521,6 +523,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
             </div>
             <div class="modal-body">
                 <p id="shareFileName" style="font-weight:500;"></p>
+                <p id="shareRiskWarning" class="alert-modern alert-warning-modern" hidden>Ce fichier n’a pas été analysé. En créant le lien, tu assumes la responsabilité de sa diffusion.</p>
                 <div class="share-expiry-picker" data-share-expiry-picker>
                     <div class="share-expiry-mode" aria-label="Type d'expiration">
                         <button type="button" data-expiry-mode="preset"><i class="bi bi-lightning-charge"></i> Durées rapides</button>
@@ -715,13 +718,16 @@ function openMoveModal(fileId, fileName) {
 }
 
 let shareFileId = 0;
+let shareFileIsElevated = false;
 function formatLocalDateTimeInput(date) {
     const pad = value => String(value).padStart(2, '0');
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
 }
-function shareFile(id, name) {
+function shareFile(id, name, isElevated = false) {
     shareFileId = id;
+    shareFileIsElevated = Boolean(isElevated);
     document.getElementById('shareFileName').textContent = name;
+    document.getElementById('shareRiskWarning').hidden = !shareFileIsElevated;
     document.getElementById('shareResult').style.display = 'none';
     document.getElementById('shareBtn').disabled = false;
     const customExpiry = document.getElementById('shareCustomExpiry');
@@ -735,6 +741,7 @@ function shareFile(id, name) {
     new bootstrap.Modal(document.getElementById('shareModal')).show();
 }
 async function createShare() {
+    if (shareFileIsElevated && !window.confirm('Ce fichier n’a pas été analysé. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?')) return;
     const btn = document.getElementById('shareBtn');
     btn.disabled = true;
     const fd = new FormData();

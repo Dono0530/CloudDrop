@@ -7,7 +7,8 @@ require_once __DIR__ . '/../includes/Auth.php';
 
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/FileStream.php';
-require_once __DIR__ . '/../includes/UploadPolicy.php';
+require_once __DIR__ . '/../includes/FileDownloadHeaders.php';
+require_once __DIR__ . '/../includes/DownloadConfirmation.php';
 $fm = new FileManager();
 
 // Téléchargement public par lien avec prise en charge des reprises Range.
@@ -22,10 +23,19 @@ if (isset($_GET['share'])) {
 
     $file = $fm->getFileById((int)$share['file_id']);
     if (!$file) render_error_page(404);
+    if (SiteControl::settings()['block_elevated_share_links'] === '1' && ($file['risk_level'] ?? 'normal') === 'elevated') render_error_page(404);
 
     if (!empty($share['password_hash'])
         && (int)($_SESSION['share_link_access'][(int)$share['id']] ?? 0) <= time()) {
         render_error_page(403);
+    }
+
+    $isOwner = Auth::isLoggedIn() && (int)$file['user_id'] === (int)$_SESSION['user_id'];
+    $confirmation = is_string($_GET['confirm'] ?? null) ? $_GET['confirm'] : '';
+    if (($file['risk_level'] ?? 'normal') === 'elevated' && !$isOwner
+        && !DownloadConfirmation::valid($confirmation, 'share', $token)) {
+        header('Location: /php/confirm_download.php?share=' . rawurlencode($token), true, 303);
+        exit;
     }
 
     try {
@@ -34,8 +44,6 @@ if (isset($_GET['share'])) {
     } catch (Throwable) {
         render_error_page(404);
     }
-    $extension = strtolower((string)$file['file_extension']);
-    if (UploadPolicy::isForbiddenExtension($extension)) render_error_page(403);
     $startByte = 0;
     $endByte = max(0, $fileSize - 1);
     $status = 200;
@@ -84,7 +92,11 @@ if (isset($_GET['share'])) {
         $attempts[$downloadId] = ['counted' => false, 'completed' => false, 'expires_at' => time() + 86400];
         if (count($attempts) > 8) $attempts = array_slice($attempts, -8, null, true);
         $_SESSION['share_download_attempts'][$shareId] = $attempts;
-        $redirect = '/php/actions.php?' . http_build_query(['share' => $token, 'dl' => $downloadId]);
+        $redirect = '/php/actions.php?' . http_build_query(array_filter([
+            'share' => $token,
+            'dl' => $downloadId,
+            'confirm' => $confirmation !== '' ? $confirmation : null,
+        ], static fn($value): bool => $value !== null));
         header('Cache-Control: no-store');
         header('Location: ' . $redirect, true, 307);
         exit;
@@ -104,22 +116,14 @@ if (isset($_GET['share'])) {
     $attempt['expires_at'] = time() + 86400;
     $_SESSION['share_download_attempts'][$shareId][$downloadId] = $attempt;
 
-    $displayName = str_replace(["\\r", "\\n", "\\0"], '', (string)$file['original_name']);
-    $asciiFileName = preg_replace('/[^A-Za-z0-9._ -]/', '_', $displayName) ?: 'download';
     $length = $fileSize === 0 ? 0 : $endByte - $startByte + 1;
     if ($status === 206) {
         http_response_code(206);
         header('Content-Range: bytes ' . $startByte . '-' . $endByte . '/' . $fileSize);
     }
-    $storedMime = is_string($file['mime_type'] ?? null) && preg_match('~^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$~iD', $file['mime_type'])
-        ? $file['mime_type'] : 'application/octet-stream';
-    header('Content-Type: ' . $storedMime);
-    header('Content-Disposition: attachment; filename="' . $asciiFileName . '"; filename*=UTF-8' . "''" . rawurlencode($displayName));
+    FileDownloadHeaders::send((string)$file['original_name']);
     header('Content-Length: ' . $length);
     header('Accept-Ranges: bytes');
-    header('Cache-Control: private, no-store');
-    header('X-Content-Type-Options: nosniff');
-    header('Cross-Origin-Resource-Policy: same-origin');
 
     $sent = false;
     try {

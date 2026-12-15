@@ -22,7 +22,7 @@ if (!$file || !$fm->canAccessFile(
 }
 
 $ext = strtolower($file['file_extension']);
-$type = FileManager::getPreviewType($ext);
+$type = FileManager::getPreviewType($ext, (string)($file['mime_type'] ?? ''));
 
 if ($type === 'none') { header('Location: /php/download_file.php?id=' . $fileId); exit; }
 
@@ -64,6 +64,9 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
         <div>
             <h1 style="font-size:1.3rem;"><?= FileManager::getFileIcon($ext) ?> <?= Ui::escape($file['original_name']) ?></h1>
             <p><?= FileManager::formatBytes($file['file_size']) ?> · Uploadé par <?= Ui::escape($file['uploader_name']) ?> · <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></p>
+            <?php if (($file['risk_level'] ?? 'normal') === 'elevated'): ?><div class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</div><?php endif; ?>
+            <p class="file-not-analyzed"><i class="bi bi-info-circle" aria-hidden="true"></i> Non analysé : CloudDrop ne garantit pas que ce fichier est sûr.</p>
+            <?php if (preg_match('/^[a-f0-9]{64}$/D', (string)($file['sha256'] ?? ''))): ?><p class="file-hash"><strong>SHA-256</strong> <code><?= Ui::escape((string)$file['sha256']) ?></code></p><?php endif; ?>
         </div>
         <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-primary-modern"><i class="bi bi-download"></i> Télécharger</a>
     </div>

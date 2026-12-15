@@ -174,6 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'maintenance_mode' => ($_POST['maintenance_mode'] ?? '0') === '1',
                     'uploads_disabled' => ($_POST['uploads_disabled'] ?? '0') === '1',
                     'downloads_disabled' => ($_POST['downloads_disabled'] ?? '0') === '1',
+                    'block_elevated_share_links' => ($_POST['block_elevated_share_links'] ?? '0') === '1',
                     'maintenance_message' => (string)($_POST['maintenance_message'] ?? ''),
                 ]);
                 Database::getInstance()->execute(

@@ -51,14 +51,14 @@ Limites assumées : le chiffrement serveur ne protège pas contre un accès root
 
 Les contrôles d’accès aux fichiers et dossiers, les droits de partage lecture/écriture, la protection du superadmin, les sessions, les formulaires CSRF, les téléversements par morceaux, les aperçus et les liens de partage ont été relus. Aucun accès public direct au stockage n’est prévu : les règles Apache bloquent `uploads/`, et les contrôleurs vérifient les droits et les chemins avant de servir un fichier.
 
-Les contrôles d’accès anonymes aux fichiers ont été retirés : seuls un compte autorisé, un partage de dossier ou un jeton de lien valide permettent l’accès. La migration transforme les valeurs publiques existantes en valeurs privées avant de supprimer la colonne. Elle n’a pas été exécutée sur la base de production. L’exécution PHP/MySQL et les tests visuels post-correction restent à faire dans un environnement de test : PHP CLI, MySQL et un serveur local ne sont pas disponibles ici.
+Les contrôles d’accès anonymes aux fichiers ont été retirés : seuls un compte autorisé, un partage de dossier ou un jeton de lien valide permettent l’accès. La migration de confidentialité n’a pas été exécutée sur la base de production. Les contrôles PHP et statiques de la présente révision sont documentés dans l’addendum ; l’application réelle des migrations, la validation MySQL et les tests visuels restent à effectuer sur l’instance de déploiement.
 
 ## Points repérés et corrections
 
 | Niveau | Fichier(s) | Risque constaté | Correction |
 | --- | --- | --- | --- |
 | Élevée — corrigé | `includes/SiteControl.php:124-139` | Un compte administrateur banni pouvait garder ses privilèges dans sa session, car les bans étaient ignorés pour tous les administrateurs. | Le contrôle de ban s’applique désormais aux utilisateurs et administrateurs ; seul le compte `Dono0530` est exempté ; tout autre rôle `superadmin` en base est rétrogradé côté session. Le rôle est relu en base à chaque requête. |
-| Moyenne — corrigé | `includes/UploadPolicy.php:83-109`, `php/upload_chunk.php:57-65, 203-208` | Les noms sans extension pouvaient contourner la liste d’extensions et accepter un type MIME inconnu. | Une extension autorisée est maintenant requise ; l’assemblage vérifie le MIME réel avec Fileinfo et refuse les incohérences. Les fichiers restent servis en pièce jointe lorsque leur type n’est pas prévu pour l’aperçu. |
+| Politique remplacée (15/12/2026) | `includes/UploadPolicy.php`, `php/upload_chunk.php`, `php/maintenance/finalize_uploads.php` | L’ancienne validation par liste blanche MIME/extension empêchait les blobs opaques et n’apportait pas une garantie de sûreté. | Tous les types sont désormais acceptés après validation stricte du nom. Le MIME est indicatif, le contenu est chiffré sans exécution, les téléchargements sont neutralisés et les aperçus suivent une liste blanche distincte. Les fichiers à risque reçoivent un avertissement explicite ; voir l’addendum ci-dessous. |
 | Moyenne — corrigé | `php/dashboard.php:183-187`, `auth/login.php:95` | Une valeur de journal ou de configuration affichée sans échappement pouvait injecter du HTML si la base ou la configuration contenait une valeur hostile. | Les actions de journal sont limitées pour leur classe CSS et échappées à l’affichage ; la clé Turnstile est échappée dans son attribut HTML. |
 | Moyenne — corrigé | Pages HTML, Bootstrap et Bootstrap Icons | Les ressources CDN n’étaient pas protégées contre une modification du contenu fourni par le CDN. | Versions épinglées et attributs SRI ajoutés aux feuilles CSS et au JavaScript Bootstrap. |
 | Faible — corrigé | `includes/Auth.php` | Un champ CSRF ou Turnstile envoyé sous forme de tableau pouvait provoquer une erreur PHP au lieu d’un refus propre. | Les fonctions rejettent les types inattendus sans erreur fatale ; les jetons Turnstile trop longs sont refusés. |
@@ -79,6 +79,26 @@ Les contrôles d’accès anonymes aux fichiers ont été retirés : seuls un co
 - Les permissions du compte MySQL, le pare-feu qui protège l’adresse IP d’origine, les limites disque de l’hébergeur et la sauvegarde/restauration ne peuvent pas être vérifiés depuis le dépôt.
 - Aucune limite de stockage globale de l’instance n’est ajoutée : il faut aussi surveiller l’espace disque du serveur. Le quota par compte de 100 Go peut être ajusté dans la configuration.
 
+## Addendum — blobs opaques et avertissements de risque (15 décembre 2026)
+
+Cette politique remplace les anciennes conclusions de cette revue sur la liste blanche d’extensions et le refus MIME. Elle s’applique à la branche `dev`.
+
+### Modèle de menace et contrôles
+
+- Tout upload est traité comme un blob opaque. Le serveur ne l’exécute pas, ne l’extrait pas, ne le décompresse pas et n’en parse pas le contenu. Fileinfo ne lit que les octets de tête pour fournir une métadonnée indicative ; une erreur de détection ou `application/octet-stream` ne rejette pas le fichier.
+- Le stockage reste aléatoire, chiffré AES-256-GCM et hors du webroot. Les `.htaccess` racine et `uploads/` refusent l’accès HTTP direct ; les avatars conservent leur validation d’image dédiée.
+- Les téléchargements privés et par lien utilisent toujours `application/octet-stream`, `attachment`, `nosniff`, CSP sandbox, CORP same-origin et `private, no-store`. Les aperçus exigent un couple MIME/extension cohérent et sont limités aux images raster, PDF, audio/vidéo courants et texte brut. HTML, SVG, XML, JS et XHTML ne sont pas prévisualisés.
+- `risk_level` est une indication heuristique fondée sur le nom et le MIME détecté. Elle couvre scripts, exécutables, archives, macros Office, installateurs, raccourcis et formats actifs. Le niveau `normal` ne signifie pas que le fichier est sûr.
+- Les personnes autres que le propriétaire doivent confirmer explicitement le téléchargement d’un fichier `elevated` avec un jeton de session CSRF à durée courte, lié au fichier et réutilisable pour les requêtes Range du même téléchargement. La personne qui crée un lien voit un avertissement de responsabilité. Le réglage admin qui bloque les liens vers ces fichiers est désactivé par défaut. Les administrateurs ne reçoivent ni contenu ni noms privés.
+- L’activité enregistre le niveau de risque sans inclure le nom du fichier. Le SHA-256 du contenu clair est calculé dans le flux d’assemblage/chiffrement et est exposé dans les détails du fichier pour vérifier l’intégrité ; il ne certifie pas l’absence de comportement malveillant.
+- La finalisation démarre après le dernier morceau dans un worker PHP CLI détaché. Le polling du navigateur relance le worker en cas de besoin ; aucun cron de finalisation n’est obligatoire. Les échecs conservent les morceaux et restent récupérables jusqu’à leur annulation ou expiration. Les uploads sont refusés si l’espace libre passe sous `UPLOAD_MIN_FREE_BYTES`, en plus des quotas réservés et limites de transferts.
+
+### Risques résiduels
+
+Les fichiers malveillants ne sont pas détectés par l’application puisqu’aucune analyse automatisée n’est effectuée. Un fichier `normal` peut aussi être trompeur, corrompu ou exploiter une vulnérabilité du logiciel du destinataire. L’émetteur doit avertir les destinataires et le destinataire ne doit ouvrir un fichier signalé que s’il fait confiance à son auteur. Le téléchargement forcé et les avertissements réduisent le risque d’exécution dans l’origine CloudDrop, mais ne rendent pas le contenu sûr après téléchargement.
+
+La migration `config/migrations/20261215_upload_risk_sha.sql` ajoute `risk_level` et `sha256`, reclasse les entrées existantes selon leur extension enregistrée et copie l’empreinte historique disponible. `config/migrate_all.sql` inclut les mêmes changements. Les nouveaux uploads nécessitent PHP Intl pour normaliser les noms Unicode en NFC ; Fileinfo reste une métadonnée facultative.
+
 ## Harmonisations avant / après
 
 | Élément | Avant | Après |
@@ -88,17 +108,14 @@ Les contrôles d’accès anonymes aux fichiers ont été retirés : seuls un co
 | Tableaux admin | Colonnes et actions difficiles à utiliser sur téléphone. | Présentation en cartes sur mobile, tableau défilable sur écran large. |
 | Accès aux dossiers | Pas de partage nominatif lecture/écriture homogène. | Une table et des contrôles serveur dédiés ; les droits s’étendent aux sous-dossiers. |
 | Messages et sorties | Échappement et réponses JSON définis localement. | Échappement et flash centralisés par `Ui`, réponses JSON par `JsonResponse`. |
-| Validation des uploads | Règles d’extensions et MIME dispersées. | Politique centralisée dans `UploadPolicy`, contrôle MIME après assemblage. |
-| Téléchargements et aperçus | Vérifications de chemins et de plages différentes. | Chemins confinés à `uploads/`, réponses en flux, types risqués en pièce jointe et réponses Range bornées pour les fichiers authentifiés et les liens à jeton. |
+| Validation des uploads | Liste blanche d’extensions et correspondance MIME bloquante. | Tout contenu est accepté après validation stricte du nom ; MIME indicatif, niveau de risque et empreinte calculés en flux. |
+| Téléchargements et aperçus | Le MIME pouvait provenir de la base et des types actifs pouvaient être prévisualisés. | Blobs servis en octet-stream forcé ; aperçus limités à des couples MIME/extension statiques et neutres. |
 
 ## Vérifications effectuées
 
-- node --test tests/static-contracts.test.mjs : 9 tests statiques passés, couvrant confidentialité, migration, CSRF, autocomplétion, jetons de partage, navigation et SRI.
-- node --check : tous les fichiers JavaScript du dossier js/ ont passé l’analyse syntaxique.
-- Les parcours navigateur post-correction n’ont pas été exécutés : aucun serveur PHP/MySQL local n’est disponible, et les changements ne sont pas déployés sur la production.
-- Les deux fichiers JavaScript avaient également passé l’analyse syntaxique dans la revue précédente.
-- Vérification statique des délimiteurs PHP : aucune accolade, parenthèse ou paire de crochets non équilibrée dans les 39 fichiers PHP.
-- Vérification statique des règles CSS : accolades équilibrées et présence de styles mobiles pour les menus/tableaux d’administration.
-- Les 12 pages HTML identifiées possèdent une balise viewport.
-- Aucun accès direct aux paramètres GET/POST n’a été repéré dans une sortie HTML brute par le contrôle statique. La pagination et les journaux ont reçu un échappement supplémentaire.
-- L’outil PHP CLI n’étant pas installé dans cet environnement, `php -l`, les migrations MySQL et les scénarios fonctionnels ne peuvent pas être exécutés ici. La checklist manuelle de mise en production figure dans le README.
+- `php tests/upload-policy.test.php` : réussi sous PHP 8.5 avec Intl.
+- `php -n -l` : syntaxe valide dans les 127 fichiers PHP suivis ou présents dans le dépôt.
+- `node --check js/upload.js` et `git diff --check` : réussis.
+- `node --test tests/static-contracts.test.mjs` : 34 tests sur 34 passent, incluant la politique d’upload, la neutralisation des réponses et l’absence de scanner externe.
+- Le 15 décembre 2026, la migration additive `20261215_upload_risk_sha.sql` a été appliquée sur le serveur de production après confirmation que `mime_type` et `plain_sha256` existaient déjà. Les colonnes `risk_level` et `sha256` ont été vérifiées ; PHP 8.4 CLI y charge Intl. Aucun autre script de migration n’a été exécuté pendant ce déploiement.
+- Les tests MySQL fonctionnels, le parcours navigateur et la vérification d’Intl dans le SAPI web restent à effectuer. Les contrôles PHP, Node et statiques listés ci-dessus ont été exécutés localement.
