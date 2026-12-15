@@ -585,6 +585,8 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   const schema = source('config/migrations/20261215_google_oauth_accounts.sql');
   assert.match(oauth, /code_challenge_method'\s*=>\s*'S256'/);
   assert.match(oauth, /hash_equals\(\$pending\['state'\], \$state\)/);
+  assert.match(oauth, /pendingCallbackMode/);
+  assert.match(oauth, /array_slice\(\$pendingFlows, -5/);
   assert.match(oauth, /hash_equals\(\$expectedNonce, \$claims\['nonce'\]\)/);
   assert.match(oauth, /openssl_verify\(/);
   assert.match(oauth, /\$claims\['iss'\]/);
@@ -604,6 +606,8 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   assert.match(start, /authorizationUrl\('link'/);
   assert.match(callback, /Auth::refreshSession\(\)/);
   assert.match(callback, /Auth::establishSession\(\$user\)/);
+  assert.match(callback, /pendingCallbackMode\(\) \?\? 'login'/);
+  assert.match(callback, /Le retour de Google n’a pas pu être vérifié/);
   assert.match(callback, /Referrer-Policy: no-referrer/);
   assert.match(schema, /password_auth_enabled TINYINT\(1\) NOT NULL DEFAULT 1/);
   assert.match(schema, /UNIQUE KEY uq_oauth_provider_subject/);
@@ -644,6 +648,9 @@ test('la suppression autonome demande une confirmation forte et nettoie les donn
   assert.match(deletion, /DELETE FROM users/);
   assert.match(callback, /identityBelongsToUser\(\$userId, \$claims\)/);
   assert.match(callback, /AccountDeletion::delete\(\$userId\)/);
+  assert.match(callback, /Choisissez le même compte Google que celui lié à CloudDrop/);
+  assert.match(callback, /transfert est en cours/);
+  assert.match(profile, /Choisissez le même compte Google que celui déjà lié à CloudDrop/);
   assert.match(auth, /logoutAfterAccountDeletion/);
   assert.match(source('admin/index.php'), /AccountDeletion::delete\(\$uid\)/);
 });

@@ -33,14 +33,23 @@ final class GoogleOAuth
         $state = self::base64UrlEncode(random_bytes(32));
         $nonce = self::base64UrlEncode(random_bytes(32));
         $verifier = self::base64UrlEncode(random_bytes(32));
-        $_SESSION['google_oauth_pending'] = [
+        $now = time();
+        $pendingFlows = self::pendingFlows();
+        foreach ($pendingFlows as $pendingState => $pendingFlow) {
+            if (!is_array($pendingFlow) || $now - (int)($pendingFlow['created_at'] ?? 0) > 600) {
+                unset($pendingFlows[$pendingState]);
+            }
+        }
+        $pendingFlows[$state] = [
             'state' => $state,
             'nonce' => $nonce,
             'verifier' => $verifier,
             'mode' => $mode,
             'user_id' => in_array($mode, ['link', 'delete'], true) ? $userId : 0,
-            'created_at' => time(),
+            'created_at' => $now,
         ];
+        if (count($pendingFlows) > 5) $pendingFlows = array_slice($pendingFlows, -5, null, true);
+        $_SESSION['google_oauth_pending'] = $pendingFlows;
 
         $parameters = [
             'client_id' => self::clientId(),
@@ -60,10 +69,13 @@ final class GoogleOAuth
     /** @return array{mode:string,user_id:int,nonce:string,verifier:string,code:string} */
     public static function consumeCallback(): array
     {
-        $pending = $_SESSION['google_oauth_pending'] ?? null;
-        unset($_SESSION['google_oauth_pending']);
-
         $state = $_GET['state'] ?? null;
+        $pendingFlows = self::pendingFlows();
+        $pending = is_string($state) ? ($pendingFlows[$state] ?? null) : null;
+        if (is_string($state)) unset($pendingFlows[$state]);
+        if ($pendingFlows === []) unset($_SESSION['google_oauth_pending']);
+        else $_SESSION['google_oauth_pending'] = $pendingFlows;
+
         if (!is_array($pending) || !is_string($pending['state'] ?? null)
             || !is_string($state) || !hash_equals($pending['state'], $state)
             || time() - (int)($pending['created_at'] ?? 0) > 600
@@ -82,6 +94,32 @@ final class GoogleOAuth
             'verifier' => (string)($pending['verifier'] ?? ''),
             'code' => $_GET['code'],
         ];
+    }
+
+    /** Return the mode bound to this session's callback state without consuming it. */
+    public static function pendingCallbackMode(): ?string
+    {
+        $state = $_GET['state'] ?? null;
+        if (!is_string($state)) return null;
+        $pending = self::pendingFlows()[$state] ?? null;
+        if (!is_array($pending) || !is_string($pending['state'] ?? null)
+            || !hash_equals($pending['state'], $state)) return null;
+        $mode = $pending['mode'] ?? null;
+        return is_string($mode) && in_array($mode, ['login', 'link', 'delete'], true) ? $mode : null;
+    }
+
+    /** @return array<string,array<string,mixed>> */
+    private static function pendingFlows(): array
+    {
+        $pending = $_SESSION['google_oauth_pending'] ?? null;
+        if (!is_array($pending)) return [];
+        // Accept sessions created by the previous single-flow format during deployment.
+        if (is_string($pending['state'] ?? null)) return [$pending['state'] => $pending];
+        $flows = [];
+        foreach ($pending as $state => $flow) {
+            if (is_string($state) && is_array($flow)) $flows[$state] = $flow;
+        }
+        return $flows;
     }
 
     /** @param array{nonce:string,verifier:string,code:string} $context @return array<string,mixed> */

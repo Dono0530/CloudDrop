@@ -5,7 +5,7 @@ require_once __DIR__ . '/../includes/Auth.php';
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 
-$mode = 'login';
+$mode = GoogleOAuth::pendingCallbackMode() ?? 'login';
 try {
     $context = GoogleOAuth::consumeCallback();
     $mode = $context['mode'];
@@ -52,10 +52,37 @@ try {
 } catch (Throwable $exception) {
     error_log('CloudDrop Google OAuth callback failed: ' . $exception->getMessage());
     if ($mode === 'delete' && Auth::isLoggedIn()) {
-        Ui::setFlash('error', 'La confirmation Google a échoué. Votre compte n’a pas été supprimé. Réessayez.');
+        $failure = strtolower($exception->getMessage());
+        if (str_contains($failure, 'ne correspond pas')) {
+            $message = 'Choisissez le même compte Google que celui lié à CloudDrop. Votre compte n’a pas été supprimé.';
+        } elseif (str_contains($failure, 'transfert est en cours')) {
+            $message = $exception->getMessage();
+        } elseif (str_contains($failure, 'super-administrateur principal est protégé')) {
+            $message = 'Le compte super-administrateur principal ne peut pas être supprimé.';
+        } elseif (str_contains($failure, 'annulée ou refusée')) {
+            $message = 'La confirmation Google a été annulée. Votre compte n’a pas été supprimé.';
+        } elseif (str_contains($failure, 'session clouddrop a changé')) {
+            $message = 'Votre session CloudDrop a changé pendant la confirmation. Rechargez le profil et recommencez.';
+        } else {
+            $message = 'CloudDrop n’a pas pu terminer la suppression après le retour de Google. Votre compte est conservé; réessayez depuis le profil.';
+        }
+        Ui::setFlash('error', $message);
         header('Location: /php/profile.php');
     } elseif ($mode === 'link' && Auth::isLoggedIn()) {
-        Ui::setFlash('error', 'Impossible de lier ce compte Google. Vérifiez qu’il n’est pas déjà associé.');
+        $failure = strtolower($exception->getMessage());
+        if (str_contains($failure, 'déjà lié à un autre compte')) {
+            $message = 'Ce compte Google est déjà associé à un autre compte CloudDrop.';
+        } elseif (str_contains($failure, 'un autre compte google est déjà lié')) {
+            $message = 'Un autre compte Google est déjà lié à votre compte CloudDrop.';
+        } elseif (str_contains($failure, 'session clouddrop a changé')) {
+            $message = 'Votre session CloudDrop a changé pendant la liaison. Rechargez le profil et recommencez.';
+        } else {
+            $message = 'La liaison Google a échoué. Vérifiez le mot de passe CloudDrop et sélectionnez le compte Google souhaité.';
+        }
+        Ui::setFlash('error', $message);
+        header('Location: /php/profile.php');
+    } elseif (Auth::isLoggedIn()) {
+        Ui::setFlash('error', 'Le retour de Google n’a pas pu être vérifié. Aucune action n’a été effectuée. Recommencez depuis votre profil.');
         header('Location: /php/profile.php');
     } else {
         $_SESSION['google_auth_error'] = 'La connexion Google a échoué ou a été annulée. Réessayez.';

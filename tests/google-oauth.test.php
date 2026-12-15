@@ -14,6 +14,31 @@ function google_test_base64url(string $value): string
     return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
 }
 
+$sessionBeforePendingTest = $_SESSION ?? null;
+$queryBeforePendingTest = $_GET ?? [];
+$nowForPendingTest = time();
+$_SESSION = ['google_oauth_pending' => [
+    'delete-state' => ['state' => 'delete-state', 'nonce' => 'n1', 'verifier' => 'v1', 'mode' => 'delete', 'user_id' => 42, 'created_at' => $nowForPendingTest],
+    'link-state' => ['state' => 'link-state', 'nonce' => 'n2', 'verifier' => 'v2', 'mode' => 'link', 'user_id' => 43, 'created_at' => $nowForPendingTest],
+]];
+$_GET = ['state' => 'delete-state', 'code' => 'delete-test-code'];
+google_test_assert(GoogleOAuth::pendingCallbackMode() === 'delete', 'Le mode du callback doit provenir de l’état OAuth associé à la session.');
+$pendingContext = GoogleOAuth::consumeCallback();
+google_test_assert($pendingContext['mode'] === 'delete' && $pendingContext['user_id'] === 42, 'Le callback doit consommer le flux demandé, même si un autre onglet a un flux OAuth en attente.');
+google_test_assert(isset($_SESSION['google_oauth_pending']['link-state']), 'Consommer un flux ne doit pas invalider un autre onglet.');
+
+$_SESSION = ['google_oauth_pending' => [
+    'state' => 'legacy-state', 'nonce' => 'legacy-nonce', 'verifier' => 'legacy-verifier',
+    'mode' => 'link', 'user_id' => 44, 'created_at' => $nowForPendingTest,
+]];
+$_GET = ['state' => 'legacy-state', 'code' => 'legacy-test-code'];
+$legacyContext = GoogleOAuth::consumeCallback();
+google_test_assert($legacyContext['mode'] === 'link' && $legacyContext['user_id'] === 44, 'Les sessions OAuth de l’ancien format doivent rester valides pendant le déploiement.');
+
+if (is_array($sessionBeforePendingTest)) $_SESSION = $sessionBeforePendingTest;
+else unset($_SESSION);
+$_GET = $queryBeforePendingTest;
+
 $pseudoBuilder = new ReflectionMethod(GoogleOAuth::class, 'pseudoBase');
 google_test_assert(
     $pseudoBuilder->invoke(null, ['name' => 'Jean Dupont', 'given_name' => 'Jean', 'email' => 'jean@example.com']) === 'Jean_Dupont',

@@ -450,7 +450,7 @@ $roleLabel = match ((string)$user['role']) {
                     </div>
                     <p class="account-deletion-reauth">La suppression sera exécutée après vérification de votre mot de passe.</p>
                 <?php else: ?>
-                    <p class="account-deletion-reauth">Vous devrez confirmer l’identité du compte Google lié avant la suppression.</p>
+                    <p class="account-deletion-reauth">Choisissez le même compte Google que celui déjà lié à CloudDrop. Si vous en choisissez un autre, la suppression sera refusée.</p>
                 <?php endif; ?>
                 <button type="submit" class="btn-modern btn-danger-modern"><i class="bi bi-trash3" aria-hidden="true"></i> Supprimer définitivement mon compte</button>
             </form>
