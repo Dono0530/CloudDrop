@@ -588,6 +588,9 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   assert.match(oauth, /hash_equals\(\$pending\['state'\], \$state\)/);
   assert.match(oauth, /pendingCallbackMode/);
   assert.match(oauth, /array_slice\(\$pendingFlows, -5/);
+  assert.match(oauth, /authorizationRedirectPage\(string \$authorizationUrl\)/);
+  assert.match(oauth, /http-equiv="refresh"/);
+  assert.match(oauth, /accounts\.google\.com/);
   assert.match(oauth, /enablePasswordAuth\(int \$userId, array \$claims, string \$passwordHash\)/);
   assert.match(oauth, /function unlinkAccount\(int \$userId\)/);
   assert.match(oauth, /hash_equals\(\$expectedNonce, \$claims\['nonce'\]\)/);
@@ -607,6 +610,7 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   assert.match(start, /Auth::validateCsrf/);
   assert.match(start, /Auth::verifyCurrentPassword/);
   assert.match(start, /authorizationUrl\('link'/);
+  assert.match(start, /redirectToAuthorization\(\$authorizationUrl\)/);
   assert.match(callback, /Auth::refreshSession\(\)/);
   assert.match(callback, /Auth::establishSession\(\$user\)/);
   assert.match(callback, /pendingCallbackMode\(\) \?\? 'login'/);
@@ -615,6 +619,7 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   assert.match(callback, /enablePasswordAuth\(\$userId, \$claims, \$passwordHash\)/);
   assert.match(profile, /start_google_password_setup/);
   assert.match(profile, /GoogleOAuth::authorizationUrl\('password', \$userId, \$passwordHash\)/);
+  assert.match(profile, /GoogleOAuth::redirectToAuthorization\(\$authorizationUrl\)/);
   assert.match(profile, /GoogleOAuth::unlinkAccount\(\$userId\)/);
   assert.match(profile, /value="unlink_google"/);
   assert.match(profile, /target="_self" data-oauth-submit/);

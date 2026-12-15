@@ -58,6 +58,23 @@ $_GET = ['state' => 'expired-state'];
 google_test_assert(GoogleOAuth::pendingCallbackMode() === null, 'Un callback expiré ne doit pas garder son mode ou son hash en session.');
 google_test_assert(!isset($_SESSION['google_oauth_pending']), 'Les données OAuth expirées doivent être supprimées de la session.');
 
+$redirectPage = GoogleOAuth::authorizationRedirectPage(
+    'https://accounts.google.com/o/oauth2/v2/auth?state=redirect-state&client_id=test-client'
+);
+google_test_assert(
+    str_contains($redirectPage, 'http-equiv="refresh"')
+        && str_contains($redirectPage, 'state=redirect-state&amp;client_id=test-client')
+        && str_contains($redirectPage, 'Cliquez ici si la redirection ne démarre pas.'),
+    'Un démarrage OAuth POST doit passer par une page locale qui redirige ensuite vers Google.'
+);
+$invalidRedirectRejected = false;
+try {
+    GoogleOAuth::authorizationRedirectPage('https://attacker.example/o/oauth2/v2/auth?state=test');
+} catch (InvalidArgumentException) {
+    $invalidRedirectRejected = true;
+}
+google_test_assert($invalidRedirectRejected, 'La page intermédiaire doit refuser toute redirection qui ne vise pas Google.');
+
 if (is_array($sessionBeforePendingTest)) $_SESSION = $sessionBeforePendingTest;
 else unset($_SESSION);
 $_GET = $queryBeforePendingTest;

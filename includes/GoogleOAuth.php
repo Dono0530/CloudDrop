@@ -70,6 +70,40 @@ final class GoogleOAuth
         return self::AUTHORIZATION_ENDPOINT . '?' . http_build_query($parameters, '', '&', PHP_QUERY_RFC3986);
     }
 
+    /** Build an interstitial so CSP form-action does not block a POST redirect to Google in Chromium. */
+    public static function authorizationRedirectPage(string $authorizationUrl): string
+    {
+        $parts = parse_url($authorizationUrl);
+        if (!is_array($parts)
+            || strtolower((string)($parts['scheme'] ?? '')) !== 'https'
+            || strtolower((string)($parts['host'] ?? '')) !== 'accounts.google.com'
+            || ($parts['path'] ?? '') !== '/o/oauth2/v2/auth'
+            || array_intersect(['user', 'pass', 'port', 'fragment'], array_keys($parts)) !== []
+            || preg_match('/[\x00-\x20\x7f]/', $authorizationUrl) === 1) {
+            throw new InvalidArgumentException('URL de redirection Google invalide.');
+        }
+
+        $escapedUrl = htmlspecialchars($authorizationUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
+            . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            . '<meta name="referrer" content="no-referrer">'
+            . '<meta http-equiv="refresh" content="0;url=' . $escapedUrl . '">'
+            . '<title>Redirection vers Google</title></head><body><main>'
+            . '<p>Redirection vers Google…</p>'
+            . '<p><a href="' . $escapedUrl . '">Cliquez ici si la redirection ne démarre pas.</a></p>'
+            . '</main></body></html>';
+    }
+
+    /** Complete a POST-started OAuth flow through a same-origin page, then navigate to Google. */
+    public static function redirectToAuthorization(string $authorizationUrl): never
+    {
+        header('Cache-Control: no-store, max-age=0');
+        header('Content-Type: text/html; charset=UTF-8');
+        header('Referrer-Policy: no-referrer');
+        echo self::authorizationRedirectPage($authorizationUrl);
+        exit;
+    }
+
     /** @return array{mode:string,user_id:int,nonce:string,verifier:string,code:string,password_hash:?string} */
     public static function consumeCallback(): array
     {

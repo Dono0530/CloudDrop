@@ -60,8 +60,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             }
             try {
                 $authorizationUrl = GoogleOAuth::authorizationUrl('delete', $userId);
-                header('Location: ' . $authorizationUrl, true, 302);
-                exit;
+                GoogleOAuth::redirectToAuthorization($authorizationUrl);
             } catch (Throwable) {
                 profile_redirect('error', 'Impossible de lancer la confirmation Google. Réessayez.');
             }
@@ -136,8 +135,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (!is_string($passwordHash)) profile_redirect('error', 'Impossible de préparer le mot de passe. Réessayez.');
         try {
             $authorizationUrl = GoogleOAuth::authorizationUrl('password', $userId, $passwordHash);
-            header('Location: ' . $authorizationUrl, true, 302);
-            exit;
+            GoogleOAuth::redirectToAuthorization($authorizationUrl);
         } catch (Throwable) {
             profile_redirect('error', 'Impossible de lancer la confirmation Google. Réessayez.');
         }

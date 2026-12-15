@@ -43,6 +43,10 @@ try {
         render_error_page(405);
     }
 
+    if ($requestMethod === 'POST') {
+        GoogleOAuth::redirectToAuthorization($authorizationUrl);
+    }
+
     header('Location: ' . $authorizationUrl, true, 302);
     exit;
 } catch (Throwable $exception) {
