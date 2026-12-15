@@ -224,6 +224,14 @@ class Auth {
         session_destroy();
     }
 
+    /** Clear the authenticated identity but keep a fresh anonymous session for the deletion result notice. */
+    public static function logoutAfterAccountDeletion(): void {
+        $_SESSION = [];
+        session_regenerate_id(true);
+        $_SESSION['last_regeneration'] = time();
+        $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
+    }
+
     /**
      * Obtenir les infos de l'utilisateur connecté
      */

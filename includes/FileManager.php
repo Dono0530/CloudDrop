@@ -278,6 +278,19 @@ class FileManager {
             }
         }
 
+        if (is_dir(UPLOAD_DIR)) {
+            $uploadDirectory = realpath(UPLOAD_DIR);
+            if ($uploadDirectory === false) throw new Exception('Dossier de stockage inaccessible');
+            $finalizerParts = glob($uploadDirectory . DIRECTORY_SEPARATOR . '.' . $userId . '_*.part');
+            if ($finalizerParts === false) throw new Exception('Impossible de vérifier les finalisations en cours');
+            foreach ($finalizerParts as $partPath) {
+                if (is_link($partPath)) throw new Exception('Un élément inattendu bloque le nettoyage du stockage');
+                if (is_file($partPath) && !unlink($partPath)) {
+                    throw new Exception('Impossible de supprimer un fichier temporaire du stockage');
+                }
+            }
+        }
+
         $tempDirectory = realpath(TEMP_DIR);
         if ($tempDirectory !== false) {
             $tempPrefix = $tempDirectory . DIRECTORY_SEPARATOR . $userId . '_';
@@ -290,6 +303,98 @@ class FileManager {
         }
         return $removed;
     }
+
+    /** @return array{directory:?string,entries:list<array{original:string,staged:string}>} */
+    public function stageUserFilesForDeletion(int $userId): array {
+        if ($userId <= 0) throw new Exception('Utilisateur invalide');
+
+        $files = $this->db->fetchAll('SELECT filename FROM files WHERE user_id = ?', [$userId]);
+        if ($files === []) return ['directory' => null, 'entries' => []];
+        if (!is_dir(UPLOAD_DIR) || is_link(UPLOAD_DIR)) throw new Exception('Dossier de stockage inaccessible');
+        $uploadDirectory = realpath(UPLOAD_DIR);
+        if ($uploadDirectory === false) throw new Exception('Dossier de stockage inaccessible');
+
+        $stageDirectory = $uploadDirectory . DIRECTORY_SEPARATOR . '.account-delete-' . $userId . '-' . bin2hex(random_bytes(16));
+        if (!mkdir($stageDirectory, 0700)) throw new Exception('Impossible de préparer la suppression du stockage');
+
+        $entries = [];
+        try {
+            foreach ($files as $file) {
+                $storedName = (string)($file['filename'] ?? '');
+                $filename = basename($storedName);
+                if ($filename === '' || $filename !== $storedName || $filename === '.' || $filename === '..') {
+                    throw new Exception('Nom de fichier invalide dans le stockage');
+                }
+
+                $original = $uploadDirectory . DIRECTORY_SEPARATOR . $filename;
+                if (is_link($original)) throw new Exception('Lien de stockage inattendu');
+                if (is_file($original)) {
+                    $staged = $stageDirectory . DIRECTORY_SEPARATOR . (string)count($entries);
+                    if (!rename($original, $staged)) throw new Exception('Impossible de préparer la suppression du stockage');
+                    $entries[] = ['original' => $original, 'staged' => $staged];
+                } elseif (file_exists($original)) {
+                    throw new Exception('Un élément inattendu bloque le nettoyage du stockage');
+                }
+            }
+        } catch (Throwable $exception) {
+            try {
+                $this->restoreStagedUserFiles(['directory' => $stageDirectory, 'entries' => $entries]);
+            } catch (Throwable) {
+                error_log('CloudDrop could not restore staged account files after a failed preparation.');
+            }
+            throw $exception;
+        }
+
+        return ['directory' => $stageDirectory, 'entries' => $entries];
+    }
+
+    /** Restores staged files when the database deletion transaction fails. */
+    public function restoreStagedUserFiles(array $stage): void {
+        $directory = $stage['directory'] ?? null;
+        $entries = $stage['entries'] ?? null;
+        if ($directory === null && $entries === []) return;
+        if (!is_string($directory) || !is_array($entries) || is_link($directory) || !is_dir($directory)) {
+            throw new Exception('Stockage temporaire de suppression invalide');
+        }
+
+        foreach (array_reverse($entries) as $entry) {
+            if (!is_array($entry) || !is_string($entry['original'] ?? null) || !is_string($entry['staged'] ?? null)) {
+                throw new Exception('Stockage temporaire de suppression invalide');
+            }
+            $original = $entry['original'];
+            $staged = $entry['staged'];
+            if (!is_file($staged) || is_link($staged)) continue;
+            if (file_exists($original) || is_link($original) || !rename($staged, $original)) {
+                throw new Exception('Impossible de restaurer un fichier après une suppression interrompue');
+            }
+        }
+
+        if (!rmdir($directory)) throw new Exception('Impossible de nettoyer le stockage temporaire');
+    }
+
+    /** Permanently removes staged file blobs after the account transaction commits. */
+    public function purgeStagedUserFiles(array $stage): void {
+        $directory = $stage['directory'] ?? null;
+        $entries = $stage['entries'] ?? null;
+        if ($directory === null && $entries === []) return;
+        if (!is_string($directory) || !is_array($entries) || is_link($directory) || !is_dir($directory)) {
+            throw new Exception('Stockage temporaire de suppression invalide');
+        }
+
+        foreach ($entries as $entry) {
+            if (!is_array($entry) || !is_string($entry['staged'] ?? null)) {
+                throw new Exception('Stockage temporaire de suppression invalide');
+            }
+            $staged = $entry['staged'];
+            if (!file_exists($staged)) continue;
+            if (is_link($staged) || !is_file($staged) || !unlink($staged)) {
+                throw new Exception('Impossible de nettoyer un fichier du stockage temporaire');
+            }
+        }
+
+        if (!rmdir($directory)) throw new Exception('Impossible de nettoyer le stockage temporaire');
+    }
+
     public function deleteFile(int $fileId, int $userId, bool $isAdmin = false): bool {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');

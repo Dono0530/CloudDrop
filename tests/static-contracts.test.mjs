@@ -615,3 +615,32 @@ test('la connexion Google vérifie le flux OIDC et lie les comptes après réaut
   assert.match(source('auth/login.php'), /GoogleOAuth::isConfigured\(\)/);
   assert.match(source('auth/register.php'), /GoogleOAuth::isConfigured\(\)/);
 });
+
+test('la suppression autonome demande une confirmation forte et nettoie les données liées', () => {
+  const profile = source('php/profile.php');
+  const deletion = source('includes/AccountDeletion.php');
+  const callback = source('auth/google_callback.php');
+  const auth = source('includes/Auth.php');
+  assert.match(profile, /Auth::validateCsrf/);
+  assert.match(profile, /AccountDeletion::CONFIRMATION_PHRASE/);
+  assert.match(profile, /Auth::verifyCurrentPassword/);
+  assert.match(profile, /authorizationUrl\('delete'/);
+  assert.match(profile, /Supprimer définitivement mon compte/);
+  assert.match(deletion, /role'] === 'super_admin'/);
+  assert.match(deletion, /stageUserFilesForDeletion\(\$userId\)/);
+  assert.match(deletion, /restoreStagedUserFiles\(\$stagedFiles\)/);
+  assert.match(deletion, /purgeStagedUserFiles\(\$stagedFiles\)/);
+  assert.match(deletion, /removeUserFilesFromDisk\(\$userId\)/);
+  assert.match(deletion, /DELETE FROM share_access_log/);
+  assert.match(deletion, /DELETE FROM share_password_attempts/);
+  assert.match(deletion, /DELETE FROM shares/);
+  assert.match(deletion, /DELETE FROM folder_shares/);
+  assert.match(source('config/schema.sql'), /ON DELETE CASCADE/);
+  assert.match(deletion, /UPDATE files SET folder_id = 0/);
+  assert.match(deletion, /DELETE FROM activity_log/);
+  assert.match(deletion, /DELETE FROM users/);
+  assert.match(callback, /identityBelongsToUser\(\$userId, \$claims\)/);
+  assert.match(callback, /AccountDeletion::delete\(\$userId\)/);
+  assert.match(auth, /logoutAfterAccountDeletion/);
+  assert.match(source('admin/index.php'), /AccountDeletion::delete\(\$uid\)/);
+});

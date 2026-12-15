@@ -25,7 +25,8 @@ final class GoogleOAuth
     public static function authorizationUrl(string $mode = 'login', int $userId = 0): string
     {
         if (!self::isConfigured()) throw new RuntimeException('La connexion Google n’est pas configurée.');
-        if (!in_array($mode, ['login', 'link'], true) || ($mode === 'link' && $userId <= 0)) {
+        if (!in_array($mode, ['login', 'link', 'delete'], true)
+            || (in_array($mode, ['link', 'delete'], true) && $userId <= 0)) {
             throw new InvalidArgumentException('Flux Google invalide.');
         }
 
@@ -37,7 +38,7 @@ final class GoogleOAuth
             'nonce' => $nonce,
             'verifier' => $verifier,
             'mode' => $mode,
-            'user_id' => $mode === 'link' ? $userId : 0,
+            'user_id' => in_array($mode, ['link', 'delete'], true) ? $userId : 0,
             'created_at' => time(),
         ];
 
@@ -66,7 +67,7 @@ final class GoogleOAuth
         if (!is_array($pending) || !is_string($pending['state'] ?? null)
             || !is_string($state) || !hash_equals($pending['state'], $state)
             || time() - (int)($pending['created_at'] ?? 0) > 600
-            || !in_array($pending['mode'] ?? null, ['login', 'link'], true)) {
+            || !in_array($pending['mode'] ?? null, ['login', 'link', 'delete'], true)) {
             throw new RuntimeException('La vérification de la réponse Google a échoué.');
         }
 
@@ -317,6 +318,18 @@ final class GoogleOAuth
         );
         if ($account === null) return null;
         return ['email' => (string)$account['email'], 'created_at' => (string)$account['created_at']];
+    }
+
+    /** Confirm a fresh Google identity belongs to this account before a destructive reauthentication. */
+    public static function identityBelongsToUser(int $userId, array $claims): bool
+    {
+        if ($userId <= 0) return false;
+        $subject = self::validatedSubject($claims);
+        $account = Database::getInstance()->fetchOne(
+            'SELECT user_id FROM oauth_accounts WHERE provider = ? AND provider_subject = ? LIMIT 1',
+            [self::PROVIDER, $subject]
+        );
+        return $account !== null && (int)$account['user_id'] === $userId;
     }
 
     private static function userById(Database $db, int $userId): ?array

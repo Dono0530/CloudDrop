@@ -45,6 +45,51 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 
     $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    if ($action === 'delete_account') {
+        if (($user['role'] ?? '') === 'super_admin' || strcasecmp((string)$user['pseudo'], 'Dono0530') === 0) {
+            profile_redirect('error', 'Le compte super-administrateur principal est protégé.');
+        }
+        $confirmation = is_string($_POST['confirmation'] ?? null) ? $_POST['confirmation'] : '';
+        if (!hash_equals(AccountDeletion::CONFIRMATION_PHRASE, $confirmation)) {
+            profile_redirect('error', 'La phrase de confirmation est incorrecte.');
+        }
+
+        if (empty($user['password_auth_enabled'])) {
+            if ($googleAccount === null || !GoogleOAuth::isConfigured()) {
+                profile_redirect('error', 'Reconnectez un compte Google à CloudDrop avant de supprimer ce compte.');
+            }
+            try {
+                $authorizationUrl = GoogleOAuth::authorizationUrl('delete', $userId);
+                header('Location: ' . $authorizationUrl, true, 302);
+                exit;
+            } catch (Throwable) {
+                profile_redirect('error', 'Impossible de lancer la confirmation Google. Réessayez.');
+            }
+        }
+
+        $currentPassword = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        if (!Auth::verifyCurrentPassword($currentPassword)) {
+            profile_redirect('error', Auth::isSensitivePasswordRateLimited()
+                ? 'Trop de tentatives de confirmation. Réessayez plus tard.'
+                : 'Mot de passe actuel incorrect.');
+        }
+
+        try {
+            AccountDeletion::delete($userId);
+        } catch (Throwable $exception) {
+            error_log('CloudDrop self-service account deletion failed.');
+            $message = str_contains(strtolower($exception->getMessage()), 'transfert est en cours')
+                ? $exception->getMessage()
+                : 'La suppression a échoué. Votre compte est conservé; réessayez plus tard.';
+            profile_redirect('error', $message);
+        }
+
+        Auth::logoutAfterAccountDeletion();
+        Ui::setFlash('success', 'Votre compte CloudDrop et les données associées ont été supprimés.');
+        header('Location: /auth/login.php');
+        exit;
+    }
+
     if ($action === 'update_profile') {
         $newPseudo = is_string($_POST['new_pseudo'] ?? null) ? trim($_POST['new_pseudo']) : '';
         $isRootAccount = ($user['role'] ?? '') === 'super_admin'
@@ -366,6 +411,50 @@ $roleLabel = match ((string)$user['role']) {
             </section>
         </aside>
     </div>
+
+    <section class="account-deletion-zone" aria-labelledby="accountDeletionTitle">
+        <div class="account-deletion-heading">
+            <div class="account-deletion-icon" aria-hidden="true"><i class="bi bi-person-x"></i></div>
+            <div>
+                <h2 id="accountDeletionTitle">Supprimer mon compte</h2>
+                <p>La fermeture du compte est définitive.</p>
+            </div>
+        </div>
+        <div class="account-deletion-warning" id="accountDeletionWarning">
+            <p><strong>La suppression effacera définitivement :</strong></p>
+            <ul>
+                <li>vos fichiers, dossiers, photo de profil et transferts en cours;</li>
+                <li>vos liens de partage et l’accès aux dossiers que vous partagez;</li>
+                <li>vos identifiants CloudDrop et votre historique associé.</li>
+            </ul>
+            <p class="mb-0">Les fichiers appartenant à d’autres personnes, même placés dans vos dossiers, seront conservés à la racine de leur espace.</p>
+        </div>
+
+        <?php if (($user['role'] ?? '') === 'super_admin' || strcasecmp((string)$user['pseudo'], 'Dono0530') === 0): ?>
+            <p class="account-deletion-protected mb-0">Le compte super-administrateur principal est protégé.</p>
+        <?php elseif (empty($user['password_auth_enabled']) && ($googleAccount === null || !GoogleOAuth::isConfigured())): ?>
+            <p class="account-deletion-protected mb-0">Pour supprimer ce compte Google, la reconnexion Google doit être configurée et liée à ce compte. Contactez l’administrateur du site.</p>
+        <?php else: ?>
+            <form method="POST" class="account-deletion-form">
+                <?= Auth::csrfField() ?>
+                <input type="hidden" name="action" value="delete_account">
+                <div class="form-group-modern">
+                    <label for="accountDeletionConfirmation">Tapez « <?= Ui::escape(AccountDeletion::CONFIRMATION_PHRASE) ?> » pour confirmer</label>
+                    <input id="accountDeletionConfirmation" name="confirmation" type="text" class="form-control-modern" required maxlength="60" pattern="SUPPRIMER MON COMPTE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="accountDeletionWarning">
+                </div>
+                <?php if (!empty($user['password_auth_enabled'])): ?>
+                    <div class="form-group-modern">
+                        <label for="accountDeletionPassword">Mot de passe actuel</label>
+                        <input id="accountDeletionPassword" name="current_password" type="password" class="form-control-modern" required autocomplete="current-password">
+                    </div>
+                    <p class="account-deletion-reauth">La suppression sera exécutée après vérification de votre mot de passe.</p>
+                <?php else: ?>
+                    <p class="account-deletion-reauth">Vous devrez confirmer l’identité du compte Google lié avant la suppression.</p>
+                <?php endif; ?>
+                <button type="submit" class="btn-modern btn-danger-modern"><i class="bi bi-trash3" aria-hidden="true"></i> Supprimer définitivement mon compte</button>
+            </form>
+        <?php endif; ?>
+    </section>
 </main>
 
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>

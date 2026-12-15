@@ -44,36 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception('Ce compte est protégé.');
                 }
 
-                $fm->removeUserFilesFromDisk($uid);
-                $pdo = $db->getPdo();
-                $pdo->beginTransaction();
-                try {
-                    $db->execute("DELETE FROM share_access_log WHERE share_id IN (SELECT id FROM shares WHERE user_id = ? OR file_id IN (SELECT id FROM files WHERE user_id = ?))", [$uid, $uid]);
-                    $db->execute("DELETE FROM share_password_attempts WHERE share_id IN (SELECT id FROM shares WHERE user_id = ? OR file_id IN (SELECT id FROM files WHERE user_id = ?))", [$uid, $uid]);
-                    $db->execute("DELETE FROM shares WHERE user_id = ? OR file_id IN (SELECT id FROM files WHERE user_id = ?)", [$uid, $uid]);
-                    $db->execute('DELETE FROM folder_shares WHERE owner_id = ? OR recipient_id = ?', [$uid, $uid]);
-                    // Replacer à la racine les dossiers d'autres utilisateurs contenus dans les dossiers supprimés.
-                    $db->execute(
-                        'UPDATE folders AS child
-                         JOIN folders AS parent ON child.parent_id = parent.id
-                         SET child.parent_id = 0 WHERE parent.user_id = ?',
-                        [$uid]
-                    );
-                    // Préserver à la racine les fichiers des collaborateurs placés dans les dossiers supprimés.
-                    $db->execute(
-                        'UPDATE files SET folder_id = 0 WHERE user_id <> ? AND folder_id IN (SELECT id FROM folders WHERE user_id = ?)',
-                        [$uid, $uid]
-                    );
-                    $db->execute('DELETE FROM files WHERE user_id = ?', [$uid]);
-                    $db->execute('DELETE FROM folders WHERE user_id = ?', [$uid]);
-                    $db->execute('DELETE FROM activity_log WHERE user_id = ?', [$uid]);
-                    $db->execute('DELETE FROM login_attempts WHERE username = ?', [$target['pseudo']]);
-                    $db->execute('DELETE FROM users WHERE id = ?', [$uid]);
-                    $pdo->commit();
-                } catch (Throwable $e) {
-                    if ($pdo->inTransaction()) $pdo->rollBack();
-                    throw $e;
-                }
+                AccountDeletion::delete($uid);
                 $flashSuccess = 'Utilisateur et données associées supprimés.';
             } elseif ($action === 'change_user_role') {
                 if (!Auth::isSuperAdmin()) throw new Exception('Action réservée au superadmin.');

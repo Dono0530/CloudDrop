@@ -6,12 +6,26 @@ require_once __DIR__ . '/UploadStorage.php';
 /** Starts immediate upload finalization while leaving the queue recoverable. */
 final class UploadFinalizer
 {
+    public static function canProcessUser(int $userId): bool
+    {
+        if ($userId <= 0) return false;
+        try {
+            return Database::getInstance()->fetchOne(
+                'SELECT id FROM users WHERE id = ? AND (is_banned = 0 OR (banned_until IS NOT NULL AND banned_until <= NOW())) LIMIT 1',
+                [$userId]
+            ) !== null;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
     public static function recoverFailed(int $userId, string $fileId): bool
     {
         $paths = UploadStorage::paths($userId, $fileId);
         $lock = UploadStorage::lock($paths['lock'], true);
         if ($lock === false) return false;
         try {
+            if (!self::canProcessUser($userId)) return false;
             $meta = UploadStorage::readJson($paths['meta']);
             if (!is_array($meta) || ($meta['state'] ?? '') !== 'failed' || is_file($paths['cancel'])) return false;
             $fileSize = filter_var($meta['transfer']['file_size'] ?? null, FILTER_VALIDATE_INT);
@@ -55,6 +69,11 @@ final class UploadFinalizer
         $paths = UploadStorage::paths($userId, $fileId);
         $lock = UploadStorage::lock($paths['lock'], true);
         if ($lock === false) return false;
+        if (!self::canProcessUser($userId)) {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+            return false;
+        }
         $meta = UploadStorage::readJson($paths['meta']);
         if (!is_array($meta)) {
             flock($lock, LOCK_UN);
@@ -96,23 +115,31 @@ final class UploadFinalizer
     {
         try {
             $paths = UploadStorage::paths($userId, $fileId);
-            $meta = UploadStorage::readJson($paths['meta']);
-            if (!is_array($meta)) return;
-            $state = (string)($meta['state'] ?? 'queued');
-            $retryState = $state === 'retry_wait' ? (string)($meta['retry_state'] ?? 'queued') : $state;
-            if (!in_array($retryState, ['queued', 'assembling', 'encrypting'], true)) $retryState = 'queued';
-            $attempts = max(0, (int)($meta['attempt_count'] ?? 0));
-            $meta['last_error'] = substr($message, 0, 1000);
-            $meta['error'] = self::userMessage($message);
-            $meta['updated_at'] = time();
-            $meta['state'] = 'retry_wait';
-            $meta['phase'] = 'retry_wait';
-            $meta['retry_state'] = $retryState;
-            // A failed detached launch has not consumed a worker attempt. Keep
-            // the browser poll from probing the CLI binary on every request.
-            $meta['retry_after'] = time() + self::retryDelay(max(3, $attempts));
-            unset($meta['worker_started_at']);
-            UploadStorage::writeJson($paths['meta'], $meta);
+            $lock = UploadStorage::lock($paths['lock']);
+            if ($lock === false) return;
+            try {
+                if (!self::canProcessUser($userId)) return;
+                $meta = UploadStorage::readJson($paths['meta']);
+                if (!is_array($meta)) return;
+                $state = (string)($meta['state'] ?? 'queued');
+                $retryState = $state === 'retry_wait' ? (string)($meta['retry_state'] ?? 'queued') : $state;
+                if (!in_array($retryState, ['queued', 'assembling', 'encrypting'], true)) $retryState = 'queued';
+                $attempts = max(0, (int)($meta['attempt_count'] ?? 0));
+                $meta['last_error'] = substr($message, 0, 1000);
+                $meta['error'] = self::userMessage($message);
+                $meta['updated_at'] = time();
+                $meta['state'] = 'retry_wait';
+                $meta['phase'] = 'retry_wait';
+                $meta['retry_state'] = $retryState;
+                // A failed detached launch has not consumed a worker attempt. Keep
+                // the browser poll from probing the CLI binary on every request.
+                $meta['retry_after'] = time() + self::retryDelay(max(3, $attempts));
+                unset($meta['worker_started_at']);
+                UploadStorage::writeJson($paths['meta'], $meta);
+            } finally {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
         } catch (Throwable $e) {
             self::log($userId, $fileId, 'Impossible d’enregistrer le report: ' . $e->getMessage());
         }

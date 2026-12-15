@@ -92,6 +92,21 @@ $transferData = [
 $uploadContext = 'upload:' . $userId . ':' . $fileId;
 $userLock = UploadStorage::lock($paths['user_lock']);
 if ($userLock === false) upload_chunk_response(503, ['success' => false, 'error' => 'Transfert temporairement indisponible']);
+try {
+    $uploadAccount = Database::getInstance()->fetchOne(
+        'SELECT id FROM users WHERE id = ? AND (is_banned = 0 OR (banned_until IS NOT NULL AND banned_until <= NOW())) LIMIT 1',
+        [$userId]
+    );
+} catch (Throwable) {
+    flock($userLock, LOCK_UN);
+    fclose($userLock);
+    upload_chunk_response(503, ['success' => false, 'error' => 'Vérification du compte temporairement indisponible']);
+}
+if ($uploadAccount === null) {
+    flock($userLock, LOCK_UN);
+    fclose($userLock);
+    upload_chunk_response(403, ['success' => false, 'error' => 'Ce compte ne peut plus envoyer de fichiers']);
+}
 
 $meta = null;
 try {

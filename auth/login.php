@@ -8,7 +8,9 @@ if (Auth::isLoggedIn()) {
 }
 
 $error = '';
-$success = '';
+$flashMessages = Ui::consumeFlash();
+$success = $flashMessages['success'];
+$error = $flashMessages['error'];
 $googleAuthError = is_string($_SESSION['google_auth_error'] ?? null) ? $_SESSION['google_auth_error'] : '';
 unset($_SESSION['google_auth_error']);
 $banNotice = (string)($_SESSION['ban_notice'] ?? '');

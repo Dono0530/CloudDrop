@@ -86,6 +86,7 @@ foreach ($entries as $entry) {
 
     $fileManager = null;
     try {
+        if (!UploadFinalizer::canProcessUser($userId)) continue;
         $meta = UploadStorage::readJson($paths['meta']);
         if (!is_array($meta)) continue;
         $state = (string)($meta['state'] ?? '');
