@@ -623,6 +623,9 @@ test('la suppression autonome demande une confirmation forte et nettoie les donn
   const auth = source('includes/Auth.php');
   assert.match(profile, /Auth::validateCsrf/);
   assert.match(profile, /AccountDeletion::CONFIRMATION_PHRASE/);
+  assert.match(profile, /trim\(\$_POST\['confirmation'\]\)/);
+  assert.match(profile, /strtoupper\(\$confirmation\)/);
+  assert.doesNotMatch(profile, /name="confirmation"[^>]*pattern=/);
   assert.match(profile, /Auth::verifyCurrentPassword/);
   assert.match(profile, /authorizationUrl\('delete'/);
   assert.match(profile, /Supprimer définitivement mon compte/);

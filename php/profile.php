@@ -49,9 +49,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if (($user['role'] ?? '') === 'super_admin' || strcasecmp((string)$user['pseudo'], 'Dono0530') === 0) {
             profile_redirect('error', 'Le compte super-administrateur principal est protégé.');
         }
-        $confirmation = is_string($_POST['confirmation'] ?? null) ? $_POST['confirmation'] : '';
-        if (!hash_equals(AccountDeletion::CONFIRMATION_PHRASE, $confirmation)) {
-            profile_redirect('error', 'La phrase de confirmation est incorrecte.');
+        $confirmation = is_string($_POST['confirmation'] ?? null) ? trim($_POST['confirmation']) : '';
+        if (!hash_equals(AccountDeletion::CONFIRMATION_PHRASE, strtoupper($confirmation))) {
+            profile_redirect('error', 'Saisissez la phrase « SUPPRIMER MON COMPTE » pour confirmer.');
         }
 
         if (empty($user['password_auth_enabled'])) {
@@ -440,7 +440,8 @@ $roleLabel = match ((string)$user['role']) {
                 <input type="hidden" name="action" value="delete_account">
                 <div class="form-group-modern">
                     <label for="accountDeletionConfirmation">Tapez « <?= Ui::escape(AccountDeletion::CONFIRMATION_PHRASE) ?> » pour confirmer</label>
-                    <input id="accountDeletionConfirmation" name="confirmation" type="text" class="form-control-modern" required maxlength="60" pattern="SUPPRIMER MON COMPTE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="accountDeletionWarning">
+                    <input id="accountDeletionConfirmation" name="confirmation" type="text" class="form-control-modern" required maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="accountDeletionWarning accountDeletionConfirmationHelp">
+                    <small id="accountDeletionConfirmationHelp" class="form-hint">La casse et les espaces ajoutés au début ou à la fin ne bloquent pas la confirmation.</small>
                 </div>
                 <?php if (!empty($user['password_auth_enabled'])): ?>
                     <div class="form-group-modern">
