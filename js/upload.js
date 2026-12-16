@@ -89,6 +89,7 @@ function fmtBytes(b) {
 }
 
 function fmtSpeed(bps) {
+    if (!bps) return '—';
     if (bps < 1024)    return bps.toFixed(0) + ' o/s';
     if (bps < 1048576) return (bps / 1024).toFixed(1) + ' Ko/s';
     return (bps / 1048576).toFixed(1) + ' Mo/s';
@@ -125,9 +126,14 @@ function escapeHtml(t) { const d = document.createElement('div'); d.textContent 
 class ChunkBudget {
     constructor(max) {
         this.max = max;
-        this.limit = Math.min(2, max);
         this.waiting = [];
         this.active = 0;
+        this.reset();
+    }
+    reset() {
+        this.limit = Math.min(2, this.max);
+        this.slow = 0;
+        this.declines = 0;
         this.samples = 0;
         this.baseline = 0;
         this.rate = 0;
@@ -148,19 +154,26 @@ class ChunkBudget {
     }
     release(ok, elapsed, bytes) {
         this.active--;
-        if (!this.baseline) this.baseline = elapsed;
+        if (ok && !this.baseline) this.baseline = elapsed;
+        this.slow = ok && elapsed > 2 * this.baseline ? this.slow + 1 : 0;
         this.bytes += bytes;
-        if (!ok || elapsed > 2 * this.baseline) {
+        if (!ok || this.slow >= 3) {
             this.limit = Math.max(1, Math.floor(this.limit / 2));
+            this.slow = this.declines = 0;
             this.samples = 0;
             this.bytes = this.rate = 0;
             this.since = performance.now();
         } else if (++this.samples >= 6) {
             const now = performance.now();
             const rate = this.bytes / Math.max(1, now - this.since);
-            if (this.rate && rate < .85 * this.rate) this.limit = Math.max(1, this.limit - 1);
-            else if (this.waiting.length && rate > this.rate * 1.05) this.limit = Math.min(this.limit + 1, this.max);
-            this.rate = rate;
+            this.declines = this.rate && rate < .8 * this.rate ? this.declines + 1 : 0;
+            if (this.declines >= 2 && this.limit > 2) {
+                this.limit--;
+                this.declines = 0;
+            } else if (this.waiting.length && (this.limit < 2 || rate > this.rate * 1.05)) {
+                this.limit = Math.min(this.limit + 1, this.max);
+            }
+            this.rate = this.rate ? .75 * this.rate + .25 * rate : rate;
             this.since = now;
             this.bytes = 0;
             this.samples = 0;
@@ -206,8 +219,7 @@ class UploadItem {
         this.abortRequests = new Set();
         this.confirmedChunks = new Set();
         this.activeChunkBytes = new Map();
-        this.lastSpeedBytes = 0;
-        this.lastSpeedAt = 0;
+        this.samples = [];
     }
 
     async upload(onProgress) {
@@ -216,6 +228,10 @@ class UploadItem {
         this.confirmedChunks = new Set();
         this.activeChunkBytes.clear();
         this.confirmedBytes = 0;
+        this.speed = this.eta = 0;
+        this.samples = [];
+        this.sentBytes = 0;
+        this.sentByIndex = new Map();
         this.pendingHashes = new Map();
         this._persist();
         onProgress(this);
@@ -294,6 +310,7 @@ class UploadItem {
             if (!this.confirmedChunks.has(index)) pending.push(index);
         }
         let nextIndex = 0;
+        this.samples.push({ time: performance.now(), bytes: 0 });
         let firstError = null;
         const sendWorker = async () => {
             while (this.status === 'uploading' && nextIndex < pending.length) {
@@ -311,16 +328,18 @@ class UploadItem {
                             Math.min(CHUNK_SIZE, this.file.size - index * CHUNK_SIZE));
                     }
                     if (result.ok) {
+                        this._recordSent(index, Math.min(CHUNK_SIZE, this.file.size - index * CHUNK_SIZE));
+                        this.sentByIndex.delete(index);
                         this.pendingHashes.delete(index);
                         this.confirmedBytes += Math.min(CHUNK_SIZE, this.file.size - index * CHUNK_SIZE);
                         this.confirmedChunks.add(index);
                         this.activeChunkBytes.delete(index);
-                        this._updateProgress(onProgress);
+                        this._updateProgress();
                         this._persist();
                         break;
                     }
                     this.activeChunkBytes.delete(index);
-                    this._updateProgress(onProgress);
+                    this._updateProgress();
                     if (this.status === 'cancelled') return;
                     if (result.fatal || attempt >= MAX_RETRIES) {
                         firstError = result.error || 'Le serveur a refusé un morceau.';
@@ -374,19 +393,27 @@ class UploadItem {
         const sendingBytes = Array.from(this.activeChunkBytes.values()).reduce((total, bytes) => total + bytes, 0);
         this.uploaded = Math.min(this.file.size, confirmedBytes + sendingBytes);
         this.progress = this.file.size > 0 ? (this.uploaded / this.file.size) * 90 : 0;
-        const now = performance.now();
-        if (this.lastSpeedAt > 0) {
-            const seconds = (now - this.lastSpeedAt) / 1000;
-            const delta = this.uploaded - this.lastSpeedBytes;
-            if (seconds > 0 && delta >= 0) {
-                const instant = delta / seconds;
-                this.speed = this.speed > 0 ? (this.speed * 0.65) + (instant * 0.35) : instant;
-            }
-        }
-        this.lastSpeedAt = now;
-        this.lastSpeedBytes = this.uploaded;
-        this.eta = this.speed > 0 ? (this.file.size - this.uploaded) / this.speed : 0;
         if (onProgress) onProgress(this);
+    }
+
+    _recordSent(index, loaded) {
+        // A retry starts at zero. Only count new bytes for this index.
+        const previous = this.sentByIndex.get(index) || 0;
+        if (loaded <= previous) return;
+        this.sentByIndex.set(index, loaded);
+        this.sentBytes += loaded - previous;
+    }
+
+    sampleSpeed(now) {
+        if (!this.samples.length || this.status !== 'uploading') return;
+        const samples = this.samples;
+        if (now - samples[samples.length - 1].time < 200) return;
+        samples.push({ time: now, bytes: this.sentBytes });
+        while (samples.length > 1 && samples[1].time <= now - 6000) samples.shift();
+        const elapsed = now - samples[0].time;
+        if (elapsed < 1000) return;
+        this.speed = (this.sentBytes - samples[0].bytes) * 1000 / elapsed;
+        this.eta = this.speed > 0 ? (this.file.size - this.uploaded) / this.speed : 0;
     }
 
     async _loadResumeState() {
@@ -465,8 +492,10 @@ class UploadItem {
             xhr.setRequestHeader('X-CSRF-Token', document.querySelector('meta[name="csrf-token"]')?.content || '');
             xhr.upload.onprogress = event => {
                 if (event.lengthComputable) {
-                    this.activeChunkBytes.set(index, Math.min(event.loaded, end - start));
-                    this._updateProgress(onProgress);
+                    const loaded = Math.min(event.loaded, end - start);
+                    this._recordSent(index, loaded);
+                    this.activeChunkBytes.set(index, loaded);
+                    this._updateProgress();
                 }
             };
             xhr.onload = () => {
@@ -624,6 +653,7 @@ class UploadQueue {
     }
 
     async startAll(onUpdate) {
+        if (chunkBudget && !chunkBudget.active) chunkBudget.reset();
         this.onUpdate = onUpdate;
         const pending = this.items.filter(i => i.status === 'pending' || i.status === 'error');
         for (const item of pending) {
@@ -920,6 +950,11 @@ document.addEventListener('DOMContentLoaded', () => {
         render();
     }
 
+    function transferText(item) {
+        const eta = fmtETA(item.eta);
+        return `${fmtBytes(item.uploaded)} / ${fmtBytes(item.file.size)} · ${fmtBytes(item.confirmedBytes)} confirmés · ${fmtSpeed(item.speed)}${eta ? ' · ' + eta : ''}`;
+    }
+
     function render() {
         if (queue.items.length === 0) {
             fileQueue.innerHTML = '';
@@ -938,7 +973,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? `<div class="progress-modern" style="height:4px;margin-top:6px;"><div class="progress-bar-modern" style="width:${item.progress.toFixed(1)}%"></div></div>`
                 : '';
             const meta = item.status === 'uploading'
-                ? `<span class="upload-meta">${fmtBytes(item.uploaded)} / ${fmtBytes(item.file.size)} · ${fmtBytes(item.confirmedBytes)} confirmés · ${fmtSpeed(item.speed)} · ${fmtETA(item.eta)}</span>`
+                ? `<span class="upload-meta">${transferText(item)}</span>`
                 : item.status === 'finalizing'
                 ? `<span class="upload-meta">${uploadPhaseLabel(item.phase)} (${item.progress.toFixed(1)} %)${item.error ? ' · ' + escapeHtml(item.error) : ''}</span>`
                 : item.status === 'done'
@@ -1002,7 +1037,18 @@ document.addEventListener('DOMContentLoaded', () => {
         clearBtn.style.display = 'none';
         globalProg.style.display = '';
 
-        await queue.startAll(() => {
+        const updateProgress = (full = false) => {
+            const now = performance.now();
+            for (const item of queue.items) {
+                if (item.status !== 'uploading') continue;
+                item.sampleSpeed(now);
+                if (full) continue;
+                const row = fileQueue.children[item.index];
+                const meta = row?.querySelector('.upload-meta');
+                const bar = row?.querySelector('.progress-bar-modern');
+                if (meta) meta.textContent = transferText(item);
+                if (bar) bar.style.width = item.progress.toFixed(1) + '%';
+            }
             const g = queue.globalProgress;
             const pct = g.pct.toFixed(1) + '%';
             globalBar.style.width = pct;
@@ -1013,9 +1059,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 : g.done + g.errors < g.total_files
                 ? `Envoi en cours (${g.done + g.errors}/${g.total_files})…`
                 : 'Finalisation…';
-            globalInfo.textContent = `${fmtBytes(g.uploaded)} / ${fmtBytes(g.total)} · ${fmtSpeed(g.speed)}`;
-            render();
-        });
+            globalInfo.textContent = `${fmtBytes(g.uploaded)} / ${fmtBytes(g.total)}` + (g.speed ? ' · ' + fmtSpeed(g.speed) : '');
+            if (full) render();
+        };
+        const timer = window.setInterval(updateProgress, 250);
+        try {
+            await queue.startAll(() => updateProgress(true));
+        } finally {
+            window.clearInterval(timer);
+        }
 
         const g = queue.globalProgress;
         isUploading = false;

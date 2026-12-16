@@ -13,6 +13,41 @@ vm.runInNewContext(source.slice(0, source.indexOf('class UploadQueue')) +
     'globalThis.api = {ChunkBudget, unpackChunks, UploadItem};', context);
 const {ChunkBudget, unpackChunks} = context.api;
 
+test('parallel notifications, retries and resumed bytes do not inflate speed', () => {
+    const item = new context.api.UploadItem({size: 100e6},0,0);
+    Object.assign(item, { status: 'uploading', confirmedBytes: 50e6, sentBytes: 0,
+        sentByIndex: new Map(), samples: [{time: 0, bytes: 0}] });
+    item._recordSent(6, 4e6);
+    item.sampleSpeed(250);
+    item._recordSent(7, 4e6);
+    item.sampleSpeed(250.001);
+    assert.equal(item.speed,0);
+    item._recordSent(6, 1e6);
+    item._recordSent(6, 4e6);
+    item._updateProgress();
+    item.sampleSpeed(1000);
+    assert.equal(item.speed,8e6);
+    assert.equal(item.eta,6.25);
+    for (let t=1250;t<=7000;t+=250) item.sampleSpeed(t);
+    assert.equal(item.speed,0);
+    assert.equal(item.eta,0);
+    assert.ok(item.samples.length <= 25);
+});
+
+test('a single latency spike does not serialize the transfer', async () => {
+    const budget = new ChunkBudget(4);
+    for (const ms of [100,350,100]) {
+        await budget.acquire();
+        budget.release(true,ms,1024);
+    }
+    assert.equal(budget.limit,2);
+    await budget.acquire();
+    budget.release(false,100,0);
+    assert.equal(budget.limit,1);
+    budget.reset();
+    assert.equal(budget.limit,2);
+});
+
 test('413 stops retries, 429 honors Retry-After and retries reuse the digest', async () => {
     let status = 429, hashes = 0;
     context.XMLHttpRequest = class {
