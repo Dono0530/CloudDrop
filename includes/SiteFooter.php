@@ -2,12 +2,16 @@
 /**
  * Pied de page commun CloudDrop.
  */
+require_once __DIR__ . '/LegalPages.php';
 ?>
 <footer class="site-footer">
     <nav class="site-footer-links" aria-label="Liens de pied de page">
         <a href="/index.php">Accueil</a>
-        <a href="/legal.php">Informations légales</a>
-        <a href="/legal.php#credits">Crédits</a>
+        <?php foreach (LegalPages::DOCUMENTS as $documentKey => [$documentTitle]): ?>
+            <a href="<?= LegalPages::url($documentKey) ?>"><?= match ($documentKey) {
+                'cgu' => 'CGU', 'cookies' => 'Cookies', default => Ui::escape($documentTitle),
+            } ?></a>
+        <?php endforeach; ?>
     </nav>
     <span class="site-footer-copyright">&copy; CloudDrop - Tous droits réservés</span>
 </footer>

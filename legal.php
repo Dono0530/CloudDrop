@@ -1,5 +1,12 @@
 <?php
 require_once __DIR__ . '/config/init.php';
+require_once __DIR__ . '/includes/LegalPages.php';
+
+$document = $_GET['page'] ?? 'mentions';
+if (!is_string($document) || !isset(LegalPages::DOCUMENTS[$document])) {
+    render_error_page(404);
+}
+[$title, $icon, $summary] = LegalPages::DOCUMENTS[$document];
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -7,75 +14,138 @@ require_once __DIR__ . '/config/init.php';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <?= Ui::themeBootstrap() ?>
-    <meta name="description" content="Informations légales, conditions d'utilisation et politique de confidentialité de CloudDrop.">
-    <title>Informations légales - CloudDrop</title>
+    <?php if (!isset($_GET['page'])): ?>
+    <script<?= Ui::cspNonceAttribute() ?>>if (location.hash === '#credits') location.replace('/legal.php?page=credits');</script>
+    <?php endif; ?>
+    <meta name="description" content="<?= Ui::escape($summary) ?>">
+    <title><?= Ui::escape($title) ?> · CloudDrop</title>
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
-    <link href="<?= Ui::asset('/css/modern.css') ?>" rel="stylesheet">
-    <style>
-        .legal-wrap { max-width:900px; }
-        .legal-card { margin-bottom:1.25rem; }
-        .legal-card h2 { font-size:1.25rem;font-weight:700;margin-bottom:1rem; }
-        .legal-card h3 { font-size:1rem;font-weight:650;margin-top:1.25rem; }
-        .legal-card p,.legal-card li { color:var(--text-muted);line-height:1.75; }
-    </style>
+    <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
+    <link rel="stylesheet" href="<?= Ui::asset('/css/legal.css') ?>">
 </head>
 <body>
 <?php require __DIR__ . '/includes/SiteHeader.php'; ?>
-<main class="container-fluid px-4 py-5 legal-wrap">
-    <header class="page-header">
-        <h1><i class="bi bi-shield-check"></i> Informations légales</h1>
-        <p>Mentions légales, conditions d’utilisation et confidentialité · Mise à jour : 24 novembre 2026</p>
-    </header>
-
-    <section class="card-modern legal-card"><div class="card-body-modern">
-        <h2>Éditeur du site</h2>
-        <p>Nom du site : CloudDrop<br>
-        Adresse du site : https://clouddrop.dono0530.online<br>
-        Responsable de publication : éditeur non professionnel (identité communiquée à l’hébergeur, lorsque cette option légale est applicable)<br>
-        Contact : via le formulaire ou l’adresse de contact du site<br>
-        Statut : projet personnel, sans société déclarée</p>
-        <h3>Hébergement</h3>
-        <p>Hébergement : serveur auto-hébergé par l’éditeur du projet CloudDrop</p>
-    </div></section>
-
-    <section class="card-modern legal-card"><div class="card-body-modern">
-        <h2>Conditions d’utilisation</h2>
-        <p>CloudDrop permet aux titulaires d’un compte de stocker, organiser et partager des fichiers. L’utilisateur reste responsable des contenus qu’il dépose et partage, ainsi que des droits nécessaires pour les utiliser.</p>
-        <ul>
-            <li>Ne déposez et ne partagez aucun contenu illicite, malveillant ou portant atteinte aux droits d’autrui.</li>
-            <li>Les fichiers et dossiers sont privés par défaut. Un dossier peut être partagé avec des comptes CloudDrop, et un lien de partage temporaire donne accès uniquement au fichier associé. Toute personne disposant de ce lien peut l’utiliser jusqu’à son expiration ou sa révocation.</li>
-            <li>Protégez votre compte et révoquez les liens qui ne doivent plus fonctionner.</li>
-            <li>L’éditeur peut suspendre un compte ou un contenu en cas d’abus, de risque de sécurité ou d’obligation légale.</li>
-        </ul>
-        <p>Le service est fourni en l’état. Sa disponibilité et la conservation permanente des fichiers ne sont pas garanties : gardez une copie des contenus importants.</p>
-    </div></section>
-
-    <section class="card-modern legal-card"><div class="card-body-modern">
-        <h2>Confidentialité et données personnelles</h2>
-        <p>Responsable du traitement : l’éditeur du projet CloudDrop. Pour exercer vos droits, contactez l’éditeur via le moyen de contact indiqué sur le site. L’identité complète du responsable doit être communiquée aux personnes concernées sur demande et dans les conditions prévues par la réglementation applicable.</p>
-        <h3>Données utilisées et finalités</h3>
-        <ul>
-            <li>Compte : pseudo et empreinte du mot de passe, pour créer et sécuriser l’accès.</li>
-            <li>CloudDrop ne réalise pas d’analyse antivirus. Les utilisateurs doivent vérifier les fichiers avec leurs propres outils de sécurité avant de les ouvrir ou de les partager.</li>
-            <li>Fichiers : contenu, nom, taille, type et dossier, pour fournir le stockage et le partage demandés.</li>
-            <li>Sécurité et activité : adresse IP, date et action. Pour les téléchargements via lien partagé, l’adresse IP du visiteur et son navigateur sont enregistrés pour montrer l’historique au propriétaire du lien et prévenir les abus.</li>
-        </ul>
-        <p>Les adresses IP sont résolues à partir de l’en-tête Cloudflare uniquement lorsque la connexion réseau directe provient d’une plage proxy Cloudflare configurée par le site. Cloudflare et l’hébergeur peuvent traiter des données techniques pour transmettre et sécuriser les requêtes, selon leurs propres rôles et conditions.</p>
-        <h3>Fondements et durée de conservation</h3>
-        <p>Les données nécessaires au compte et au partage sont utilisées pour fournir les fonctionnalités demandées. Les journaux sont utilisés pour la sécurité et le suivi des liens. Les journaux applicatifs et les historiques de partage sont conservés jusqu’à 6 mois ; les essais de mot de passe incorrect sont purgés après 24 heures. Le compte et ses fichiers sont conservés jusqu’à leur suppression par l’utilisateur ou l’éditeur, sous réserve des copies de sauvegarde et obligations applicables.</p>
-        <h3>Destinataires et services externes</h3>
-        <p>Les données sont accessibles à l’exploitant et aux prestataires techniques nécessaires à l’hébergement et à la sécurité du service. Les pages chargent également des ressources Bootstrap, Bootstrap Icons et Google Fonts depuis des CDN tiers, qui reçoivent des données techniques de connexion du navigateur..</p>
-        <h3>Vos droits</h3>
-        <p>Selon les règles applicables, vous pouvez demander l’accès, la rectification, l’effacement, la limitation ou vous opposer à certains traitements. Pour exercer vos droits ou poser une question sur vos données, utilisez le formulaire de contact du site. Vous pouvez aussi adresser une réclamation à la CNIL. Les demandes nécessitent de vérifier raisonnablement l’identité du demandeur.</p>
-        <p>CloudDrop utilise un cookie de session nécessaire à la connexion et le stockage local du navigateur pour mémoriser le thème d’affichage. Aucun cookie publicitaire n’est volontairement configuré par l’application.</p>
-    </div></section>
-    <section class="card-modern legal-card" id="credits"><div class="card-body-modern">
-        <h2>Crédits</h2>
-        <p>CloudDrop est un projet personnel auto-hébergé. Son interface utilise <a href="https://getbootstrap.com/" rel="noopener noreferrer">Bootstrap</a> et <a href="https://icons.getbootstrap.com/" rel="noopener noreferrer">Bootstrap Icons</a>.</p>
-        <p>Code source du projet : <a href="https://github.com/Dono0530/CloudDrop" rel="noopener noreferrer">GitHub · CloudDrop</a>.</p>
-    </div></section>
-    <p style="font-size:.85rem;color:var(--text-muted);">Pour les informations officielles sur les mentions légales et la protection des données, consultez la <a href="https://www.cnil.fr/fr/cnil-direct/question/les-mentions-legales-sur-un-site-web-est-ce-obligatoire" rel="noopener noreferrer">CNIL</a>.</p>
+<main class="legal-layout">
+    <aside class="legal-sidebar">
+        <nav aria-label="Informations légales">
+            <?php foreach (LegalPages::DOCUMENTS as $key => [$label, $symbol]): ?>
+            <a href="<?= LegalPages::url($key) ?>" <?= $key === $document ? 'aria-current="page"' : '' ?>>
+                <i class="bi bi-<?= $symbol ?>" aria-hidden="true"></i><?= Ui::escape($label) ?>
+            </a>
+            <?php endforeach; ?>
+        </nav>
+        <a class="legal-contact" href="mailto:contact@dono0530.online">
+            <i class="bi bi-envelope" aria-hidden="true"></i>contact@dono0530.online
+        </a>
+    </aside>
+    <article class="legal-paper">
+        <header>
+            <div class="legal-meta"><i class="bi bi-<?= $icon ?>" aria-hidden="true"></i>
+                <span>Mis à jour le <time datetime="2026-12-16">16 décembre 2026</time></span>
+            </div>
+            <h1><?= Ui::escape($title) ?></h1>
+            <p><?= Ui::escape($summary) ?></p>
+        </header>
+        <?php if ($document === 'mentions'): ?>
+        <section>
+            <h2>Éditeur et hébergement</h2>
+            <p>CloudDrop est un projet personnel, sans société déclarée. Son éditeur non professionnel assure la publication du site et héberge les fichiers sur son propre serveur.</p>
+            <p>Le site est accessible à l’adresse <a href="https://clouddrop.dono0530.online">clouddrop.dono0530.online</a>. Les connexions passent par le réseau de Cloudflare, qui achemine les requêtes vers le serveur.</p>
+        </section>
+        <section>
+            <h2>Contacter l’éditeur</h2>
+            <p>Pour toute question sur le service ou vos données, écrivez à <a href="mailto:contact@dono0530.online">contact@dono0530.online</a>.</p>
+            <h3>Signaler un contenu ou un abus</h3>
+            <p>Indiquez le lien concerné, la date du constat et ce qui vous semble problématique. Ne joignez pas le fichier suspect et ne communiquez jamais votre mot de passe.</p>
+            <a class="legal-action" href="mailto:contact@dono0530.online?subject=Signalement%20CloudDrop">Signaler un abus <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </section>
+        <?php elseif ($document === 'cgu'): ?>
+        <section>
+            <h2>Votre compte et vos fichiers</h2>
+            <p>CloudDrop vous permet de stocker, classer et partager des fichiers dans la limite de votre espace disponible. Gardez vos identifiants confidentiels et déconnectez-vous sur les appareils partagés.</p>
+            <p>Vous devez disposer des droits nécessaires pour déposer et diffuser vos fichiers. Les contenus illicites, malveillants ou portant atteinte aux droits d’autrui sont interdits.</p>
+        </section>
+        <section>
+            <h2>Qui peut accéder à vos contenus ?</h2>
+            <p>Vos fichiers et dossiers sont privés par défaut. Vous choisissez ensuite comment les partager.</p>
+            <ul>
+                <li><strong>Par dossier.</strong> Accordez à un compte CloudDrop un accès en lecture ou en écriture. Vérifiez le destinataire et les droits accordés.</li>
+                <li><strong>Par lien.</strong> Toute personne qui reçoit le lien, même transféré, peut accéder au fichier sous réserve du mot de passe éventuel. Le lien cesse de fonctionner à son expiration ou à sa révocation. Vous pouvez aussi limiter les téléchargements.</li>
+            </ul>
+            <p>Révoquer un accès ne supprime pas les copies déjà téléchargées.</p>
+        </section>
+        <section>
+            <h2>Avant de télécharger</h2>
+            <p class="legal-note"><i class="bi bi-shield-exclamation" aria-hidden="true"></i><span>CloudDrop n’analyse pas les fichiers avec un antivirus. Vérifiez la provenance du fichier et analysez-le avec vos propres outils avant de l’ouvrir ou de le partager.</span></p>
+            <p>Lors d’un aperçu ou d’un téléchargement par lien, le propriétaire peut consulter votre adresse IP et la date d’accès. <a href="?page=confidentialite">Consulter la politique de confidentialité</a>.</p>
+        </section>
+        <section>
+            <h2>Disponibilité et suspension</h2>
+            <p>Le service est fourni en l’état. Des interruptions ou des pertes de données peuvent survenir. Conservez une copie indépendante de vos fichiers importants.</p>
+            <p>L’éditeur peut suspendre un compte ou restreindre l’accès à un contenu en cas d’abus, de risque pour la sécurité ou d’obligation légale. Pour demander un réexamen, <a href="mailto:contact@dono0530.online">contactez l’éditeur</a>.</p>
+        </section>
+        <?php elseif ($document === 'confidentialite'): ?>
+        <section>
+            <h2>Pourquoi ces données sont-elles utilisées ?</h2>
+            <p>L’éditeur de CloudDrop est responsable du traitement. Il utilise les données nécessaires à la fourniture du service demandé et poursuit un intérêt légitime de sécurisation du service et de prévention des abus.</p>
+            <h3>Gérer votre compte</h3>
+            <p>CloudDrop utilise votre pseudonyme, l’empreinte de votre mot de passe si vous en avez un et votre éventuelle photo de profil. Si vous choisissez la connexion Google, CloudDrop reçoit notamment un identifiant Google, votre adresse e-mail et son état de vérification.</p>
+            <h3>Stocker et partager vos fichiers</h3>
+            <p>Le service traite le contenu, le nom, la taille, le type et l’emplacement des fichiers, ainsi que les droits d’accès et les paramètres des liens. Les destinataires ont accès aux contenus que vous leur partagez.</p>
+            <h3>Suivre les accès et prévenir les abus</h3>
+            <p>CloudDrop journalise des actions, leur date et l’adresse IP. Pour les aperçus et téléchargements par lien, il enregistre aussi les informations de navigateur. Le propriétaire du lien peut consulter l’historique des accès, y compris les adresses IP.</p>
+        </section>
+        <section>
+            <h2>Durées de conservation</h2>
+            <dl class="legal-durations">
+                <dt>Compte et fichiers</dt><dd>Jusqu’à leur suppression, sous réserve des sauvegardes et obligations applicables.</dd>
+                <dt>Activité et accès aux liens</dt><dd>180 jours avant purge.</dd>
+                <dt>Tentatives de connexion et de mot de passe de partage</dt><dd>24 heures avant purge.</dd>
+            </dl>
+        </section>
+        <section>
+            <h2>Services externes</h2>
+            <p>Cloudflare traite des données de connexion pour transmettre le trafic et, lorsque Turnstile est activé, vérifier que les demandes ne sont pas automatisées. Google intervient si vous choisissez de vous connecter avec ce service.</p>
+            <p>Consultez les politiques de <a href="https://www.cloudflare.com/privacypolicy/" rel="noreferrer">Cloudflare</a> et de <a href="https://policies.google.com/privacy?hl=fr" rel="noreferrer">Google</a>, ainsi que les informations sur les <a href="?page=cookies">cookies et le stockage local</a>.</p>
+        </section>
+        <section>
+            <h2>Exercer vos droits</h2>
+            <p>Selon votre situation, vous pouvez demander l’accès à vos données, leur rectification, leur effacement, leur portabilité ou la limitation du traitement, et vous opposer à certains usages.</p>
+            <p>Écrivez à <a href="mailto:contact@dono0530.online">contact@dono0530.online</a> en précisant votre demande et le compte concerné. Une vérification d’identité peut être nécessaire en cas de doute. Vous pouvez également <a rel="noreferrer" href="https://cnil.fr/fr/adresser-une-plainte">adresser une plainte à la CNIL</a>.</p>
+        </section>
+        <?php elseif ($document === 'cookies'): ?>
+        <section>
+            <h2>Session et sécurité</h2>
+            <p>Un cookie de session permet à CloudDrop de reconnaître votre session d’une page à l’autre et de protéger vos actions. Le bloquer peut empêcher la connexion ou l’accès à un partage protégé.</p>
+            <p>CloudDrop ne configure pas de cookies publicitaires. Les services de sécurité de Cloudflare peuvent utiliser des mécanismes de vérification sur votre appareil.</p>
+        </section>
+        <section>
+            <h2>Stockage local du navigateur</h2>
+            <h3>Préférences d’affichage</h3>
+            <p>Le navigateur mémorise le mode clair ou sombre et vos préférences de présentation pour les prochaines visites, jusqu’à leur modification ou leur effacement.</p>
+            <h3>Reprise des envois</h3>
+            <p>Pour retrouver un envoi interrompu, CloudDrop peut conserver localement son identifiant, le nom, la taille et la date de modification du fichier, le dossier et des informations sur le découpage. Ces données de reprise ne contiennent pas le fichier lui-même. Les entrées expirées sont écartées à la prochaine lecture.</p>
+        </section>
+        <section>
+            <h2>Effacer ces données</h2>
+            <p>Dans les paramètres de confidentialité de votre navigateur, ouvrez les données des sites, recherchez <strong>clouddrop.dono0530.online</strong> puis supprimez ses données.</p>
+            <p>Cette opération peut vous déconnecter, réinitialiser vos préférences et empêcher la reprise d’un envoi. Elle ne supprime ni votre compte ni vos fichiers déjà enregistrés sur le serveur.</p>
+        </section>
+        <?php else: ?>
+        <section>
+            <h2>CloudDrop</h2>
+            <p>CloudDrop est un projet personnel de stockage et de partage de fichiers auto-hébergé. Son code source est hébergé sur GitHub.</p>
+            <a class="legal-action" href="https://github.com/Dono0530/CloudDrop" rel="noreferrer"><i class="bi bi-github" aria-hidden="true"></i> Dépôt CloudDrop <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </section>
+        <section>
+            <h2>Interface et icônes</h2>
+            <p>Ces deux bibliothèques sont servies directement depuis CloudDrop.</p>
+            <a class="legal-resource" href="https://getbootstrap.com/" rel="noreferrer"><i class="bi bi-bootstrap" aria-hidden="true"></i> Bootstrap <span>Composants de l’interface</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+            <a class="legal-resource" href="https://icons.getbootstrap.com/" rel="noreferrer"><i class="bi bi-grid" aria-hidden="true"></i> Bootstrap Icons <span>Bibliothèque d’icônes</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </section>
+        <?php endif; ?>
+    </article>
 </main>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <?php require __DIR__ . '/includes/SiteFooter.php'; ?>
