@@ -10,7 +10,7 @@ class SiteControl {
         'maintenance_mode' => '0',
         'uploads_disabled' => '0',
         'downloads_disabled' => '0',
-        'block_elevated_share_links' => '0',
+        'block_elevated_share_links' => '1',
         'maintenance_message' => 'Le service est temporairement indisponible pour maintenance.',
     ];
 
@@ -23,7 +23,7 @@ class SiteControl {
                 if (array_key_exists($row['setting_key'], $values)) $values[$row['setting_key']] = (string)$row['setting_value'];
             }
         } catch (Throwable $e) {
-            // Avant la migration, les contrôles restent inactifs et les pages continuent de fonctionner.
+            self::unavailable();
         }
         return self::$settingsCache = $values;
     }
@@ -55,12 +55,21 @@ class SiteControl {
                         CASE WHEN banned_until IS NULL THEN NULL
                              ELSE GREATEST(TIMESTAMPDIFF(SECOND, NOW(), banned_until), 0) END AS ban_seconds_remaining
                  FROM users
-                 WHERE id = ? AND LOWER(pseudo) <> 'dono0530' AND is_banned = 1 AND (banned_until IS NULL OR banned_until > NOW())",
-                [$userId]
+                 WHERE id = ? AND NOT (id = ? AND role = 'super_admin') AND is_banned = 1 AND (banned_until IS NULL OR banned_until > NOW())",
+                [$userId, SUPER_ADMIN_ID]
             );
         } catch (Throwable $e) {
-            return null;
+            self::unavailable();
         }
+    }
+
+    private static function unavailable(): never {
+        error_log('CloudDrop: security policy unavailable');
+        if (PHP_SAPI === 'cli') throw new RuntimeException('Security policy unavailable');
+        http_response_code(503);
+        header('Cache-Control: no-store');
+        header('Retry-After: 30');
+        exit('Vérification de sécurité indisponible. Réessayez dans quelques instants.');
     }
 
     public static function banTimeRemaining(
@@ -100,40 +109,34 @@ class SiteControl {
         if (empty($_SESSION['user_id'])) return;
         try {
             $user = Database::getInstance()->fetchOne(
-                'SELECT pseudo, role FROM users WHERE id = ?',
+                'SELECT pseudo, role, session_version FROM users WHERE id = ?',
                 [(int)$_SESSION['user_id']]
             );
         } catch (Throwable $e) {
-            // En cas d'indisponibilité de la base, ne jamais conserver un rôle administrateur en cache.
-            $_SESSION['user_role'] = 'user';
-            return;
+            self::unavailable();
         }
 
-        if (!$user) {
-            foreach (['user_id', 'username', 'user_role', 'logged_in', 'login_time', 'last_regeneration'] as $key) {
-                unset($_SESSION[$key]);
-            }
+        if (!$user || (int)$user['session_version'] !== (int)($_SESSION['session_version'] ?? 0)) {
+            $_SESSION = [CSRF_TOKEN_NAME => bin2hex(random_bytes(32))];
             if (session_status() === PHP_SESSION_ACTIVE) session_regenerate_id(true);
             return;
         }
         $_SESSION['username'] = (string)$user['pseudo'];
         $role = (string)($user['role'] ?? 'user');
-        if ($role === 'super_admin' && strcasecmp((string)$user['pseudo'], 'Dono0530') !== 0) $role = 'user';
+        if ($role === 'super_admin' && (int)$_SESSION['user_id'] !== SUPER_ADMIN_ID) $role = 'user';
         $_SESSION['user_role'] = in_array($role, ['admin', 'super_admin'], true) ? $role : 'user';
     }
 
     public static function enforceRequestPolicy(): void {
         if (defined('CLOUDDROP_INTERNAL_FINALIZER') && CLOUDDROP_INTERNAL_FINALIZER === true) return;
         self::refreshSessionRole();
-        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-        $isAdmin = in_array($_SESSION['user_role'] ?? '', ['admin', 'super_admin'], true);
+        $path = $_SERVER['SCRIPT_NAME'] ?? '/';
         // Un administrateur banni doit perdre immédiatement ses droits ; seul le superadmin est exclu des bans.
-        if (strcasecmp((string)($_SESSION['username'] ?? ''), 'Dono0530') !== 0 && !empty($_SESSION['user_id'])) {
+        if (!empty($_SESSION['user_id']) && $_SESSION['user_role'] !== 'super_admin') {
             $ban = self::isUserBanned((int)$_SESSION['user_id']);
             if ($ban) {
                 $banMessage = self::formatBanMessage($ban);
-                $_SESSION['ban_notice'] = $banMessage;
-                foreach (['user_id', 'username', 'user_role', 'logged_in', 'login_time', 'last_regeneration'] as $key) unset($_SESSION[$key]);
+                $_SESSION = ['ban_notice' => $banMessage, CSRF_TOKEN_NAME => bin2hex(random_bytes(32))];
                 if (session_status() === PHP_SESSION_ACTIVE) session_regenerate_id(true);
                 if (!in_array($path, ['/auth/login.php', '/auth/logout.php'], true)) {
                     self::deny(403, $banMessage);

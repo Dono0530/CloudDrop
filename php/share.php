@@ -119,7 +119,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     <?php if (($share['risk_level'] ?? 'normal') === 'elevated'): ?>
                         <div class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</div>
                     <?php endif; ?>
-                    <p class="file-not-analyzed"><i class="bi bi-info-circle" aria-hidden="true"></i> Non analysé : CloudDrop ne garantit pas que ce fichier est sûr.</p>
+                    <p class="file-not-analyzed"><i class="bi bi-info-circle" aria-hidden="true"></i> <?= FileScan::label($share) ?>. Restez prudent avant d’ouvrir un fichier.</p>
                     <div class="share-file-meta">
                         <span><i class="bi bi-hdd-fill"></i> <?= FileManager::formatBytes($share['file_size']) ?></span>
                         <span><i class="bi bi-person-fill"></i> Partagé par <strong><?= Ui::escape($share['owner_name']) ?></strong></span>

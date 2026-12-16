@@ -12,7 +12,7 @@ CloudDrop est une application auto-hébergée de dépôt, d’organisation et de
 - Aperçu des images, PDF, vidéos, fichiers audio et formats texte pris en charge.
 - Administration : utilisateurs, rôles, bannissements, journal d’activité, maintenance et blocages séparés des téléversements et téléchargements.
 
-Les fichiers ne sont pas publiés sur l’accueil et ne sont pas accessibles sans connexion, partage de dossier ou jeton de lien valide. Le superadmin `Dono0530` peut gérer les autres administrateurs ; aucun compte ne peut le bannir ou le supprimer depuis le panneau.
+Les fichiers ne sont pas publiés sur l’accueil et ne sont pas accessibles sans connexion, partage de dossier ou jeton de lien valide. Le compte dont l’identifiant correspond à `SUPER_ADMIN_ID` et dont le rôle est `super_admin` peut gérer les autres administrateurs ; aucun compte ne peut le bannir ou le supprimer depuis le panneau.
 
 ## Prérequis
 
@@ -29,7 +29,7 @@ Les fichiers ne sont pas publiés sur l’accueil et ne sont pas accessibles san
 Déployez les fichiers dans la racine du site. Pour récupérer la branche de développement :
 
 ~~~bash
-git clone --branch dev https://github.com/Dono0530/CloudDrop.git
+git clone --branch upload https://github.com/Dono0530/CloudDrop.git
 cd CloudDrop
 ~~~
 
@@ -161,7 +161,7 @@ La migration est relançable. Elle couvre les changements de schéma historiques
 
 La migration unifiée rend également privés tous les anciens fichiers publics puis retire le champ de visibilité. Pour une base qui a déjà reçu `migrate_all.sql`, vous pouvez exécuter uniquement `config/migrations/20261201_private_file_sharing.sql`. Sauvegardez la base avant l’exécution ; aucun fichier n’est supprimé.
 
-Le script ciblé `config/migrations/20261201_folder_shares_superadmin.sql` ne met à jour que le rôle superadmin et les partages de dossiers. Utilisez `migrate_all.sql` pour une installation existante qui n’a pas déjà reçu toutes les migrations. Après la migration, `Dono0530` est superadmin si ce compte existe déjà ; utilisez le script de création initiale seulement si le compte n’existe pas.
+Le script ciblé `config/migrations/20261201_folder_shares_superadmin.sql` ne met à jour que le rôle superadmin et les partages de dossiers. Utilisez `migrate_all.sql` pour une installation existante qui n’a pas déjà reçu toutes les migrations. Aucune migration ne confère de privilèges selon le pseudo. Vérifiez le rôle existant et réglez `SUPER_ADMIN_ID` sur l’identifiant immuable du compte principal.
 
 Une installation neuve importe `config/schema.sql` et n’exécute pas de migration. `config/migrate_all.sql` ajoute aussi le MIME informatif, le niveau de risque et l’empreinte SHA-256. Si cette migration unifiée a déjà été appliquée, exécutez `20261215_upload_risk_sha.sql` après les migrations de chiffrement et de MIME.
 
@@ -178,7 +178,7 @@ Pour une base existante, l’ordre recommandé est `config/migrate_all.sql`, pui
 
 CloudDrop accepte tout nom de fichier sûr et tout contenu, quelle que soit l’extension ou le MIME détecté. Le contenu est stocké comme un blob opaque chiffré hors du webroot : le serveur ne l’exécute pas, ne l’extrait pas et ne le décompresse pas. Le MIME trouvé par Fileinfo est une métadonnée indicative ; s’il manque ou vaut `application/octet-stream`, l’upload continue.
 
-Les téléchargements sont toujours envoyés en `application/octet-stream` avec `Content-Disposition: attachment`, `nosniff`, CSP sandbox et une politique same-origin. Les aperçus exigent un MIME détecté cohérent avec l’extension et se limitent aux images raster, PDF, audio/vidéo courants et texte brut. HTML, SVG, XML, JavaScript et XHTML ne sont jamais prévisualisés. Les exécutables, scripts, archives, installateurs, macros Office et documents actifs sont marqués « Exécutable / Script / Archive » ; chaque fichier porte aussi la mention « Non analysé ». Un destinataire autre que le propriétaire doit confirmer explicitement le téléchargement d’un fichier signalé. L’expéditeur est averti avant de créer un lien ; l’administration peut désactiver par défaut les liens vers ces fichiers, sans voir leurs noms privés ni leur contenu.
+Les téléchargements sont toujours envoyés en `application/octet-stream` avec `Content-Disposition: attachment`, `nosniff`, CSP sandbox et une politique same-origin. Les aperçus exigent un MIME détecté cohérent avec l’extension et se limitent aux images raster, PDF, audio/vidéo courants et texte brut. HTML, SVG, XML, JavaScript et XHTML ne sont jamais prévisualisés. Les exécutables, scripts, archives, installateurs, macros Office et documents actifs sont marqués « Exécutable / Script / Archive ». Les liens publics vers ces fichiers sont bloqués par défaut. Un destinataire de dossier partagé doit confirmer le téléchargement d’un fichier signalé.
 
 ### Partager un dossier avec une personne
 
@@ -226,8 +226,8 @@ Relancez le second ordre jusqu’à ce qu’il ne reste plus de fichier legacy. 
 Le panneau sépare la vue d’ensemble, les fichiers, les utilisateurs, les bannissements, le journal d’activité et les réglages de disponibilité.
 
 - Un administrateur peut consulter les statistiques d’espace, bannir temporairement ou définitivement les utilisateurs et contrôler le service. Il voit les adresses IP réelles lorsque le tunnel est configuré, mais pas les noms ni le contenu des fichiers.
-- Seul `Dono0530` (`super_admin`) peut attribuer ou retirer le rôle admin et supprimer un compte, après confirmation de son mot de passe.
-- `Dono0530` ne peut pas être banni ni supprimé par les actions du panneau.
+- Seul le compte `SUPER_ADMIN_ID` ayant le rôle `super_admin` peut attribuer ou retirer le rôle admin et supprimer un compte, après confirmation de son mot de passe.
+- Le compte principal ne peut pas être banni ni supprimé par les actions du panneau.
 - Un bannissement temporaire affiche son motif, sa date de fin et le temps restant, côté administration et côté personne bannie.
 - La maintenance laisse l’administration accessible. Les téléversements et les téléchargements/aperçus peuvent aussi être bloqués séparément.
 
@@ -309,3 +309,18 @@ La revue de sécurité détaillée, ses limites et le tableau des harmonisations
 - `css/modern.css`, `js/theme.js`, `js/upload.js` : interface, thèmes et téléversement.
 
 Ne commitez jamais `config/config.php`, des mots de passe, des clés Cloudflare, une base réelle ou des fichiers téléversés.
+
+## Contrôle antivirus asynchrone
+
+Sur une base MariaDB existante, sauvegardez la base et exécutez `config/migrations/20261216_security.sql` avant la mise à jour PHP. Cette migration active le blocage des liens publics à risque. Les fichiers existants et les nouveaux envois entrent dans la file d’analyse. Aucun appel à ClamAV ne se fait pendant la réception des fragments.
+
+Installez clamd, FreshClam et les signatures locales. Utilisez un socket Unix privé `/run/clamav/clamd.sock` sans écoute TCP. Prévoyez un répertoire temporaire privé et assez d’espace hors racine web. ClamAV peut y écrire des données déchiffrées pendant le contrôle. Réglez StreamMaxLength et MaxFileSize à 2047M, MaxScanSize à 3500M, AlertExceedsMax et AlertEncrypted à yes, MaxThreads à 1 et ConcurrentDatabaseReload à no. Maintenez les signatures à jour avec FreshClam.
+
+Lancez `php84 bin/scan_files.php` chaque minute, depuis la racine du projet, en basse priorité avec un compte pouvant lire le stockage et la clé et joindre le socket. Sur Alpine, le service web utilise apache et seul le processus de contrôle reçoit le groupe clamav. Un verrou MariaDB empêche les analyses simultanées. Vérifiez la file avec `SELECT scan_status, COUNT(*) FROM files WHERE deleted_at IS NULL GROUP BY scan_status;`.
+
+- pending et error bloquent les lectures. Après une erreur, le traitement réessaie au bout de cinq minutes.
+- infected place le fichier en quarantaine logique, sans suppression.
+- limited réserve le téléchargement au propriétaire et interdit les aperçus et les partages. Cette règle couvre les fichiers dépassant 2 047 Mio, les archives protégées détectées et les limites signalées par le moteur.
+- clean indique une absence de détection au moment du contrôle. Les règles habituelles d’accès et de partage continuent de s’appliquer.
+
+Le test facultatif `CLOUDDROP_TEST_TEMP_TABLES=1 php84 tests/session-policy.test.php` nécessite le droit de créer des tables temporaires. Il simule deux échecs SQL attendus et vérifie la révocation des sessions.

@@ -9,6 +9,7 @@ date_default_timezone_set('Europe/Paris');
 
 // Charger la config
 require_once __DIR__ . '/config.php';
+defined('SUPER_ADMIN_ID') || define('SUPER_ADMIN_ID', 1);
 defined('APP_DEBUG') || define('APP_DEBUG', false);
 if (!APP_DEBUG) {
     ini_set('display_errors', '0');
@@ -51,6 +52,7 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     ini_set('session.cookie_httponly', 1);
     ini_set('session.cookie_samesite', 'Lax');
     ini_set('session.use_strict_mode', 1);
+    ini_set('session.use_only_cookies', 1);
     ini_set('session.gc_maxlifetime', SESSION_LIFETIME);
     ini_set('session.cookie_lifetime', 0); // cookie de session (expire à la fermeture)
 
@@ -122,7 +124,7 @@ function clouddrop_client_ip(): string {
     ];
 
     $isCloudflareProxy = false;
-    foreach ($cloudflareRanges as $range) {
+    foreach (TRUSTED_PROXY_CIDRS === [] ? $cloudflareRanges : [] as $range) {
         if (clouddrop_ip_in_cidr($remoteAddress, (string)$range)) {
             $isCloudflareProxy = true;
             break;
@@ -130,7 +132,7 @@ function clouddrop_client_ip(): string {
     }
 
     $isConfiguredProxy = false;
-    foreach (array_merge(TRUSTED_PROXY_CIDRS, ['127.0.0.0/8', '::1/128']) as $range) {
+    foreach (TRUSTED_PROXY_CIDRS ?: ['127.0.0.0/8', '::1/128'] as $range) {
         if (clouddrop_ip_in_cidr($remoteAddress, (string)$range)) {
             $isConfiguredProxy = true;
             break;

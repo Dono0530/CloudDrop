@@ -270,7 +270,7 @@ final class GoogleOAuth
         return $claims;
     }
 
-    /** @param array<string,mixed> $claims @return array{id:int,pseudo:string,role:string,password_auth_enabled:int} */
+    /** @param array<string,mixed> $claims @return array{id:int,pseudo:string,role:string,session_version:int,password_auth_enabled:int} */
     public static function findOrCreateUser(array $claims): array
     {
         $subject = self::validatedSubject($claims);
@@ -376,6 +376,7 @@ final class GoogleOAuth
                     [$email, self::PROVIDER, $subject]
                 );
             }
+            $db->execute('UPDATE users SET session_version = session_version + 1 WHERE id = ?', [$userId]);
             $db->execute(
                 "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'account_linked', 'Google', ?, NOW())",
                 [$userId, clouddrop_client_ip()]
@@ -418,7 +419,7 @@ final class GoogleOAuth
                 throw new RuntimeException('Le compte Google confirmé ne correspond pas au compte lié.');
             }
             if ($db->execute(
-                'UPDATE users SET mdp = ?, password_auth_enabled = 1 WHERE id = ? AND password_auth_enabled = 0',
+                'UPDATE users SET mdp = ?, session_version = session_version + 1, password_auth_enabled = 1 WHERE id = ? AND password_auth_enabled = 0',
                 [$passwordHash, $userId]
             ) !== 1) {
                 throw new RuntimeException('La création du mot de passe n’a pas abouti.');
@@ -460,6 +461,7 @@ final class GoogleOAuth
             if ($db->execute('DELETE FROM oauth_accounts WHERE provider = ? AND user_id = ?', [self::PROVIDER, $userId]) !== 1) {
                 throw new RuntimeException('La dissociation du compte Google n’a pas abouti.');
             }
+            $db->execute('UPDATE users SET session_version = session_version + 1 WHERE id = ?', [$userId]);
             $db->execute(
                 "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'account_unlinked', 'Google', ?, NOW())",
                 [$userId, clouddrop_client_ip()]
@@ -500,7 +502,7 @@ final class GoogleOAuth
     private static function userById(Database $db, int $userId): ?array
     {
         return $db->fetchOne(
-            'SELECT id, pseudo, role, password_auth_enabled FROM users WHERE id = ? LIMIT 1',
+            'SELECT id, pseudo, role, session_version, password_auth_enabled FROM users WHERE id = ? LIMIT 1',
             [$userId]
         );
     }

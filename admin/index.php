@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $db = Database::getInstance();
                 $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
-                if (!$target || $target['role'] === 'super_admin' || strcasecmp($target['pseudo'], 'Dono0530') === 0) {
+                if (!$target || $target['role'] === 'super_admin' || $uid === SUPER_ADMIN_ID) {
                     throw new Exception('Ce compte est protégé.');
                 }
 
@@ -66,10 +66,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 if ($uid <= 0 || $uid === (int)$_SESSION['user_id']) throw new Exception('Rôle ou compte invalide.');
                 $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
-                if (!$target || $target['role'] === 'super_admin' || strcasecmp($target['pseudo'], 'Dono0530') === 0) {
+                if (!$target || $target['role'] === 'super_admin' || $uid === SUPER_ADMIN_ID) {
                     throw new Exception('Le superadmin est protégé.');
                 }
-                $db->execute('UPDATE users SET role = ? WHERE id = ?', [$role, $uid]);
+                $db->execute('UPDATE users SET role = ?, session_version = session_version + 1 WHERE id = ?', [$role, $uid]);
                 $db->execute(
                     'INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, ?, ?, ?, NOW())',
                     [(int)$_SESSION['user_id'], 'admin_user_role', 'Rôle mis à jour pour le compte #' . $uid . ' : ' . $role, clouddrop_client_ip()]
@@ -108,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $duration = (string)($_POST['duration'] ?? '');
                 $durations = ['3600' => 3600, '86400' => 86400, '604800' => 604800, '2592000' => 2592000, 'permanent' => 0];
                 $targetAllowed = $target && $target['role'] !== 'super_admin'
-                    && strcasecmp($target['pseudo'], 'Dono0530') !== 0
+                    && $uid !== SUPER_ADMIN_ID
                     && ($target['role'] === 'user' || Auth::isSuperAdmin());
                 if (!$targetAllowed || !isset($durations[$duration])) {
                     throw new Exception('Compte ou durée de bannissement invalide.');
@@ -118,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $seconds = $durations[$duration];
                 $bannedUntil = $seconds > 0 ? gmdate('Y-m-d H:i:s', time() + $seconds) : null;
                 Database::getInstance()->execute(
-                    "UPDATE users SET is_banned = 1, banned_until = ?, ban_reason = ? WHERE id = ? AND role <> 'super_admin' AND LOWER(pseudo) <> 'dono0530'",
+                    "UPDATE users SET is_banned = 1, session_version = session_version + 1, banned_until = ?, ban_reason = ? WHERE id = ? AND role <> 'super_admin'",
                     [$bannedUntil, $reason !== '' ? $reason : null, $uid]
                 );
                 Database::getInstance()->execute(
@@ -131,10 +131,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $db = Database::getInstance();
                 $target = $db->fetchOne('SELECT id, pseudo, role FROM users WHERE id = ?', [$uid]);
                 $targetAllowed = $target && $target['role'] !== 'super_admin'
-                    && strcasecmp($target['pseudo'], 'Dono0530') !== 0
+                    && $uid !== SUPER_ADMIN_ID
                     && ($target['role'] === 'user' || Auth::isSuperAdmin());
                 if (!$targetAllowed) throw new Exception('Compte non autorisé.');
-                $db->execute("UPDATE users SET is_banned = 0, banned_until = NULL, ban_reason = NULL WHERE id = ? AND role <> 'super_admin' AND LOWER(pseudo) <> 'dono0530'", [$uid]);
+                $db->execute("UPDATE users SET is_banned = 0, banned_until = NULL, ban_reason = NULL WHERE id = ? AND role <> 'super_admin'", [$uid]);
                 $db->execute(
                     'INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, ?, ?, ?, NOW())',
                     [(int)$_SESSION['user_id'], 'admin_user_unban', 'Levée du bannissement du compte #' . $uid, clouddrop_client_ip()]

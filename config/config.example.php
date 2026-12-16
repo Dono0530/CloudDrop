@@ -27,6 +27,8 @@ define('GOOGLE_OAUTH_CLIENT_SECRET', '');
 define('GOOGLE_OAUTH_REDIRECT_URI', 'https://clouddrop.dono0530.online/auth/google_callback.php');
 
 // ── SESSION ──────────────────────────────────────────────────────
+// Identifiant immuable du compte principal, vérifié conjointement avec son rôle.
+define('SUPER_ADMIN_ID', 1);
 define('SESSION_NAME', 'CLOUDDROP_SESSION');
 define('SESSION_LIFETIME', 7200);
 define('SESSION_REGEN_INTERVAL', 300);
@@ -54,8 +56,8 @@ define('ENCRYPTION_REQUIRED', true);
 define('ENCRYPTION_KEY_FILE', '/etc/clouddrop/master.key');
 define('ENCRYPTION_BLOCK_SIZE', 65536); // 64 Kio, compatible avec les requêtes Range.
 // Si cloudflared tourne sur une autre machine ou dans un conteneur, indiquez
-// ici l'adresse source vue par Apache. Les connexions locales sont déjà prises
-// en charge. Les journaux gardent l'adresse réelle CF-Connecting-IP (IPv4 ou
+// ici l'adresse source vue par Apache. Une liste explicite exclut les autres
+// pairs, y compris les connexions locales. Les journaux gardent l'adresse réelle CF-Connecting-IP (IPv4 ou
 // IPv6); une adresse Pseudo IPv4 n'est pas une adresse publique du visiteur.
 define('TRUSTED_PROXY_CIDRS', ['192.168.1.96/32']);
 define('SHARE_DURATIONS', [1, 24, 168, 720]); // heures

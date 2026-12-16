@@ -312,7 +312,9 @@ test('le profil gère une photo privée avec validation serveur et migration ide
   assert.match(profile, /move_uploaded_file/);
   assert.match(profile, /Avatar::MAX_BYTES/);
   assert.match(profile, /remove_avatar/);
-  assert.match(profile, /session_regenerate_id\(true\)/);
+  assert.match(profile, /session_version = session_version \+ 1/);
+  assert.match(profile, /Auth::refreshSession\(\)/);
+  assert.match(source('includes/Auth.php'), /session_regenerate_id\(true\)/);
   assert.match(avatar, /Auth::isLoggedIn/);
   assert.match(avatar, /Avatar::validFilename/);
   assert.match(avatar, /\$_GET\['u'\]/);
@@ -493,9 +495,9 @@ test('les fichiers à risque demandent confirmation et les liens peuvent être i
   assert.match(endpoint, /Auth::validateCsrf/);
   assert.match(fileDownload, /DownloadConfirmation::valid/);
   assert.match(shareDownload, /DownloadConfirmation::valid/);
-  assert.match(siteControl, /'block_elevated_share_links' => '0'/);
+  assert.match(siteControl, /'block_elevated_share_links' => '1'/);
   assert.match(adminSettings, /block_elevated_share_links/);
-  assert.match(source('php/share.php'), /Non analysé/);
+  assert.match(source('php/share.php'), /FileScan::label/);
   assert.match(source('php/dashboard.php'), /shareRiskWarning/);
   assert.match(source('php/download.php'), /shareRiskWarning/);
 });

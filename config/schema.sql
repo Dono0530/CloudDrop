@@ -6,6 +6,7 @@
 CREATE TABLE IF NOT EXISTS users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     pseudo VARCHAR(50) NOT NULL UNIQUE,
+    session_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
     mdp VARCHAR(255) NOT NULL,
     password_auth_enabled TINYINT(1) NOT NULL DEFAULT 1,
     role ENUM('user', 'admin', 'super_admin') NOT NULL DEFAULT 'user',
@@ -72,6 +73,9 @@ CREATE TABLE IF NOT EXISTS files (
     file_size BIGINT NOT NULL DEFAULT 0,
     file_extension VARCHAR(20) DEFAULT '',
     mime_type VARCHAR(127) NOT NULL DEFAULT 'application/octet-stream',
+    scan_status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    scan_checked_at DATETIME DEFAULT NULL,
+    INDEX idx_scan_queue (scan_status, scan_checked_at, id),
     risk_level ENUM('normal', 'elevated') NOT NULL DEFAULT 'normal',
     sha256 CHAR(64) DEFAULT NULL,
     ip_address VARCHAR(45) DEFAULT '',

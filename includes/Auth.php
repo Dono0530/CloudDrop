@@ -21,7 +21,7 @@ class Auth {
      */
     public static function isSuperAdmin(): bool {
         return self::isLoggedIn() && ($_SESSION['user_role'] ?? '') === 'super_admin'
-            && strcasecmp((string)($_SESSION['username'] ?? ''), 'Dono0530') === 0;
+            && (int)$_SESSION['user_id'] === SUPER_ADMIN_ID;
     }
 
     public static function isAdmin(): bool {
@@ -93,7 +93,7 @@ class Auth {
                 usleep($delayMicros);
             }
 
-            $user = $db->fetchOne("SELECT id, pseudo, mdp, role, password_auth_enabled FROM users WHERE pseudo = ?", [$username]);
+            $user = $db->fetchOne("SELECT id, pseudo, mdp, role, session_version, password_auth_enabled FROM users WHERE pseudo = ?", [$username]);
             if (!$user || (int)($user['password_auth_enabled'] ?? 1) !== 1 || !password_verify($password, $user['mdp'])) {
                 $db->execute(
                     "INSERT INTO login_attempts (ip_address, username, attempted_at) VALUES (?, ?, NOW())",
@@ -109,7 +109,7 @@ class Auth {
 
             if (password_needs_rehash($user['mdp'], PASSWORD_DEFAULT, ['cost' => BCRYPT_COST])) {
                 $newHash = password_hash($password, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
-                $db->execute("UPDATE users SET mdp = ? WHERE id = ?", [$newHash, $user['id']]);
+                $db->execute("UPDATE users SET mdp = ? WHERE id = ? AND mdp = ?", [$newHash, $user['id'], $user['mdp']]);
             }
 
             // Clear failures from every source IP after valid authentication.
@@ -134,6 +134,7 @@ class Auth {
         $_SESSION['username'] = $user['pseudo'];
         $_SESSION['user_role'] = $user['role'];
         $_SESSION['logged_in'] = true;
+        $_SESSION['session_version'] = (int)$user['session_version'];
         $_SESSION['login_time'] = time();
         $_SESSION['last_regeneration'] = time();
         $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));

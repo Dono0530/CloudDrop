@@ -22,6 +22,7 @@ try {
         $passwordHash = $context['password_hash'] ?? null;
         if (!is_string($passwordHash)) throw new RuntimeException('La confirmation du mot de passe a expiré. Recommencez.');
         GoogleOAuth::enablePasswordAuth($userId, $claims, $passwordHash);
+        $_SESSION['session_version'] = (int)($_SESSION['session_version'] ?? 0) + 1;
         Auth::refreshSession();
         Ui::setFlash('success', 'Mot de passe CloudDrop créé. Vous pouvez maintenant dissocier Google si vous le souhaitez.');
         header('Location: /php/profile.php');
@@ -54,6 +55,7 @@ try {
         if ($ban !== null) throw new RuntimeException('Ce compte CloudDrop est suspendu.');
         $claims = GoogleOAuth::exchangeAndVerify($context);
         GoogleOAuth::linkAccount($userId, $claims);
+        $_SESSION['session_version'] = (int)($_SESSION['session_version'] ?? 0) + 1;
         Auth::refreshSession();
         Ui::setFlash('success', 'Votre compte Google est maintenant lié à CloudDrop.');
         header('Location: /php/profile.php');

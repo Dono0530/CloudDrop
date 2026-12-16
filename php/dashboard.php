@@ -81,7 +81,7 @@ if ($search) {
                                                 <span class="icon"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
                                                 <?= Ui::escape($file['original_name']) ?>
                                                 <?php if (($file['risk_level'] ?? 'normal') === 'elevated'): ?><span class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</span><?php endif; ?>
-                                                <span class="file-not-analyzed">Non analysé</span>
+                                                <span class="file-not-analyzed"><?= FileScan::label($file) ?></span>
                                                 <?php if (empty($file['storage_available'])): ?>
                                                     <span class="badge-modern badge-warning file-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Indisponible</span>
                                                 <?php endif; ?>
@@ -92,12 +92,14 @@ if ($search) {
                                         <td><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                         <td>
                                             <div class="d-flex gap-1">
-                                                <?php if (!empty($file['storage_available']) && $fm->isPreviewable($file['file_extension'], $file['mime_type'] ?? null)): ?>
+                                                <?php if (!empty($file['storage_available']) && FileScan::clean($file) && $fm->isPreviewable($file['file_extension'], $file['mime_type'] ?? null)): ?>
                                                 <a href="/php/preview.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
                                                 <?php endif; ?>
                                                 <?php if (!empty($file['storage_available'])): ?>
                                                     <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
+                                                    <?php if (FileScan::shareable($file)): ?>
                                                     <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Partager" data-share-file data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>" data-file-risk="<?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'elevated' : 'normal' ?>"><i class="bi bi-share"></i></button>
+                                                    <?php endif; ?>
                                                 <?php endif; ?>
                                                 <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer" style="display:inline;">
                                                     <?= Auth::csrfField() ?>
@@ -163,7 +165,7 @@ if ($search) {
             </div>
             <div class="modal-body">
                 <p id="shareFileName" style="font-weight:500;"></p>
-                <p id="shareRiskWarning" class="alert-modern alert-warning-modern" hidden>Ce fichier n’a pas été analysé. En créant le lien, tu assumes la responsabilité de sa diffusion.</p>
+                <p id="shareRiskWarning" class="alert-modern alert-warning-modern" hidden>Le partage nécessite une analyse antivirus terminée. En créant le lien, tu assumes la responsabilité de sa diffusion.</p>
                 <div class="share-expiry-picker" data-share-expiry-picker>
                     <div class="share-expiry-mode" aria-label="Type d'expiration">
                         <button type="button" data-expiry-mode="preset"><i class="bi bi-lightning-charge"></i> Durées rapides</button>
@@ -234,7 +236,7 @@ async function createShare() {
     const invalidTime = document.querySelector('#shareModal .date-clock input:invalid');
     if (invalidTime) { invalidTime.reportValidity(); return; }
     if (shareFileIsElevated) {
-        const confirmed = await window.CloudDropDialogs.confirm('Ce fichier n’a pas été analysé. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?', {
+        const confirmed = await window.CloudDropDialogs.confirm('Le partage nécessite une analyse antivirus terminée. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?', {
             title: 'Confirmer le partage',
             tone: 'danger',
             confirmText: 'Créer le lien',

@@ -431,13 +431,18 @@ class FileManager {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
         if (!$this->canWriteFile($file, $userId, $isAdmin)) throw new Exception('Permission refusée');
-        $newName = basename(trim($newName));
-        if ($newName === '' || preg_match('/[\\x00-\\x1F\\x7F]/u', $newName)) throw new Exception('Nom invalide');
-        if (($file['encryption_state'] ?? '') === 'encrypted') {
-            $this->db->execute("UPDATE files SET original_name = '[chiffré]', original_name_encrypted = ? WHERE id = ?", [CryptoManager::encryptName($newName, 'file:' . $file['filename']), $fileId]);
-        } else {
-            $this->db->execute("UPDATE files SET original_name = ? WHERE id = ?", [$newName, $fileId]);
-        }
+        $validated = UploadPolicy::validateName(trim($newName));
+        if (!$validated) throw new Exception('Nom invalide');
+        $newName = $validated['name'];
+        // Renaming must never downgrade a previous risk classification.
+        $risk = $file['risk_level'] === 'elevated' ? 'elevated' : UploadPolicy::riskLevel($newName, $file['mime_type']);
+        $encrypted = ($file['encryption_state'] ?? '') === 'encrypted';
+        $this->db->execute("UPDATE files SET original_name = ?, original_name_encrypted = ?,
+            risk_level = IF(risk_level = 'elevated', 'elevated', ?) WHERE id = ?", [
+            $encrypted ? '[chiffré]' : $newName,
+            $encrypted ? CryptoManager::encryptName($newName, 'file:' . $file['filename']) : null,
+            $risk, $fileId,
+        ]);
         return true;
     }
 
@@ -762,8 +767,8 @@ class FileManager {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
         if ((int)$file['user_id'] !== $userId) throw new Exception('Permission refusée');
-        if (($file['risk_level'] ?? 'normal') === 'elevated'
-            && SiteControl::settings()['block_elevated_share_links'] === '1') {
+        if (!FileScan::clean($file)) throw new Exception('Partage indisponible. ' . FileScan::label($file));
+        if (!FileScan::shareable($file)) {
             throw new Exception('Les liens de partage des fichiers signalés sont désactivés par l’administrateur.');
         }
         $this->validateShareSettings($password, $downloadLimit);
@@ -940,11 +945,11 @@ class FileManager {
     public function getShareByToken(string $token): ?array {
         $cryptoFields = $this->fileCryptoFields('f');
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name
+            "SELECT s.*, f.scan_status, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
-             WHERE s.token = ? AND s.expires_at > NOW()",
+             WHERE s.token = ? AND s.expires_at > NOW() AND f.scan_status = 'clean'",
             [$token]
         );
         return $share === null ? null : $this->hydrateFile($share);
@@ -953,7 +958,7 @@ class FileManager {
     public function getShareByTokenForDisplay(string $token): ?array {
         $cryptoFields = $this->fileCryptoFields('f');
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name, s.expires_at
+            "SELECT s.*, f.scan_status, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name, s.expires_at
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
@@ -1060,7 +1065,8 @@ class FileManager {
         } elseif (CryptoManager::isRequired()) {
             throw new RuntimeException('Ce fichier doit être migré vers le stockage chiffré avant utilisation.');
         }
-        $file['storage_available'] = $this->isFileStored($file);
+        $file['storage_available'] = $this->isFileStored($file) && (FileScan::clean($file)
+            || FileScan::ownerOnly($file, (int)($_SESSION['user_id'] ?? 0)));
         return $file;
     }
 

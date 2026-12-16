@@ -43,7 +43,4 @@ SET @sql = IF(
 );
 PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
 
--- Élève le compte préexistant ; ne crée aucun mot de passe ni compte à l'insu de l'administrateur.
-UPDATE users
-SET role = 'superadmin', is_banned = 0, banned_until = NULL, ban_reason = NULL
-WHERE LOWER(pseudo) = 'dono0530';
+-- Ne jamais attribuer un rôle à partir d'un pseudo.

@@ -15,7 +15,7 @@ final class AccountDeletion
             [$userId]
         );
         if ($target === null) throw new RuntimeException('Ce compte n’existe plus.');
-        if ($target['role'] === 'super_admin' || strcasecmp((string)$target['pseudo'], 'Dono0530') === 0) {
+        if ($target['role'] === 'super_admin' || $userId === SUPER_ADMIN_ID) {
             throw new RuntimeException('Le compte super-administrateur principal est protégé.');
         }
 

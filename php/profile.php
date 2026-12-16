@@ -56,7 +56,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         exit;
     }
     if ($action === 'delete_account') {
-        if (($user['role'] ?? '') === 'super_admin' || strcasecmp((string)$user['pseudo'], 'Dono0530') === 0) {
+        if (($user['role'] ?? '') === 'super_admin' || (int)$user['id'] === SUPER_ADMIN_ID) {
             profile_redirect('error', 'Le compte super-administrateur principal est protégé.');
         }
         $confirmation = is_string($_POST['confirmation'] ?? null) ? trim($_POST['confirmation']) : '';
@@ -102,7 +102,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'update_profile') {
         $newPseudo = is_string($_POST['new_pseudo'] ?? null) ? trim($_POST['new_pseudo']) : '';
         $isRootAccount = ($user['role'] ?? '') === 'super_admin'
-            || strcasecmp((string)($user['pseudo'] ?? ''), 'Dono0530') === 0;
+            || (int)$user['id'] === SUPER_ADMIN_ID;
         if ($isRootAccount && strcasecmp($newPseudo, 'Dono0530') !== 0) {
             profile_redirect('error', 'Le pseudo du superadmin ne peut pas être modifié.');
         }
@@ -165,6 +165,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         try {
             GoogleOAuth::unlinkAccount($userId);
+            $_SESSION['session_version'] = (int)($_SESSION['session_version'] ?? 0) + 1;
             Auth::refreshSession();
         } catch (Throwable $exception) {
             error_log('CloudDrop Google unlink failed: ' . $exception->getMessage());
@@ -254,9 +255,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($newPassword !== $confirmation) profile_redirect('error', 'Les nouveaux mots de passe ne correspondent pas.');
 
         $hash = password_hash($newPassword, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
-        $db->execute('UPDATE users SET mdp = ?, password_auth_enabled = 1 WHERE id = ?', [$hash, $userId]);
-        session_regenerate_id(true);
-        $_SESSION['last_regeneration'] = time();
+        $version = (int)($_SESSION['session_version'] ?? 0);
+        if ($db->execute('UPDATE users SET mdp = ?, password_auth_enabled = 1, session_version = session_version + 1 WHERE id = ? AND session_version = ?', [$hash, $userId, $version]) !== 1) {
+            profile_redirect('error', 'Session expirée. Reconnectez-vous.');
+        }
+        $_SESSION['session_version'] = $version + 1;
+        Auth::refreshSession();
         profile_log($db, $userId, 'password', 'Mot de passe modifié');
         profile_redirect('success', 'Mot de passe modifié avec succès.');
     }
@@ -544,7 +548,7 @@ $roleLabel = match ((string)$user['role']) {
             <p class="mb-0">Les fichiers appartenant à d’autres personnes, même placés dans vos dossiers, seront conservés à la racine de leur espace.</p>
         </div>
 
-        <?php if (($user['role'] ?? '') === 'super_admin' || strcasecmp((string)$user['pseudo'], 'Dono0530') === 0): ?>
+        <?php if (($user['role'] ?? '') === 'super_admin' || (int)$user['id'] === SUPER_ADMIN_ID): ?>
             <p class="account-deletion-protected mb-0">Le compte super-administrateur principal est protégé.</p>
         <?php elseif (empty($user['password_auth_enabled']) && ($googleAccount === null || !GoogleOAuth::isConfigured())): ?>
             <p class="account-deletion-protected mb-0">Pour supprimer ce compte Google, la reconnexion Google doit être configurée et liée à ce compte. Contactez l’administrateur du site.</p>

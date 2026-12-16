@@ -173,10 +173,7 @@ SET @sql = IF(
 );
 PREPARE clouddrop_stmt FROM @sql; EXECUTE clouddrop_stmt; DEALLOCATE PREPARE clouddrop_stmt;
 
--- Élève le compte préexistant ; ne crée aucun mot de passe ni compte à l'insu de l'administrateur.
-UPDATE users
-SET role = 'super_admin', is_banned = 0, banned_until = NULL, ban_reason = NULL
-WHERE LOWER(pseudo) = 'dono0530';
+-- Ne jamais attribuer un rôle à partir d'un pseudo.
 
 
 -- Les anciens fichiers publics deviennent privés. Le mode public est ensuite supprimé.
@@ -222,3 +219,12 @@ SET @style_sql = IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_
 PREPARE style_stmt FROM @style_sql;
 EXECUTE style_stmt;
 DEALLOCATE PREPARE style_stmt;
+
+-- MariaDB. Deploy before updating PHP. Existing files enter the scan queue.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version BIGINT UNSIGNED NOT NULL DEFAULT 0;
+ALTER TABLE files
+ ADD COLUMN IF NOT EXISTS scan_status VARCHAR(16) NOT NULL DEFAULT 'pending',
+ ADD COLUMN IF NOT EXISTS scan_checked_at DATETIME DEFAULT NULL,
+ ADD INDEX IF NOT EXISTS idx_scan_queue (scan_status, scan_checked_at, id);
+INSERT INTO site_settings (setting_key, setting_value) VALUES ('block_elevated_share_links','1')
+ ON DUPLICATE KEY UPDATE setting_value='1';

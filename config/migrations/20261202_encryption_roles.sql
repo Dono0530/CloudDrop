@@ -6,7 +6,7 @@
 -- Le type intermédiaire permet de convertir les installations déjà en "superadmin".
 ALTER TABLE users MODIFY COLUMN role ENUM('user', 'admin', 'superadmin', 'super_admin') NOT NULL DEFAULT 'user';
 UPDATE users SET role = 'super_admin', is_banned = 0, banned_until = NULL, ban_reason = NULL
-WHERE LOWER(pseudo) = 'dono0530' OR role = 'superadmin';
+WHERE role = 'superadmin';
 ALTER TABLE users MODIFY COLUMN role ENUM('user', 'admin', 'super_admin') NOT NULL DEFAULT 'user';
 
 SET @db_name = DATABASE();
