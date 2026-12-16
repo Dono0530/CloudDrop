@@ -63,7 +63,8 @@ $previewUrl = '/php/share_preview.php?token=' . rawurlencode($token);
 $previewIsImage = is_string($previewMime) && str_starts_with($previewMime, 'image/');
 $previewIsVideo = is_string($previewMime) && str_starts_with($previewMime, 'video/');
 $previewIsAudio = is_string($previewMime) && str_starts_with($previewMime, 'audio/');
-$shareDownloadUrl = ($share['risk_level'] ?? 'normal') === 'elevated'
+$elevatedDownload = ($share['risk_level'] ?? 'normal') === 'elevated';
+$shareDownloadUrl = $elevatedDownload
     ? '/php/confirm_download.php?share=' . rawurlencode($token)
     : '/php/actions.php?share=' . rawurlencode($token);
 $downloadLimitReached = !$expired && $share['download_limit'] !== null
@@ -138,6 +139,11 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     <a href="<?= Ui::escape($shareDownloadUrl) ?>" class="btn-modern btn-primary-modern btn-lg w-100 share-download-btn" data-unscanned-download>
                         <i class="bi bi-download"></i> Télécharger le fichier
                     </a>
+                    <?php if ($elevatedDownload): ?>
+                        <form id="confirmSharedDownload" method="post" action="<?= Ui::escape($shareDownloadUrl) ?>" hidden>
+                            <?= Auth::csrfField() ?>
+                        </form>
+                    <?php endif; ?>
                 <?php endif; ?>
 
                 <?php if (!empty($share['download_limit'])): ?>
@@ -196,10 +202,23 @@ document.querySelectorAll('.countdown').forEach(function(el) {
     update();
     setInterval(update, 1000);
 });
-document.querySelectorAll('[data-unscanned-download]').forEach(function(link) {
-    link.addEventListener('click', function(event) {
-        if (!window.confirm('Ce fichier n’a pas été analysé par un antivirus. Téléchargez-le uniquement si vous faites confiance à la personne qui l’a partagé et vérifiez-le avant de l’ouvrir. Continuer ?')) event.preventDefault();
-    });
+document.querySelector('[data-unscanned-download]')?.addEventListener('click', async function(event) {
+    if (!window.CloudDropDialogs) return;
+    event.preventDefault();
+    const form = document.getElementById('confirmSharedDownload');
+    const confirmed = await window.CloudDropDialogs.confirm(
+        'CloudDrop ne vérifie pas les fichiers avec un antivirus. Téléchargez ce fichier uniquement si vous faites confiance à son expéditeur. Vérifiez-le avant de l’ouvrir.',
+        {
+            title: form ? 'Fichier potentiellement dangereux' : 'Confirmer le téléchargement',
+            icon: 'bi bi-exclamation-triangle',
+            tone: form ? 'danger' : 'default',
+            confirmText: 'Télécharger',
+            cancelText: 'Annuler'
+        }
+    );
+    if (!confirmed) return;
+    if (form) form.requestSubmit();
+    else window.location.assign(this.href);
 });
 </script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>

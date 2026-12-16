@@ -1094,7 +1094,7 @@ document.addEventListener('DOMContentLoaded', () => {
         globalPercent.textContent = '100%';
         globalLabel.textContent = `Terminé : ${g.done} réussi(s), ${g.errors} erreur(s)`;
 
-        if (g.done > 0) showToast(`${g.done} fichier(s) envoyé(s). Le résultat du contrôle antivirus sera visible dans Mes fichiers.`, 'success');
+        if (g.done > 0) showToast(g.done === 1 ? 'Fichier envoyé.' : `${g.done} fichiers envoyés.`, 'success');
         if (g.errors > 0) showToast(`${g.errors} fichier(s) en erreur`, 'error');
 
         render();

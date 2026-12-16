@@ -87,7 +87,7 @@ $formAction = $isShare
             <div class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</div>
             <h1 class="h3 mt-3">Confirmer le téléchargement</h1>
             <p><strong><?= Ui::escape((string)$file['original_name']) ?></strong></p>
-            <p class="alert-modern alert-warning-modern">Ce fichier est signalé comme potentiellement actif et peut présenter un risque même après analyse. Ne l'ouvrez que si vous faites confiance à son auteur.</p>
+            <p class="alert-modern alert-warning-modern">CloudDrop ne vérifie pas les fichiers avec un antivirus. Téléchargez ce fichier uniquement si vous faites confiance à son expéditeur. Vérifiez-le avant de l’ouvrir.</p>
             <form method="POST" action="<?= Ui::escape($formAction) ?>">
                 <?= Auth::csrfField() ?>
                 <button class="btn-modern btn-primary-modern" type="submit"><i class="bi bi-download" aria-hidden="true"></i> J’ai compris, télécharger</button>
