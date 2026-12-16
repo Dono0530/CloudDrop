@@ -22,4 +22,17 @@ foreach (['','stream: ERROR','stream: OK extra','INSTREAM size limit exceeded. E
     try { FileScan::verdict($reply); throw new LogicException('Invalid scan accepted'); }
     catch (RuntimeException) {}
 }
+$dir = sys_get_temp_dir() . '/cd-scan-' . bin2hex(random_bytes(10));
+if (!mkdir($dir, 0700)) throw new RuntimeException('fixture');
+define('TEMP_DIR', $dir);
+try {
+    verifyScan(!FileScan::uploading());
+    touch($dir . '/transfer.meta');
+    verifyScan(FileScan::uploading());
+    touch($dir . '/transfer.meta', time() - 10);
+    verifyScan(!FileScan::uploading());
+} finally {
+    unlink($dir . '/transfer.meta');
+    rmdir($dir);
+}
 echo "Antivirus policy OK\n";

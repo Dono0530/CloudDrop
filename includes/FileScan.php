@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+final class ScanDeferred extends RuntimeException {}
+
 final class FileScan
 {
     public const MAX_BYTES = 2047 * 1048576;
@@ -88,10 +90,32 @@ final class FileScan
         }
     }
 
+    // The chunk handler already touches its .meta file before reading each body.
+    // Observe it without taking any upload locks or writing to the upload path.
+    public static function uploading(): bool
+    {
+        clearstatcache();
+        foreach (glob(rtrim(TEMP_DIR, '/\\') . '/*.meta') ?: [] as $meta) {
+            if (@filemtime($meta) > time() - 5) return true;
+        }
+        return false;
+    }
+
     public static function blocks(array $file, string $path, int $size): Generator
     {
         if (PHP_SAPI !== 'cli') throw new RuntimeException('CLI only');
+        $nextCheck = 0;
         for ($start = 0; $start < $size; $start += 1048576) {
+            if (hrtime(true) >= $nextCheck) {
+                // Yield promptly to an upload that started after this scan. Close
+                // incomplete streams before clamd's timeout and retry next minute.
+                $until = hrtime(true) + 30000000000;
+                while (self::uploading()) {
+                    if (hrtime(true) >= $until) throw new ScanDeferred();
+                    usleep(250000);
+                }
+                $nextCheck = hrtime(true) + 100000000;
+            }
             $end = min($size, $start + 1048576) - 1;
             $out = fopen('php://memory', 'w+b');
             try {

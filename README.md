@@ -312,7 +312,7 @@ Ne commitez jamais `config/config.php`, des mots de passe, des clés Cloudflare,
 
 ## Contrôle antivirus asynchrone
 
-Sur une base MariaDB existante, sauvegardez la base et exécutez `config/migrations/20261216_security.sql` avant la mise à jour PHP. Cette migration active le blocage des liens publics à risque. Les fichiers existants et les nouveaux envois entrent dans la file d’analyse. Aucun appel à ClamAV ne se fait pendant la réception des fragments.
+Sur une base MariaDB existante, sauvegardez la base et exécutez `config/migrations/20261216_security.sql` avant la mise à jour PHP. Cette migration active le blocage des liens publics à risque. Les fichiers existants et les nouveaux envois entrent dans la file d’analyse. La réception des fragments ne fait aucun appel à ClamAV. Si un transfert commence pendant la lecture du fichier chiffré, le processus d’analyse suspend cette lecture. Après 30 secondes d’activité continue, il laisse le fichier en attente pour la prochaine tentative. Une analyse déjà confiée en totalité à ClamAV poursuit son exécution en basse priorité.
 
 Installez clamd, FreshClam et les signatures locales. Utilisez un socket Unix privé `/run/clamav/clamd.sock` sans écoute TCP. Prévoyez un répertoire temporaire privé et assez d’espace hors racine web. ClamAV peut y écrire des données déchiffrées pendant le contrôle. Réglez StreamMaxLength et MaxFileSize à 2047M, MaxScanSize à 3500M, AlertExceedsMax et AlertEncrypted à yes, MaxThreads à 1 et ConcurrentDatabaseReload à no. Maintenez les signatures à jour avec FreshClam.
 
