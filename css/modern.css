@@ -3346,3 +3346,145 @@ select.form-control-modern {
 .file-hash-details code,.file-hash code{display:block;max-width:100%;margin-top:.25rem;overflow-wrap:anywhere;user-select:all;font-size:.75rem}
 .file-hash{margin:.35rem 0;color:var(--text-muted,#64748b);font-size:.8rem}
 [data-theme="dark"] .file-risk-badge{border-color:rgba(248,113,113,.38);background:rgba(127,29,29,.28);color:#fecaca}
+
+/* CloudDrop — surfaces de verre et typographie graphite */
+:root {
+    --primary:#2455cc; --primary-dark:#163ea8; --primary-light:#5889ff;
+    --accent:var(--primary); --primary-bg:#326aff16;
+    --light:#fff; --light-2:#f2f6fd; --light-3:#e3eaf6;
+    --dark:#121d34; --dark-2:#23304b; --dark-3:#43516c;
+    --text:#14213a; --text-muted:#475977; --border:#223d721f;
+    --radius:16px; --radius-lg:23px; --radius-sm:11px;
+    --glass:rgba(255,255,255,.76); --rim:#ffffffee;
+    --sky:#edf3ff; --glow:#bcecff; --haze:#d9d4ff;
+    --shadow:inset 0 1px var(--rim),0 10px 32px -16px #324b882e;
+    --shadow-lg:0 18px 48px -16px #385da638;
+}
+html[data-theme="dark"] {
+    --primary:#a0c4ff; --primary-light:#b5d5ff; --primary-bg:#7daaff22;
+    --light:#141923; --light-2:#1d2534; --light-3:#303c50;
+    --dark:#f6f9ff; --dark-2:#dce7fa; --dark-3:#bcc9de;
+    --text:#f2f6ff; --text-muted:#b1bfd7; --border:#b8d1ff2b;
+    --glass:rgba(23,30,44,.81); --rim:#ffffff21;
+    --sky:#0c1019; --glow:#103655; --haze:#292554;
+    --shadow:inset 0 1px var(--rim),0 14px 36px -16px #0007;
+    --success:#6bdaba; --danger:#ff939e; --warning:#ffd183;
+}
+html[data-theme] { background:var(--sky) }
+body {
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+    background:radial-gradient(ellipse at 7% 3%,var(--glow),transparent 52%),
+               radial-gradient(ellipse at 97% 22%,var(--haze),transparent 56%),var(--sky);
+    background-size:100% 100vh; background-repeat:no-repeat;
+    --bs-body-color:var(--text); --bs-body-bg:var(--light);
+    --bs-border-color:var(--border); --bs-heading-color:var(--dark);
+}
+body :is(h1,h2,h3,.stat-value,.navbar-brand) { letter-spacing:-.035em }
+body :is(.stat-value,.table-modern,.explorer-table,.admin-table) { font-variant-numeric:tabular-nums }
+html body .navbar-drive {
+    background:var(--glass); backdrop-filter:blur(24px) saturate(150%);
+    box-shadow:0 1px 0 var(--rim),0 6px 26px #16295a08;
+}
+body .navbar-drive .navbar-brand { color:var(--text)!important; gap:.65rem }
+.navbar-brand .bi-cloud-fill,.auth-card .auth-header .auth-logo,.share-header .share-logo {
+    display:inline-block; width:36px; height:36px;
+    background:url(/assets/drop.svg) center/contain no-repeat;
+    filter:drop-shadow(0 5px 7px #3156db28);
+}
+.auth-card .auth-header .auth-logo,.share-header .share-logo { width:56px; height:56px }
+.navbar-brand .bi-cloud-fill::before,.auth-logo i,.share-logo i { display:none }
+body .navbar-drive .nav-link.active,body .navbar-drive .nav-link:hover,
+body .explorer-folder-link.is-current,body .admin-section-link.active {
+    background:var(--primary-bg); color:var(--primary)!important;
+}
+body .navbar-drive .nav-link { border-radius:999px }
+html body :is(.card-modern,.stat-card,.explorer-list-card,.explorer-sidebar,.share-card,
+    .shares-overview-card,.share-management-card,.shares-folder-card,.profile-hero,
+    .admin-section-nav,.upload-queue-item,.app-dialog-panel) {
+    background:var(--glass); border:1px solid var(--border);
+    border-top-color:var(--rim); border-radius:var(--radius-lg);
+    box-shadow:var(--shadow);
+}
+body :is(.auth-card,.share-card,.app-dialog-panel,.explorer-sidebar,.stat-card) {
+    backdrop-filter:blur(20px) saturate(130%);
+}
+html body :is(.site-footer,.explorer-list-toolbar,.explorer-list-summary,.card-header-modern) {
+    background:color-mix(in srgb,var(--light) 54%,transparent);
+    border-color:var(--border);
+}
+body .home-hero {
+    max-width:1160px; padding:clamp(2rem,5vw,5rem);
+    background:url(/assets/vault.svg) right 3% center / 39% auto no-repeat,
+               linear-gradient(120deg,var(--glass),var(--primary-bg));
+    border:1px solid var(--rim); border-radius:32px; box-shadow:var(--shadow);
+}
+body .home-hero-title { font-size:clamp(2rem,4.4vw,3.8rem); line-height:1.08; font-weight:740 }
+body .home-hero-title::after { display:none }
+body .home-hero-copy { max-width:min(55%,30rem); margin:1.35rem 0 1.8rem }
+body .stat-card::before { display:none }
+body .stat-card .stat-icon { border-radius:15px }
+body .stat-success .stat-icon { background:#12b99d22; color:var(--success) }
+body .stat-accent .stat-icon { background:#a579ff22; color:light-dark(#7541c1,#c8afff) }
+body .stat-warning .stat-icon { background:#ed9d1821; color:light-dark(#9a5500,#ffd183) }
+body .btn-modern { border-radius:13px; font-weight:600; justify-content:center }
+html body :is(.btn-primary-modern,.share-download-btn,.app-dialog-confirm:not(.is-danger)) {
+    background:linear-gradient(125deg,#2767df,#5145cd); color:white;
+    box-shadow:inset 0 1px #ffffff47,0 6px 16px -6px #344fea85;
+}
+body .btn-primary-modern:hover { filter:brightness(1.09) }
+body .btn-outline-modern { background:var(--glass); border:1px solid var(--border) }
+body :is(.btn-success-modern,.btn-danger-modern) { color:white }
+body .btn-success-modern { background:#08775e }
+body .btn-danger-modern { background:#bc3047 }
+html body :is(input,textarea,select).form-control-modern {
+    background-color:color-mix(in srgb,var(--light) 84%,transparent);
+    border:1px solid color-mix(in srgb,var(--text-muted) 46%,transparent);
+    border-radius:12px; color:var(--text);
+}
+body :focus-visible { outline:3px solid var(--primary); outline-offset:3px }
+html body .upload-zone {
+    border:2px dashed color-mix(in srgb,var(--primary) 55%,transparent);
+    background:linear-gradient(135deg,var(--primary-bg),var(--glass)); border-radius:22px;
+}
+html body .upload-zone:hover,html body .upload-zone.dragover { background:var(--primary-bg); border-color:var(--primary) }
+body .progress-modern .progress-bar { background:linear-gradient(90deg,#2360ef,#23bccc) }
+body .bi-folder-fill::before {
+    content:""; width:1.45em; height:1.25em; vertical-align:-.22em;
+    background:url(/assets/folder.svg) center/contain no-repeat;
+}
+html body .explorer-item-icon.is-folder { border:0; background:transparent; font-size:1.45rem }
+body :is(.explorer-table,.table-modern,.admin-table) tbody tr:hover { background:var(--primary-bg) }
+body :is(.app-dialog,.modal)::backdrop { background:#09112680; backdrop-filter:blur(6px) }
+@media (max-width: 900px) {
+    body .home-hero { padding:1.8rem; background-size:34% auto,cover }
+    body .home-hero .d-flex { max-width:62% }
+}
+@media (max-width: 680px) {
+    body .home-hero { padding:9rem 1rem 1.4rem; background-position:center .5rem,center;
+        background-size:158px auto,cover; text-align:center; border-radius:22px }
+    body .home-hero-title { font-size:clamp(1.65rem,7vw,2.4rem); margin:auto }
+    body .home-hero-copy { max-width:none; font-size:.96rem; margin:1rem auto }
+    body .home-hero .d-flex { max-width:none; gap:.6rem!important }
+    body .home-hero .btn-modern { width:100% }
+    body main.container-fluid.px-4 { padding-inline:1.1rem!important }
+    body main.py-5 { padding-block:1.5rem!important }
+    body .stat-card { padding:1rem .75rem; border-radius:17px }
+    body .stat-card .stat-value { font-size:1.28rem; overflow-wrap:anywhere }
+    body :is(.btn-modern,.explorer-icon-button,.site-nav-toggle,.admin-section-toggle) { min-height:44px }
+    body .explorer-icon-button { min-width:44px }
+    body :is(input,select,textarea).form-control-modern { font-size:16px }
+    body .site-nav-menu .site-nav-links { max-height:calc(100dvh - 90px); overflow-y:auto }
+}
+@media (prefers-reduced-motion: reduce) {
+    *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important }
+}
+@media (prefers-reduced-transparency: reduce) {
+    html[data-theme] { --glass:var(--light) }
+}
+body .navbar-drive .nav-link-cta:not(:hover):not(.active) { background:#2755bf }
+body .home-page { max-width:1208px }
+body .home-page .home-hero { max-width:calc(100% - 1.5rem) }
+@media (min-width:681px) {
+    body .home-hero-title { font-size:clamp(1.8rem,3.8vw,3.65rem) }
+    body .home-hero .d-flex { max-width:60% }
+}

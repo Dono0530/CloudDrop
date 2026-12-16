@@ -2,30 +2,36 @@
 // GESTION DU THÈME (Clair / Sombre)
 // ═══════════════════════════════════════════════════════════════
 
-(function () {
-    const saved = localStorage.getItem('theme');
-    if (saved === 'dark') {
-        document.documentElement.setAttribute('data-theme', 'dark');
-    } else if (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-        document.documentElement.setAttribute('data-theme', 'dark');
-    }
-})();
-
-function toggleTheme() {
-    const html = document.documentElement;
-    const current = html.getAttribute('data-theme');
-    const next = current === 'dark' ? 'light' : 'dark';
-    html.setAttribute('data-theme', next);
-    localStorage.setItem('theme', next);
-    updateThemeIcon(next);
+function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    updateThemeIcon(theme);
 }
 
+function syncTheme() {
+    let saved;
+    try { saved = localStorage.getItem('theme'); } catch {}
+    applyTheme(['dark', 'light'].includes(saved) ? saved : systemTheme.matches ? 'dark' : 'light');
+}
+
+const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+systemTheme.addEventListener('change', syncTheme);
+window.addEventListener('storage', event => {
+    if (!event.key || event.key === 'theme') syncTheme();
+});
+syncTheme();
+
+function toggleTheme() {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem('theme', next); } catch {}
+}
 function updateThemeIcon(theme) {
     document.querySelectorAll('.theme-toggle i').forEach(icon => icon.remove());
     const btns = document.querySelectorAll('.theme-toggle');
     btns.forEach(btn => {
         const i = document.createElement('i');
         i.className = 'bi ' + (theme === 'dark' ? 'bi-moon-stars-fill' : 'bi-sun-fill');
+        btn.setAttribute('aria-label', theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre');
         btn.appendChild(i);
     });
 }

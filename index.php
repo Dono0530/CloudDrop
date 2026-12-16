@@ -34,19 +34,19 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
 
 <?php require __DIR__ . '/includes/SiteHeader.php'; ?>
 
-<main class="container-fluid px-4 py-5">
+<main class="container-fluid home-page px-4 py-5">
     <div class="row justify-content-center mb-5">
-        <div class="col-lg-8 fade-in home-hero">
+        <div class="col-12 fade-in home-hero">
             <h1 class="home-hero-title">
                 Partagez vos fichiers,<br>en toute simplicité
             </h1>
             <p class="home-hero-copy">
-                Un espace de stockage partagé sécurisé. Uploadez, organisez et téléchargez vos fichiers depuis n'importe où.
+                Gardez vos fichiers privés, organisez vos dossiers et choisissez avec qui les partager.
             </p>
             <?php if ($loggedIn): ?>
                 <div class="d-flex gap-3 justify-content-center flex-wrap">
                     <a href="/php/upload.php" class="btn-modern btn-primary-modern btn-lg">
-                        <i class="bi bi-cloud-arrow-up"></i> Uploader un fichier
+                        <i class="bi bi-cloud-arrow-up"></i> Importer un fichier
                     </a>
                     <a href="/php/download.php" class="btn-modern btn-outline-modern btn-lg">
                         <i class="bi bi-folder2-open"></i> Parcourir les fichiers
@@ -90,8 +90,8 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
         <div class="col-6 col-md-3">
             <div class="stat-card stat-warning">
                 <div class="stat-icon"><i class="bi bi-shield-check"></i></div>
-                <div class="stat-value">100%</div>
-                <div class="stat-label">Sécurisé</div>
+                <div class="stat-value">AES-256</div>
+                <div class="stat-label">Chiffrement</div>
             </div>
         </div>
     </div>

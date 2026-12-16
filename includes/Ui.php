@@ -28,7 +28,7 @@ final class Ui
     /** Applique le thème mémorisé avant le premier rendu pour éviter le flash blanc. */
     public static function themeBootstrap(): string
     {
-        return '<meta name="color-scheme" content="light dark">'
+        return '<link rel="icon" href="' . self::asset('/assets/drop.svg') . '"><meta name="color-scheme" content="light dark">'
             . '<script' . self::cspNonceAttribute() . '>(function(){try{var t=localStorage.getItem("theme");'
             . 'if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))'
             . '{document.documentElement.setAttribute("data-theme","dark");}}catch(e){}})();</script>';
