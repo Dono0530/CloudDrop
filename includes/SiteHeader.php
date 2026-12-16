@@ -26,7 +26,7 @@ $siteHeaderLoggedIn = Auth::isLoggedIn();
 $siteHeaderIsAdmin = Auth::isAdmin();
 $siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
 ?>
-<nav class="navbar-drive<?= $siteHeaderLoggedIn ? ' workspace-nav' : '' ?>" aria-label="Navigation principale">
+<nav data-style="<?= Ui::escape($siteHeaderUser['ui_style'] ?? 'graphite') ?>" class="navbar-drive<?= $siteHeaderLoggedIn ? ' workspace-nav' : '' ?>" aria-label="Navigation principale">
     <div class="container-fluid px-3 px-md-4 d-flex align-items-center gap-2">
         <a class="navbar-brand" href="/index.php"><i class="bi bi-cloud-fill" aria-hidden="true"></i> CloudDrop</a>
         <div class="site-nav-menu">

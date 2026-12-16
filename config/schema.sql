@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
     banned_until DATETIME DEFAULT NULL,
     ban_reason VARCHAR(255) DEFAULT NULL,
     avatar_filename VARCHAR(80) DEFAULT NULL,
+    ui_style VARCHAR(16) NOT NULL DEFAULT 'graphite',
     storage_quota_bytes BIGINT UNSIGNED DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_pseudo (pseudo),

@@ -117,3 +117,16 @@ if (explorer) {
     });
     tree.classList.add('ready');
 }
+
+const appearance = document.getElementById('appearance');
+if (appearance) {
+    const nav = document.querySelector('.workspace-nav');
+    const savedStyle = nav.dataset.style;
+    const preview = () => {
+        nav.dataset.style = appearance.elements.ui_style.value;
+        appearance.querySelector('[role=status]').textContent = savedStyle === nav.dataset.style
+            ? 'Style actuel du compte.' : 'Aperçu du style. Enregistrez pour le conserver.';
+    };
+    appearance.addEventListener('change', preview);
+    window.addEventListener('pageshow', preview);
+}

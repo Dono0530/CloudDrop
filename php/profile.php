@@ -45,6 +45,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 
     $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    if ($action === 'save_appearance') {
+        $style = $_POST['ui_style'] ?? '';
+        if (!in_array($style, ['liquid', 'graphite', 'minimal'], true)) {
+            profile_redirect('error', 'Style inconnu.');
+        }
+        $db->execute('UPDATE users SET ui_style = ? WHERE id = ?', [$style, $userId]);
+        Ui::setFlash('success', 'Apparence enregistrée.');
+        header('Location: /php/profile.php#appearance');
+        exit;
+    }
     if ($action === 'delete_account') {
         if (($user['role'] ?? '') === 'super_admin' || strcasecmp((string)$user['pseudo'], 'Dono0530') === 0) {
             profile_redirect('error', 'Le compte super-administrateur principal est protégé.');
@@ -299,7 +309,7 @@ $roleLabel = match ((string)$user['role']) {
     </div>
 
     <nav class="jump-links" aria-label="Réglages du profil">
-        <a href="#accountSettingsTitle">Compte</a><a href="#securitySettingsTitle">Sécurité</a><a href="#storageTitle">Stockage</a><a href="#fileTypesTitle">Types de fichiers</a>
+        <a href="#appearance">Apparence</a><a href="#accountSettingsTitle">Compte</a><a href="#securitySettingsTitle">Sécurité</a><a href="#storageTitle">Stockage</a><a href="#fileTypesTitle">Types de fichiers</a>
     </nav>
     <section class="card-modern profile-hero fade-in fade-in-delay-1" aria-labelledby="profileIdentityTitle">
         <div class="profile-identity">
@@ -344,6 +354,27 @@ $roleLabel = match ((string)$user['role']) {
             <?php endif; ?>
         </div>
     </section>
+
+    <form class="card-modern appearance" method="post" id="appearance">
+        <?= Auth::csrfField() ?>
+        <input type="hidden" name="action" value="save_appearance">
+        <fieldset>
+            <legend>Apparence</legend>
+            <div class="style-choices">
+                <?php foreach (['liquid' => 'Liquid Glass', 'graphite' => 'Graphite', 'minimal' => 'Moderne minimaliste'] as $key => $name): ?>
+                    <label class="style-choice <?= $key ?>">
+                        <input type="radio" name="ui_style" value="<?= $key ?>" <?= ($user['ui_style'] ?? 'graphite') === $key ? 'checked' : '' ?>>
+                        <span class="style-sample" aria-hidden="true"><i></i><i></i><i></i></span>
+                        <span><?= $name ?></span>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+        </fieldset>
+        <div class="style-actions">
+            <small role="status">Le style s’applique aux modes clair et sombre.</small>
+            <button type="submit" class="btn-modern btn-primary-modern">Enregistrer le style</button>
+        </div>
+    </form>
 
     <div class="row g-4 profile-layout">
         <div class="col-lg-7">
