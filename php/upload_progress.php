@@ -24,6 +24,8 @@ $fileId = strtolower((string)(is_array($input) ? ($input['file_id'] ?? '') : '')
 if (!preg_match('/^[a-f0-9]{32,64}$/D', $fileId)) JsonResponse::error('Identifiant de transfert invalide', 400);
 
 $userId = (int)$_SESSION['user_id'];
+$v2Pilot = in_array($userId, UPLOAD_V2_USERS, true);
+if ($v2Pilot && session_status() === PHP_SESSION_ACTIVE) session_write_close();
 try {
     $paths = UploadStorage::paths($userId, $fileId);
 } catch (Throwable) {

@@ -51,6 +51,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
         'max_file_size' => MAX_FILE_SIZE,
         'concurrent_limit' => UPLOAD_CONCURRENT_LIMIT,
         'chunk_concurrency' => UPLOAD_CHUNK_CONCURRENCY,
+        'adaptive' => in_array((int)$_SESSION['user_id'], UPLOAD_V2_USERS, true),
         'resume_ttl_seconds' => UPLOAD_RESUME_TTL,
         'user_id' => (int)$_SESSION['user_id'],
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>

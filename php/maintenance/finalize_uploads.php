@@ -237,6 +237,9 @@ foreach ($entries as $entry) {
         }
 
         if (is_file($paths['cancel'])) throw new RuntimeException('__UPLOAD_CANCELLED__');
+        if ($folderId > 0 && !$fileManager->canWriteFolder((int)$folderId, $userId)) {
+            throw new RuntimeException('Les droits sur le dossier ont changé pendant le transfert.');
+        }
         if (!is_file($finalPath)) {
             if (!is_file($finalPart) || !@rename($finalPart, $finalPath)) {
                 throw new RuntimeException('Publication atomique du fichier impossible.');

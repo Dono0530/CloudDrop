@@ -49,6 +49,8 @@ if ($fileSize === false || $totalChunks === false || $folderId === false
     upload_resume_response(400, ['success' => false, 'error' => 'Données de reprise invalides']);
 }
 $userId = (int)$_SESSION['user_id'];
+$v2Pilot = in_array($userId, UPLOAD_V2_USERS, true);
+if ($v2Pilot && session_status() === PHP_SESSION_ACTIVE) session_write_close();
 $fileManager = new FileManager();
 if ($folderId > 0 && !$fileManager->canWriteFolder($folderId, $userId)) {
     upload_resume_response(403, ['success' => false, 'error' => 'Dossier non autorisé']);
@@ -94,29 +96,48 @@ if (($meta['state'] ?? '') === 'failed' && UploadFinalizer::recoverFailed($userI
     $meta = UploadStorage::readJson($paths['meta']) ?? $meta;
 }
 
+$compact = ($input['protocol'] ?? 1) === 2 && ($meta['protocol'] ?? 1) === 2;
+if (($meta['chunk_size'] ?? CHUNK_SIZE) !== CHUNK_SIZE) {
+    upload_resume_response(409, ['success' => false, 'error' => 'Découpage du transfert incompatible.']);
+}
 $receivedChunks = [];
+$packed = '';
+$receivedCount = 0;
 for ($index = 0; $index < $totalChunks; $index++) {
     $chunkPath = $paths['prefix'] . $index;
-    $digestPath = $chunkPath . '.sha256';
-    if (!is_file($chunkPath) || is_link($chunkPath) || !is_file($digestPath) || is_link($digestPath)) continue;
-    $digest = trim((string)@file_get_contents($digestPath, false, null, 0, 65));
-    if (preg_match('/^[a-f0-9]{64}$/D', $digest)) $receivedChunks[] = ['index' => $index, 'sha256' => $digest];
+    $digest = UploadStorage::chunkDigest($chunkPath);
+    if ($digest === null) continue;
+    $receivedCount++;
+    if ($compact) $packed .= pack('N', $index) . hex2bin($digest);
+    else $receivedChunks[] = ['index' => $index, 'sha256' => $digest];
 }
 
-// Reconcile a crash after the last chunk was persisted but before it was queued.
-if (($meta['state'] ?? '') === 'receiving' && count($receivedChunks) === $totalChunks && !is_file($paths['cancel'])) {
+// Only the request that commits this transition may dispatch the job.
+$dispatch = false;
+if (($meta['state'] ?? '') === 'receiving' && $receivedCount === $totalChunks && !is_file($paths['cancel'])) {
     $lock = UploadStorage::lock($paths['lock'], true);
     if ($lock !== false) {
         $freshMeta = UploadStorage::readJson($paths['meta']);
         if (is_array($freshMeta) && ($freshMeta['transfer'] ?? null) === $transferData
             && ($freshMeta['state'] ?? '') === 'receiving' && !is_file($paths['cancel'])) {
             $freshMeta['state'] = 'queued';
+            $freshMeta['phase'] = 'queued';
+            $freshMeta['progress_percent'] = 90;
             $freshMeta['updated_at'] = time();
             UploadStorage::writeJson($paths['meta'], $freshMeta);
             $meta = $freshMeta;
+            $dispatch = true;
         }
         flock($lock, LOCK_UN);
         fclose($lock);
+    }
+}
+
+if ($dispatch) {
+    try {
+        UploadFinalizer::dispatch($userId, $fileId, $fileSize);
+    } catch (Throwable $e) {
+        UploadFinalizer::defer($userId, $fileId, $e->getMessage());
     }
 }
 
@@ -127,6 +148,8 @@ upload_resume_response(200, [
     'phase' => (string)($meta['phase'] ?? ($meta['state'] ?? 'receiving')),
     'error' => is_string($meta['error'] ?? null) ? $meta['error'] : null,
     'received_chunks' => $receivedChunks,
+    'protocol' => $meta['protocol'] ?? 1,
+    'packed_chunks' => $compact ? base64_encode($packed) : null,
     'progress_chunks' => max(0, (int)($meta['progress_chunks'] ?? 0)),
     'expires_at' => $lastActivity + UPLOAD_RESUME_TTL,
     'updated_at' => (int)($meta['updated_at'] ?? 0),

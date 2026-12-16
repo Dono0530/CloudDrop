@@ -4,6 +4,41 @@ declare(strict_types=1);
 /** Petits utilitaires pour le stockage privé des blocs et de l'état d'upload. */
 final class UploadStorage
 {
+    /** Called under the transfer lock. Only the contiguous, committed prefix advances.
+     * A final pass catches vanished files or a stale cursor after a crash.
+     * The finalizer still verifies the actual content of each encrypted record.
+     */
+    public static function advanceCursor(array &$meta, string $prefix, int $count, int &$checks = 0): bool
+    {
+        if ($count < 1) throw new InvalidArgumentException('Nombre de morceaux invalide');
+        $cursor = (int)($meta['cursor'] ?? 0);
+        if ($cursor < 0 || $cursor > $count) $cursor = 0;
+        for ($i = $cursor; $i < $count; $i++) {
+            $checks++;
+            if (self::chunkDigest($prefix . $i) === null) {
+                $meta['cursor'] = $i;
+                return false;
+            }
+        }
+        for ($i = 0; $i < $cursor; $i++) {
+            $checks++;
+            if (self::chunkDigest($prefix . $i) === null) {
+                $meta['cursor'] = $i;
+                return false;
+            }
+        }
+        $meta['cursor'] = $count;
+        return true;
+    }
+
+    public static function chunkDigest(string $path): ?string
+    {
+        $digest = $path . '.sha256';
+        if (is_link($path) || is_link($digest) || !is_file($path) || !is_file($digest)) return null;
+        $hash = @file_get_contents($digest, false, null, 0, 65);
+        return is_string($hash) && preg_match('/^[a-f0-9]{64}$/D', $hash) ? $hash : null;
+    }
+
     /** @return array{temporary:int,final:int} */
     public static function reservationBudget(int $fileSize, int $totalChunks): array
     {

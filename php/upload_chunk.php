@@ -58,6 +58,8 @@ if ($contentLength !== false && $contentLength !== null && $contentLength !== $e
 }
 
 $userId = (int)$_SESSION['user_id'];
+$v2Pilot = in_array($userId, UPLOAD_V2_USERS, true);
+if ($v2Pilot && session_status() === PHP_SESSION_ACTIVE) session_write_close();
 try {
     $fm = new FileManager();
     UploadSchema::assertReady();
@@ -246,6 +248,8 @@ try {
             $temporaryKey = CryptoManager::newDataKey($uploadContext);
             $meta = [
                 'created_at' => $now,
+                'protocol' => $v2Pilot ? 2 : 1,
+                'chunk_size' => CHUNK_SIZE,
                 'updated_at' => $now,
                 'state' => 'receiving',
                 'progress_chunks' => 0,
@@ -312,91 +316,119 @@ if (is_link($chunkPath) || is_link($digestPath)) {
     upload_chunk_response(500, ['success' => false, 'error' => 'Morceau temporaire invalide']);
 }
 
-$partPath = $chunkPath . '.' . bin2hex(random_bytes(8)) . '.part';
-@touch($paths['meta']);
-$input = @fopen('php://input', 'rb');
-$output = @fopen($partPath, 'xb');
-if ($input === false || $output === false) {
-    if (is_resource($input)) fclose($input);
-    if (is_resource($output)) fclose($output);
-    @unlink($partPath);
-    flock($chunkLock, LOCK_UN);
-    fclose($chunkLock);
-    upload_chunk_response(500, ['success' => false, 'error' => 'Impossible de préparer le morceau']);
+$useCursor = ($meta['protocol'] ?? 1) === 2;
+$existing = $useCursor ? UploadStorage::chunkDigest($chunkPath) : null;
+if ($useCursor && ($meta['chunk_size'] ?? CHUNK_SIZE) !== CHUNK_SIZE) {
+    upload_chunk_response(409, ['success' => false, 'error' => 'Découpage du transfert incompatible.']);
 }
-@chmod($partPath, 0600);
-$sample = '';
-try {
-    $temporaryDek = CryptoManager::unwrapDataKey($wrappedTemporaryKey, $uploadContext);
-    $serverHash = CryptoManager::encryptTemporaryChunkStream(
-        $input,
-        $output,
-        $temporaryDek,
-        $uploadContext,
-        (int)$chunkIndex,
-        $expectedChunkSize,
-        65536,
-        $sample
-    );
-    if (!fflush($output)) throw new RuntimeException('Écriture du morceau incomplète.');
-    if (function_exists('fsync') && !@fsync($output)) throw new RuntimeException('Synchronisation du morceau impossible.');
-} catch (Throwable $e) {
+if ($existing !== null && !hash_equals($existing, $clientHash)) {
+    upload_chunk_response(409, ['success' => false, 'error' => 'Ce morceau a déjà été confirmé avec un contenu différent.']);
+}
+if ($existing !== null) {
+    $stream = fopen('php://input', 'rb');
+    $hash = hash_init('sha256');
+    $bytes = hash_update_stream($hash, $stream, $expectedChunkSize + 1);
+    fclose($stream);
+    if ($bytes !== $expectedChunkSize || !hash_equals($existing, hash_final($hash))) {
+        upload_chunk_response(422, ['success' => false, 'error' => 'Le contenu reçu diffère du morceau confirmé.']);
+    }
+}
+// A retry after a lost acknowledgment must still reconcile the transfer state.
+if ($existing === null) {
+    $partPath = $chunkPath . '.' . bin2hex(random_bytes(8)) . '.part';
+    @touch($paths['meta']);
+    $input = @fopen('php://input', 'rb');
+    $output = @fopen($partPath, 'xb');
+    if ($input === false || $output === false) {
+        if (is_resource($input)) fclose($input);
+        if (is_resource($output)) fclose($output);
+        @unlink($partPath);
+        flock($chunkLock, LOCK_UN);
+        fclose($chunkLock);
+        upload_chunk_response(500, ['success' => false, 'error' => 'Impossible de préparer le morceau']);
+    }
+    @chmod($partPath, 0600);
+    $sample = '';
+    try {
+        $temporaryDek = CryptoManager::unwrapDataKey($wrappedTemporaryKey, $uploadContext);
+        $serverHash = CryptoManager::encryptTemporaryChunkStream(
+            $input,
+            $output,
+            $temporaryDek,
+            $uploadContext,
+            (int)$chunkIndex,
+            $expectedChunkSize,
+            65536,
+            $sample
+        );
+        if (!fflush($output)) throw new RuntimeException('Écriture du morceau incomplète.');
+        if (function_exists('fsync') && !@fsync($output)) throw new RuntimeException('Synchronisation du morceau impossible.');
+    } catch (Throwable $e) {
+        fclose($input);
+        fclose($output);
+        @unlink($partPath);
+        flock($chunkLock, LOCK_UN);
+        fclose($chunkLock);
+        error_log('CloudDrop temporary chunk write failed: ' . $e->getMessage());
+        upload_chunk_response(500, ['success' => false, 'error' => 'Écriture temporaire impossible. Réessayez cet envoi.']);
+    }
     fclose($input);
     fclose($output);
-    @unlink($partPath);
-    flock($chunkLock, LOCK_UN);
-    fclose($chunkLock);
-    error_log('CloudDrop temporary chunk write failed: ' . $e->getMessage());
-    upload_chunk_response(500, ['success' => false, 'error' => 'Écriture temporaire impossible. Réessayez cet envoi.']);
+    if (!hash_equals($clientHash, $serverHash)) {
+        @unlink($partPath);
+        flock($chunkLock, LOCK_UN);
+        fclose($chunkLock);
+        upload_chunk_response(422, ['success' => false, 'error' => 'Le hash du morceau ne correspond pas. Réessayez cet envoi.']);
+    }
+    $digestTemp = $digestPath . '.' . bin2hex(random_bytes(6)) . '.tmp';
+    $digestFile = @fopen($digestTemp, 'xb');
+    // The encrypted payload was fsynced above. A lost sidecar makes the
+    // index missing on resume, never a successful confirmation of bad data.
+    $saved = $digestFile && fwrite($digestFile, $serverHash) === 64 && fflush($digestFile);
+    if ($digestFile) fclose($digestFile);
+    if (!$saved) {
+        @unlink($partPath);
+        @unlink($digestTemp);
+        flock($chunkLock, LOCK_UN);
+        fclose($chunkLock);
+        upload_chunk_response(500, ['success' => false, 'error' => 'Impossible d’enregistrer le contrôle d’intégrité']);
+    }
+    @chmod($digestTemp, 0600);
+    if ((is_file($digestPath) && !@unlink($digestPath)) || (is_file($chunkPath) && !@unlink($chunkPath))) {
+        @unlink($partPath);
+        @unlink($digestTemp);
+        flock($chunkLock, LOCK_UN);
+        fclose($chunkLock);
+        upload_chunk_response(500, ['success' => false, 'error' => 'Impossible de remplacer un morceau repris']);
+    }
+    if (!@rename($partPath, $chunkPath)) {
+        @unlink($partPath);
+        @unlink($digestTemp);
+        flock($chunkLock, LOCK_UN);
+        fclose($chunkLock);
+        upload_chunk_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du morceau']);
+    }
+    if (!@rename($digestTemp, $digestPath)) {
+        @unlink($digestTemp);
+        @unlink($chunkPath);
+        flock($chunkLock, LOCK_UN);
+        fclose($chunkLock);
+        upload_chunk_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du contrôle d’intégrité']);
+    }
+    @chmod($chunkPath, 0600);
 }
-fclose($input);
-fclose($output);
-if (!hash_equals($clientHash, $serverHash)) {
-    @unlink($partPath);
-    flock($chunkLock, LOCK_UN);
-    fclose($chunkLock);
-    upload_chunk_response(422, ['success' => false, 'error' => 'Le hash du morceau ne correspond pas. Réessayez cet envoi.']);
-}
-
-$digestTemp = $digestPath . '.' . bin2hex(random_bytes(6)) . '.tmp';
-if (file_put_contents($digestTemp, $serverHash, LOCK_EX) !== 64) {
-    @unlink($partPath);
-    @unlink($digestTemp);
-    flock($chunkLock, LOCK_UN);
-    fclose($chunkLock);
-    upload_chunk_response(500, ['success' => false, 'error' => 'Impossible d’enregistrer le contrôle d’intégrité']);
-}
-@chmod($digestTemp, 0600);
-if (is_file($chunkPath) && !@unlink($chunkPath)) {
-    @unlink($partPath);
-    @unlink($digestTemp);
-    flock($chunkLock, LOCK_UN);
-    fclose($chunkLock);
-    upload_chunk_response(500, ['success' => false, 'error' => 'Impossible de remplacer un morceau repris']);
-}
-if (!@rename($partPath, $chunkPath)) {
-    @unlink($partPath);
-    @unlink($digestTemp);
-    flock($chunkLock, LOCK_UN);
-    fclose($chunkLock);
-    upload_chunk_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du morceau']);
-}
-if (is_file($digestPath)) @unlink($digestPath);
-if (!@rename($digestTemp, $digestPath)) {
-    @unlink($digestTemp);
-    @unlink($chunkPath);
-    flock($chunkLock, LOCK_UN);
-    fclose($chunkLock);
-    upload_chunk_response(500, ['success' => false, 'error' => 'Erreur de sauvegarde du contrôle d’intégrité']);
-}
-@chmod($chunkPath, 0600);
 flock($chunkLock, LOCK_UN);
 fclose($chunkLock);
-@touch($paths['meta']);
 
 $transferLock = UploadStorage::lock($paths['lock'], true);
 if ($transferLock === false) upload_chunk_response(503, ['success' => false, 'error' => 'Transfert temporairement indisponible']);
 $meta = UploadStorage::readJson($paths['meta']);
+if (!is_array($meta) && is_file($paths['done'])) {
+    $done = UploadStorage::readJson($paths['done']);
+    if (($done['transfer'] ?? null) === $transferData && is_array($done['response'] ?? null)) {
+        upload_chunk_response(200, $done['response']);
+    }
+}
 if (!is_array($meta) || ($meta['state'] ?? '') === 'cancelled' || is_file($paths['cancel'])) {
     if (($meta['state'] ?? '') === 'cancelled' || is_file($paths['cancel'])) {
         @unlink($chunkPath);
@@ -417,17 +449,18 @@ if (($meta['state'] ?? '') !== 'receiving') {
     upload_chunk_response(200, ['success' => true, 'complete' => false, 'processing' => true, 'chunkIndex' => $chunkIndex]);
 }
 $meta['updated_at'] = time();
-UploadStorage::writeJson($paths['meta'], $meta);
-$allChunksPresent = true;
-for ($index = 0; $index < $totalChunks; $index++) {
-    $candidate = $paths['prefix'] . $index;
-    $candidateDigest = $candidate . '.sha256';
-    $digest = is_file($candidateDigest) && !is_link($candidateDigest) ? trim((string)@file_get_contents($candidateDigest, false, null, 0, 65)) : '';
-    if (!is_file($candidate) || is_link($candidate) || !preg_match('/^[a-f0-9]{64}$/D', $digest)) {
-        $allChunksPresent = false;
-        break;
+if ($useCursor) {
+    $allChunksPresent = UploadStorage::advanceCursor($meta, $paths['prefix'], $totalChunks);
+} else {
+    $allChunksPresent = true;
+    for ($index = 0; $index < $totalChunks; $index++) {
+        if (UploadStorage::chunkDigest($paths['prefix'] . $index) === null) {
+            $allChunksPresent = false;
+            break;
+        }
     }
 }
+if (!$allChunksPresent) UploadStorage::writeJson($paths['meta'], $meta);
 if ($allChunksPresent) {
     $meta['state'] = 'queued';
     $meta['phase'] = 'queued';
