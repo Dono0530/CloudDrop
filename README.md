@@ -310,17 +310,6 @@ La revue de sécurité détaillée, ses limites et le tableau des harmonisations
 
 Ne commitez jamais `config/config.php`, des mots de passe, des clés Cloudflare, une base réelle ou des fichiers téléversés.
 
-## Contrôle antivirus asynchrone
+## Vérification des fichiers
 
-Sur une base MariaDB existante, sauvegardez la base et exécutez `config/migrations/20261216_security.sql` avant la mise à jour PHP. Cette migration active le blocage des liens publics à risque. Les fichiers existants et les nouveaux envois entrent dans la file d’analyse. La réception des fragments ne fait aucun appel à ClamAV. Si un transfert commence pendant la lecture du fichier chiffré, le processus d’analyse suspend cette lecture. Après 30 secondes d’activité continue, il laisse le fichier en attente pour la prochaine tentative. Une analyse déjà confiée en totalité à ClamAV poursuit son exécution en basse priorité.
-
-Installez clamd, FreshClam et les signatures locales. Utilisez un socket Unix privé `/run/clamav/clamd.sock` sans écoute TCP. Prévoyez un répertoire temporaire privé et assez d’espace hors racine web. ClamAV peut y écrire des données déchiffrées pendant le contrôle. Réglez StreamMaxLength et MaxFileSize à 2047M, MaxScanSize à 3500M, AlertExceedsMax et AlertEncrypted à yes, MaxThreads à 1 et ConcurrentDatabaseReload à no. Maintenez les signatures à jour avec FreshClam.
-
-Lancez `php84 bin/scan_files.php` chaque minute, depuis la racine du projet, en basse priorité avec un compte pouvant lire le stockage et la clé et joindre le socket. Sur Alpine, le service web utilise apache et seul le processus de contrôle reçoit le groupe clamav. Un verrou MariaDB empêche les analyses simultanées. Vérifiez la file avec `SELECT scan_status, COUNT(*) FROM files WHERE deleted_at IS NULL GROUP BY scan_status;`.
-
-- pending et error bloquent les lectures. Après une erreur, le traitement réessaie au bout de cinq minutes.
-- infected place le fichier en quarantaine logique, sans suppression.
-- limited réserve le téléchargement au propriétaire et interdit les aperçus et les partages. Cette règle couvre les fichiers dépassant 2 047 Mio, les archives protégées détectées et les limites signalées par le moteur.
-- clean indique une absence de détection au moment du contrôle. Les règles habituelles d’accès et de partage continuent de s’appliquer.
-
-Le test facultatif `CLOUDDROP_TEST_TEMP_TABLES=1 php84 tests/session-policy.test.php` nécessite le droit de créer des tables temporaires. Il simule deux échecs SQL attendus et vérifie la révocation des sessions.
+CloudDrop ne réalise pas d’analyse antivirus. Les pages de partage avertissent les destinataires et demandent confirmation avant un téléchargement. Les fichiers à risque demandent aussi confirmation. Les vérifications antivirus et les droits de diffusion relèvent des utilisateurs.

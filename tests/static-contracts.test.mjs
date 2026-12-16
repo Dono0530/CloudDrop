@@ -495,9 +495,9 @@ test('les fichiers à risque demandent confirmation et les liens peuvent être i
   assert.match(endpoint, /Auth::validateCsrf/);
   assert.match(fileDownload, /DownloadConfirmation::valid/);
   assert.match(shareDownload, /DownloadConfirmation::valid/);
-  assert.match(siteControl, /'block_elevated_share_links' => '1'/);
+  assert.match(siteControl, /'block_elevated_share_links' => '0'/);
   assert.match(adminSettings, /block_elevated_share_links/);
-  assert.match(source('php/share.php'), /FileScan::label/);
+  assert.match(source('php/share.php'), /data-unscanned-download/);
   assert.match(source('php/dashboard.php'), /shareRiskWarning/);
   assert.match(source('php/download.php'), /shareRiskWarning/);
 });

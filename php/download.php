@@ -309,8 +309,8 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                         <span class="explorer-item-name is-unavailable"><?= Ui::escape($file['original_name']) ?></span>
                                                     <?php endif; ?>
                                                     <span class="explorer-item-detail">
-                                                        <?php if (!$available): ?><span class="explorer-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> <?= FileScan::clean($file) ? 'Fichier indisponible' : FileScan::label($file) ?></span>
-                                                        <?php else: ?>Ajouté le <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y à H:i') ?> · <?= FileScan::label($file) ?><?php endif; ?>
+                                                        <?php if (!$available): ?><span class="explorer-availability"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Fichier indisponible</span>
+                                                        <?php else: ?>Ajouté le <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y à H:i') ?> · Non analysé<?php endif; ?>
                                                         <?php if (($file['risk_level'] ?? 'normal') === 'elevated'): ?><span class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</span><?php endif; ?>
                                                     </span>
                                                     <?php if (preg_match('/^[a-f0-9]{64}$/D', (string)($file['sha256'] ?? ''))): ?><details class="file-hash-details"><summary>SHA-256</summary><code><?= Ui::escape((string)$file['sha256']) ?></code></details><?php endif; ?>
@@ -328,13 +328,13 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                         <td data-label="Date"><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></td>
                                         <td data-label="Actions">
                                             <div class="explorer-row-actions">
-                                                <?php if ($available && FileScan::clean($file) && $fm->isPreviewable($file['file_extension'], $file['mime_type'] ?? null)): ?>
+                                                <?php if ($available && $fm->isPreviewable($file['file_extension'], $file['mime_type'] ?? null)): ?>
                                                     <a href="/php/preview.php?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Aperçu" aria-label="Prévisualiser <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-eye" aria-hidden="true"></i></a>
                                                 <?php endif; ?>
                                                 <?php if ($available): ?>
                                                     <a href="/php/download_file.php?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Télécharger" aria-label="Télécharger <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-download" aria-hidden="true"></i></a>
                                                 <?php endif; ?>
-                                                <?php if ($available && $canManageFile && FileScan::shareable($file)): ?>
+                                                <?php if ($available && $canManageFile): ?>
                                                     <button type="button" class="explorer-icon-button" title="Créer un lien de partage"
                                                         data-file-action="share" data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>" data-file-risk="<?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'elevated' : 'normal' ?>"
                                                         aria-label="Partager <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-share" aria-hidden="true"></i></button>
@@ -525,7 +525,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
             </div>
             <div class="modal-body">
                 <p id="shareFileName" style="font-weight:500;"></p>
-                <p id="shareRiskWarning" class="alert-modern alert-warning-modern" hidden>Le partage nécessite une analyse antivirus terminée. En créant le lien, tu assumes la responsabilité de sa diffusion.</p>
+                <p id="shareRiskWarning" class="alert-modern alert-warning-modern" hidden>CloudDrop ne vérifie pas les fichiers avec un antivirus. Partagez uniquement des fichiers que vous êtes autorisé à diffuser.</p>
                 <div class="share-expiry-picker" data-share-expiry-picker>
                     <div class="share-expiry-mode" aria-label="Type d'expiration">
                         <button type="button" data-expiry-mode="preset"><i class="bi bi-lightning-charge"></i> Durées rapides</button>
@@ -748,7 +748,7 @@ async function createShare() {
     const invalidTime = document.querySelector('#shareModal .date-clock input:invalid');
     if (invalidTime) { invalidTime.reportValidity(); return; }
     if (shareFileIsElevated) {
-        const confirmed = await window.CloudDropDialogs.confirm('Le partage nécessite une analyse antivirus terminée. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?', {
+        const confirmed = await window.CloudDropDialogs.confirm('CloudDrop ne vérifie pas les fichiers avec un antivirus. Vérifiez le contenu et vos droits de diffusion avant de continuer.', {
             title: 'Confirmer le partage',
             tone: 'danger',
             confirmText: 'Créer le lien',

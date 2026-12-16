@@ -115,7 +115,7 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                             <?php endif; ?>
                             <div class="meta">
                                 <span><?= FileManager::formatBytes($file['file_size']) ?></span>
-                                <span><?= FileScan::label($file) ?></span>
+                                <span>Non analysé par un antivirus</span>
                                 <span class="file-meta-user"><?= Avatar::render($file['uploader_avatar_filename'] ?? null, (int)($file['user_id'] ?? 0), (string)($file['uploader_name'] ?? 'Inconnu'), 'avatar avatar-sm') ?> Par <?= Ui::escape($file['uploader_name'] ?? 'Inconnu') ?></span>
                                 <span><?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></span>
                             </div>

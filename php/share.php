@@ -119,7 +119,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     <?php if (($share['risk_level'] ?? 'normal') === 'elevated'): ?>
                         <div class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</div>
                     <?php endif; ?>
-                    <p class="file-not-analyzed"><i class="bi bi-info-circle" aria-hidden="true"></i> <?= FileScan::label($share) ?>. Restez prudent avant d’ouvrir un fichier.</p>
+                    <p class="file-not-analyzed"><i class="bi bi-info-circle" aria-hidden="true"></i> Ce fichier n’a pas été analysé par un antivirus. Vérifiez-le avec votre propre outil de sécurité avant de l’ouvrir.</p>
                     <div class="share-file-meta">
                         <span><i class="bi bi-hdd-fill"></i> <?= FileManager::formatBytes($share['file_size']) ?></span>
                         <span><i class="bi bi-person-fill"></i> Partagé par <strong><?= Ui::escape($share['owner_name']) ?></strong></span>
@@ -135,7 +135,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                 <?php if ($downloadLimitReached): ?>
                     <div class="alert-modern alert-warning-modern">La limite de téléchargements est atteinte.</div>
                 <?php else: ?>
-                    <a href="<?= Ui::escape($shareDownloadUrl) ?>" class="btn-modern btn-primary-modern btn-lg w-100 share-download-btn">
+                    <a href="<?= Ui::escape($shareDownloadUrl) ?>" class="btn-modern btn-primary-modern btn-lg w-100 share-download-btn" data-unscanned-download>
                         <i class="bi bi-download"></i> Télécharger le fichier
                     </a>
                 <?php endif; ?>
@@ -195,6 +195,11 @@ document.querySelectorAll('.countdown').forEach(function(el) {
     }
     update();
     setInterval(update, 1000);
+});
+document.querySelectorAll('[data-unscanned-download]').forEach(function(link) {
+    link.addEventListener('click', function(event) {
+        if (!window.confirm('Ce fichier n’a pas été analysé par un antivirus. Téléchargez-le uniquement si vous faites confiance à la personne qui l’a partagé et vérifiez-le avant de l’ouvrir. Continuer ?')) event.preventDefault();
+    });
 });
 </script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>

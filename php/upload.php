@@ -142,7 +142,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <input type="file" id="fileInput" multiple>
                 <i class="bi bi-cloud-arrow-up-fill upload-icon-bi"></i>
                 <div class="upload-text">Glissez vos fichiers ici</div>
-                <div class="upload-hint">100 Go maximum par fichier. ClamAV analyse les fichiers après l’envoi. Au-delà de 2 047 Mio, seul le propriétaire peut les télécharger. <?= SiteControl::settings()['block_elevated_share_links'] === '1' ? 'Les liens publics vers les fichiers à risque sont bloqués.' : '' ?></div>
+                <div class="upload-hint">100 Go maximum par fichier. CloudDrop ne vérifie pas les fichiers avec un antivirus. Vous êtes responsable de leur contrôle avant de les ouvrir ou de les partager.</div>
                 <div id="uploadZoneDisabledMessage" class="upload-zone-disabled-message" role="status" aria-live="polite" <?= $uploadsDisabled ? '' : 'hidden' ?>>
                     <i class="bi bi-pause-circle-fill" aria-hidden="true"></i>
                     <span>Les envois sont temporairement désactivés par l’administrateur.</span>

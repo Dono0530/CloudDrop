@@ -767,10 +767,6 @@ class FileManager {
         $file = $this->getFileById($fileId);
         if (!$file) throw new Exception('Fichier introuvable');
         if ((int)$file['user_id'] !== $userId) throw new Exception('Permission refusée');
-        if (!FileScan::clean($file)) throw new Exception('Partage indisponible. ' . FileScan::label($file));
-        if (!FileScan::shareable($file)) {
-            throw new Exception('Les liens de partage des fichiers signalés sont désactivés par l’administrateur.');
-        }
         $this->validateShareSettings($password, $downloadLimit);
 
         $token = bin2hex(random_bytes(32));
@@ -945,11 +941,11 @@ class FileManager {
     public function getShareByToken(string $token): ?array {
         $cryptoFields = $this->fileCryptoFields('f');
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.scan_status, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name
+            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
-             WHERE s.token = ? AND s.expires_at > NOW() AND f.scan_status = 'clean'",
+             WHERE s.token = ? AND s.expires_at > NOW()",
             [$token]
         );
         return $share === null ? null : $this->hydrateFile($share);
@@ -958,7 +954,7 @@ class FileManager {
     public function getShareByTokenForDisplay(string $token): ?array {
         $cryptoFields = $this->fileCryptoFields('f');
         $share = $this->db->fetchOne(
-            "SELECT s.*, f.scan_status, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name, s.expires_at
+            "SELECT s.*, f.original_name, {$cryptoFields}, f.filename, f.file_extension, f.file_size, f.mime_type, f.risk_level, f.sha256, u.pseudo as owner_name, s.expires_at
              FROM shares s
              JOIN files f ON s.file_id = f.id AND f.deleted_at IS NULL
              JOIN users u ON s.user_id = u.id
@@ -1065,8 +1061,7 @@ class FileManager {
         } elseif (CryptoManager::isRequired()) {
             throw new RuntimeException('Ce fichier doit être migré vers le stockage chiffré avant utilisation.');
         }
-        $file['storage_available'] = $this->isFileStored($file) && (FileScan::clean($file)
-            || FileScan::ownerOnly($file, (int)($_SESSION['user_id'] ?? 0)));
+        $file['storage_available'] = $this->isFileStored($file);
         return $file;
     }
 

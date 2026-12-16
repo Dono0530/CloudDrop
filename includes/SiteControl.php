@@ -10,7 +10,7 @@ class SiteControl {
         'maintenance_mode' => '0',
         'uploads_disabled' => '0',
         'downloads_disabled' => '0',
-        'block_elevated_share_links' => '1',
+        'block_elevated_share_links' => '0',
         'maintenance_message' => 'Le service est temporairement indisponible pour maintenance.',
     ];
 

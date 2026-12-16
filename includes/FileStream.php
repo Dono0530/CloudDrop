@@ -7,10 +7,6 @@ final class FileStream
     /** @param array<string,mixed> $file */
     public static function resolvePath(array $file): string
     {
-        if (PHP_SAPI !== 'cli' && !FileScan::readable($file, (int)($_SESSION['user_id'] ?? 0),
-            ($_SERVER['SCRIPT_NAME'] ?? '') === '/php/download_file.php')) {
-            throw new RuntimeException('Fichier indisponible pendant le contrôle antivirus.');
-        }
         $uploadDirectory = realpath(UPLOAD_DIR);
         $filename = basename((string)($file['filename'] ?? ''));
         if ($uploadDirectory === false || $filename === '' || $filename === '.' || $filename === '..') {

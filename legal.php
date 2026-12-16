@@ -57,7 +57,7 @@ require_once __DIR__ . '/config/init.php';
         <h3>Données utilisées et finalités</h3>
         <ul>
             <li>Compte : pseudo et empreinte du mot de passe, pour créer et sécuriser l’accès.</li>
-            <li>Protection antivirus. Après l’envoi, ClamAV contrôle localement les fichiers dans les limites du moteur. Le contenu peut être déchiffré temporairement sur le serveur pour cette analyse. Les fichiers détectés sont bloqués. Un contrôle incomplet ne permet pas le partage.</li>
+            <li>CloudDrop ne réalise pas d’analyse antivirus. Les utilisateurs doivent vérifier les fichiers avec leurs propres outils de sécurité avant de les ouvrir ou de les partager.</li>
             <li>Fichiers : contenu, nom, taille, type et dossier, pour fournir le stockage et le partage demandés.</li>
             <li>Sécurité et activité : adresse IP, date et action. Pour les téléchargements via lien partagé, l’adresse IP du visiteur et son navigateur sont enregistrés pour montrer l’historique au propriétaire du lien et prévenir les abus.</li>
         </ul>
