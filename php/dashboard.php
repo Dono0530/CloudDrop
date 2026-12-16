@@ -33,11 +33,12 @@ if ($search) {
 
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 
-<main class="container-fluid px-4 py-4">
+<main class="container-fluid px-4 py-4 personal-page">
     <?= Ui::renderFlashMessages() ?>
     <div class="page-header fade-in">
-        <h1>Bonjour, <?= Ui::escape($_SESSION['username']) ?></h1>
-        <p>Voici un aperçu de votre activité</p>
+        <div><h1>Bonjour, <?= Ui::escape($_SESSION['username']) ?></h1>
+        <p>Votre espace personnel</p></div>
+        <a class="btn-modern btn-primary-modern" href="/php/upload.php"><i class="bi bi-cloud-arrow-up"></i> Importer</a>
     </div>
 
     <div class="row g-4 mb-4 fade-in fade-in-delay-1">
@@ -75,7 +76,7 @@ if ($search) {
         <div class="col-lg-8">
             <div class="card-modern">
                 <div class="card-header-modern">
-                    <i class="bi bi-folder2"></i> Mes fichiers
+                    <i class="bi bi-folder2"></i> <?= $search ? 'Résultats' : 'Fichiers récents' ?>
                     <div class="ms-auto d-flex gap-2">
                         <form method="GET" class="d-flex gap-2">
                             <div class="search-bar">
@@ -84,7 +85,7 @@ if ($search) {
                                        placeholder="Rechercher..." value="<?= Ui::escape($search) ?>">
                             </div>
                         </form>
-                        <a href="/php/upload.php" class="btn-modern btn-primary-modern btn-sm"><i class="bi bi-plus-lg"></i> Upload</a>
+                        <a href="/php/download.php" class="btn-modern btn-outline-modern btn-sm">Tout voir</a>
                     </div>
                 </div>
                 <div class="card-body-modern p-0">
@@ -92,8 +93,8 @@ if ($search) {
                         <div class="empty-state">
                             <i class="bi bi-inbox empty-icon" style="font-size:3.5rem;color:var(--text-muted);"></i>
                             <h3>Aucun fichier</h3>
-                            <p>Vous n'avez pas encore uploadé de fichiers.</p>
-                            <a href="/php/upload.php" class="btn-modern btn-primary-modern mt-3"><i class="bi bi-cloud-arrow-up"></i> Uploader maintenant</a>
+                            <p><?= $search ? 'Essayez un autre nom.' : 'Importez votre premier fichier.' ?></p>
+                            <a href="/php/upload.php" class="btn-modern btn-primary-modern mt-3"><i class="bi bi-cloud-arrow-up"></i> Importer un fichier</a>
                         </div>
                     <?php else: ?>
                         <div style="overflow-x:auto;">
@@ -145,7 +146,7 @@ if ($search) {
             </div>
         </div>
 
-        <div class="col-lg-4">
+        <div class="col-lg-4 activity-column">
             <div class="card-modern mb-4">
                 <div class="card-header-modern"><i class="bi bi-trophy"></i> Top contributeurs</div>
                 <div class="card-body-modern">

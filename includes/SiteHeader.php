@@ -36,10 +36,10 @@ $siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
             <div id="siteNavLinks" class="site-nav-links">
                 <a href="/index.php" class="nav-link<?= $siteHeaderActive('home') ?>"><i class="bi bi-house" aria-hidden="true"></i> Accueil</a>
                 <?php if ($siteHeaderLoggedIn): ?>
-                    <a href="/php/dashboard.php" class="nav-link<?= $siteHeaderActive('dashboard') ?>"><i class="bi bi-speedometer2" aria-hidden="true"></i> Dashboard</a>
-                    <a href="/php/upload.php" class="nav-link<?= $siteHeaderActive('upload') ?>"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload</a>
+                    <a href="/php/dashboard.php" class="nav-link<?= $siteHeaderActive('dashboard') ?>"><i class="bi bi-speedometer2" aria-hidden="true"></i> Tableau de bord</a>
+                    <a href="/php/upload.php" class="nav-link<?= $siteHeaderActive('upload') ?>"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Importer</a>
                     <a href="/php/download.php" class="nav-link<?= $siteHeaderActive('files') ?>"><i class="bi bi-folder2-open" aria-hidden="true"></i> Fichiers</a>
-                    <a href="/php/shares.php" class="nav-link<?= $siteHeaderActive('shares') ?>"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens</a>
+                    <a href="/php/shares.php" class="nav-link<?= $siteHeaderActive('shares') ?>"><i class="bi bi-link-45deg" aria-hidden="true"></i> Partages</a>
                     <a href="/php/profile.php" class="nav-link<?= $siteHeaderActive('profile') ?>"><span class="site-nav-avatar"><?= Avatar::render($siteHeaderUser['avatar_filename'] ?? null, (int)($siteHeaderUser['id'] ?? 0), (string)($siteHeaderUser['pseudo'] ?? $_SESSION['username']), 'avatar avatar-sm') ?></span> Profil</a>
                     <?php if ($siteHeaderIsAdmin): ?>
                         <a href="/admin/index.php" class="nav-link<?= $siteHeaderActive('admin') ?>"><i class="bi bi-shield-lock" aria-hidden="true"></i> Admin</a>

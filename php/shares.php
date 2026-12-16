@@ -60,6 +60,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
         </article>
     </section>
 
+    <nav class="jump-links" aria-label="Accès rapides aux partages"><a href="#file-shares-title"><i class="bi bi-link-45deg"></i> Liens publics</a><a href="#folder-shares-title"><i class="bi bi-people"></i> Accès aux dossiers</a></nav>
     <section class="shares-section" aria-labelledby="file-shares-title">
         <div class="shares-section-heading">
             <div><span class="shares-section-kicker">LIENS PUBLICS</span><h2 id="file-shares-title">Liens de fichiers</h2><p>Copiez, prolongez ou révoquez l’accès à un fichier.</p></div>

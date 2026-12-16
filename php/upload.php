@@ -64,13 +64,13 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
 
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 
-<main class="container-fluid px-4 py-4" style="max-width:900px;">
+<main class="container-fluid px-4 py-4 transfer-page">
     <div class="page-header fade-in">
-        <h1><i class="bi bi-cloud-arrow-up"></i> Uploader des fichiers</h1>
-        <p>Glissez-déposez vos fichiers ou cliquez pour les sélectionner</p>
+        <h1><i class="bi bi-cloud-arrow-up"></i> Importer des fichiers</h1>
+        <p>Choisissez un dossier, puis ajoutez vos fichiers.</p>
     </div>
 
-    <div class="card-modern mb-3 fade-in" aria-label="Utilisation du stockage">
+    <div class="card-modern quota-panel fade-in" aria-label="Utilisation du stockage">
         <div class="card-body-modern">
             <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-2">
                 <strong><i class="bi bi-hdd" aria-hidden="true"></i> Stockage de votre compte</strong>
@@ -184,7 +184,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     </div>
 
     <!-- Info -->
-    <div class="card-modern mt-4 fade-in fade-in-delay-2">
+    <details class="card-modern transfer-help"><summary>Comment reprendre un transfert ?</summary>
         <div class="card-body-modern">
             <div class="alert-modern alert-info-modern">
                 <i class="bi bi-info-circle-fill"></i>
@@ -195,7 +195,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 </div>
             </div>
         </div>
-    </div>
+    </details>
 </main>
 
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>

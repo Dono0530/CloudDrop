@@ -59,11 +59,12 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
 
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 
-<main class="container-fluid px-4 py-4" style="max-width:1000px;">
+<main class="container-fluid px-4 py-4 reader-page">
+    <a class="reader-back" href="/php/download.php"><i class="bi bi-arrow-left"></i> Mes fichiers</a>
     <div class="page-header fade-in d-flex justify-content-between align-items-start">
         <div>
             <h1 style="font-size:1.3rem;"><?= FileManager::getFileIcon($ext) ?> <?= Ui::escape($file['original_name']) ?></h1>
-            <p><?= FileManager::formatBytes($file['file_size']) ?> · Uploadé par <?= Ui::escape($file['uploader_name']) ?> · <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></p>
+            <p><?= FileManager::formatBytes($file['file_size']) ?> · Importé par <?= Ui::escape($file['uploader_name']) ?> · <?= Ui::formatDate($file['uploaded_at'], 'd/m/Y H:i') ?></p>
             <?php if (($file['risk_level'] ?? 'normal') === 'elevated'): ?><div class="file-risk-badge"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Exécutable / Script / Archive</div><?php endif; ?>
             <p class="file-not-analyzed"><i class="bi bi-info-circle" aria-hidden="true"></i> Non analysé : CloudDrop ne garantit pas que ce fichier est sûr.</p>
             <?php if (preg_match('/^[a-f0-9]{64}$/D', (string)($file['sha256'] ?? ''))): ?><p class="file-hash"><strong>SHA-256</strong> <code><?= Ui::escape((string)$file['sha256']) ?></code></p><?php endif; ?>

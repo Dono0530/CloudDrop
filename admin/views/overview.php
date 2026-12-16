@@ -12,14 +12,19 @@
         <div class="col-6 col-xl-3"><div class="stat-card stat-warning h-100"><div class="stat-icon"><i class="bi bi-lightning-charge-fill"></i></div><div class="stat-value"><?= count($activity) ?></div><div class="stat-label">Actions récentes</div></div></div>
     </div>
     <div class="card-modern">
-        <div class="card-header-modern"><i class="bi bi-compass" aria-hidden="true"></i> Accès rapides</div>
-        <div class="card-body-modern d-flex flex-wrap gap-2">
-            <a class="btn-modern btn-outline-modern" href="?tab=files"><i class="bi bi-hdd-stack"></i> Stockage</a>
-            <a class="btn-modern btn-outline-modern" href="?tab=users"><i class="bi bi-people"></i> Utilisateurs</a>
-            <?php if (Auth::isSuperAdmin()): ?><a class="btn-modern btn-outline-modern" href="?tab=admins"><i class="bi bi-shield-lock"></i> Administrateurs</a><?php endif; ?>
-            <a class="btn-modern btn-outline-modern" href="?tab=bans"><i class="bi bi-person-lock"></i> Bannissements</a>
-            <a class="btn-modern btn-outline-modern" href="?tab=activity"><i class="bi bi-lightning-charge"></i> Journal</a>
-            <a class="btn-modern btn-outline-modern" href="?tab=settings"><i class="bi bi-sliders"></i> Disponibilité</a>
+        <div class="card-header-modern"><i class="bi bi-clock-history"></i> Dernières actions
+            <a class="ms-auto" href="?tab=activity">Voir le journal</a>
+        </div>
+        <div class="card-body-modern">
+            <?php if (!$activity): ?><p>Aucune activité enregistrée.</p><?php endif; ?>
+            <?php foreach (array_slice($activity, 0, 5) as $entry): ?>
+                <div class="console-event">
+                    <i class="bi bi-person-circle" aria-hidden="true"></i>
+                    <strong><?= Ui::escape($entry['pseudo'] ?? 'Inconnu') ?></strong>
+                    <span><?= Ui::escape($actionLabels[$entry['action']] ?? $entry['action']) ?></span>
+                    <time><?= Ui::formatDate($entry['created_at'], 'd/m à H:i') ?></time>
+                </div>
+            <?php endforeach; ?>
         </div>
     </div>
 </section>

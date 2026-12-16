@@ -92,3 +92,28 @@ function showToast(message, type = 'info') {
         setTimeout(() => toast.remove(), 300);
     }, 4000);
 }
+
+// Préférences locales de l’explorateur. Le tableau reste utilisable sans script.
+const explorer = document.querySelector('.cloud-explorer');
+if (explorer) {
+    const switcher = explorer.querySelector('.view-switch');
+    const buttons = switcher.querySelectorAll('button');
+    function showLayout(value) {
+        const layout = value === 'grid' ? 'grid' : 'list';
+        explorer.dataset.layout = layout;
+        buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.layout === layout)));
+    }
+    let initial;
+    try { initial = localStorage.getItem('cloud-layout'); } catch {}
+    showLayout(initial);
+    switcher.hidden = false;
+    buttons.forEach(button => button.addEventListener('click', () => {
+        showLayout(button.dataset.layout);
+        try { localStorage.setItem('cloud-layout', button.dataset.layout); } catch {}
+    }));
+    const tree = explorer.querySelector('.tree-button');
+    tree.addEventListener('click', () => {
+        tree.setAttribute('aria-expanded', String(tree.getAttribute('aria-expanded') !== 'true'));
+    });
+    tree.classList.add('ready');
+}

@@ -298,6 +298,9 @@ $roleLabel = match ((string)$user['role']) {
         <a href="/php/shares.php" class="btn-modern btn-outline-modern"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens</a>
     </div>
 
+    <nav class="jump-links" aria-label="Réglages du profil">
+        <a href="#accountSettingsTitle">Compte</a><a href="#securitySettingsTitle">Sécurité</a><a href="#storageTitle">Stockage</a><a href="#fileTypesTitle">Types de fichiers</a>
+    </nav>
     <section class="card-modern profile-hero fade-in fade-in-delay-1" aria-labelledby="profileIdentityTitle">
         <div class="profile-identity">
             <div class="profile-avatar-shell">

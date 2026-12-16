@@ -211,15 +211,16 @@ $controls = $siteControl->settings();
 <body>
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 <main class="container-fluid px-3 px-md-4 py-4 admin-page">
-    <div class="page-header fade-in">
-        <h1><i class="bi bi-gear-fill" aria-hidden="true"></i> Administration</h1>
-        <p>Gérez le service depuis des sections séparées et adaptées à votre écran.</p>
-    </div>
-
     <?= $flashMarkup ?>
+    <div class="console-layout">
 
     <?php require __DIR__ . '/../includes/AdminNavigation.php'; ?>
-    <?php require __DIR__ . '/views/' . $tab . '.php'; ?>
+    <?php $actionLabels = ['upload' => 'Envoi', 'delete' => 'Suppression', 'login' => 'Connexion', 'logout' => 'Déconnexion', 'admin_user_ban' => 'Bannissement', 'admin_user_unban' => 'Levée du bannissement', 'admin_user_storage_quota' => 'Quota de stockage modifié', 'admin_site_controls' => 'Réglages du service']; ?>
+    <div class="console-content">
+        <h1 class="visually-hidden">Administration</h1>
+        <?php require __DIR__ . '/views/' . $tab . '.php'; ?>
+    </div>
+    </div>
 </main>
 <?php require __DIR__ . '/../includes/SuperAdminPasswordModal.php'; ?>
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>

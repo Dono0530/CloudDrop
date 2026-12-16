@@ -114,7 +114,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
         <div class="explorer-heading-copy">
             <span class="explorer-eyebrow"><i class="bi bi-cloud" aria-hidden="true"></i> Votre espace CloudDrop</span>
             <h1><?= $currentFolder ? Ui::escape($currentFolder['name']) : 'Mes fichiers' ?></h1>
-            <p><?= $totalFiles ?> fichier<?= $totalFiles === 1 ? '' : 's' ?><?= $currentFolder ? ' dans ce dossier' : ' à cet emplacement' ?></p>
+
         </div>
         <div class="explorer-heading-actions">
             <?php if ($canWriteCurrentFolder): ?>
@@ -131,7 +131,8 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
     </header>
 
     <div class="explorer-layout">
-        <aside class="explorer-sidebar" aria-label="Navigation dans les dossiers">
+        <button class="tree-button btn-modern btn-outline-modern" aria-expanded="false" aria-controls="folderNav" type="button"><i class="bi bi-diagram-2"></i> Parcourir les dossiers</button>
+        <aside id="folderNav" class="explorer-sidebar" aria-label="Navigation dans les dossiers">
             <a href="/php/download.php" class="explorer-root-link<?= $folderId === 0 ? ' is-current' : '' ?>"<?= $folderId === 0 ? ' aria-current="page"' : '' ?>>
                 <i class="bi bi-house-door" aria-hidden="true"></i><span>Mes fichiers</span>
             </a>
@@ -210,7 +211,10 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                         <span aria-hidden="true">·</span>
                         <strong><?= $totalFiles ?> fichier<?= $totalFiles === 1 ? '' : 's' ?></strong>
                     </div>
-                    <span class="explorer-list-hint">Les dossiers apparaissent en premier</span>
+                    <div class="view-switch" role="group" aria-label="Affichage" hidden>
+                        <button type="button" data-layout="list" aria-label="Liste" title="Liste"><i class="bi bi-list-ul"></i></button>
+                        <button type="button" data-layout="grid" aria-label="Grille" title="Grille"><i class="bi bi-grid"></i></button>
+                    </div>
                 </div>
 
                 <?php if ($foldersHere === [] && $files === []): ?>
