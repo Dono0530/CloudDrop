@@ -89,8 +89,8 @@
     .legal-layout { grid-template-columns: 1fr; gap: 1rem; margin-block: 1rem 2rem; }
     .legal-sidebar { position: static; padding: 0; background: none; border: 0; box-shadow: none; backdrop-filter: none; }
     .legal-sidebar nav { display: flex; flex-wrap: wrap; gap: .4rem; }
-    .legal-sidebar a { font-size: .82rem; padding: .7rem .8rem; gap: .4rem; background: var(--glass); border: 1px solid var(--border); }
-    .legal-sidebar [aria-current] { border-color: var(--primary); }
+    .legal-sidebar a { font-size: .82rem; padding: .7rem .65rem; gap: .4rem; background: var(--light); border: 1px solid var(--border); }
+    .legal-sidebar [aria-current] { border-color: var(--primary); background: var(--light); box-shadow: inset 0 0 0 1px var(--primary); }
     .legal-sidebar .legal-contact, .legal-sidebar nav i { display: none; }
     .legal-paper { min-width: 0; }
     .legal-paper section { margin-top: 1.45rem; padding-top: 1.45rem; }

@@ -11,6 +11,8 @@ final class LegalPages
         'credits' => ['Crédits', 'code-slash', 'Le projet et les outils qui composent son interface.'],
     ];
 
+    public const SHORT_LABELS = ['cgu' => 'CGU', 'cookies' => 'Cookies'];
+
     public static function url(string $key): string
     {
         return $key === 'mentions' ? '/legal.php' : '/legal.php?page=' . $key;

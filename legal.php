@@ -31,7 +31,13 @@ if (!is_string($document) || !isset(LegalPages::DOCUMENTS[$document])) {
         <nav aria-label="Informations légales">
             <?php foreach (LegalPages::DOCUMENTS as $key => [$label, $symbol]): ?>
             <a href="<?= LegalPages::url($key) ?>" <?= $key === $document ? 'aria-current="page"' : '' ?>>
-                <i class="bi bi-<?= $symbol ?>" aria-hidden="true"></i><?= Ui::escape($label) ?>
+                <i class="bi bi-<?= $symbol ?>" aria-hidden="true"></i>
+                <?php if (isset(LegalPages::SHORT_LABELS[$key])): ?>
+                    <span class="d-none d-md-inline"><?= Ui::escape($label) ?></span>
+                    <span class="d-md-none"><?= LegalPages::SHORT_LABELS[$key] ?></span>
+                <?php else: ?>
+                    <?= Ui::escape($label) ?>
+                <?php endif; ?>
             </a>
             <?php endforeach; ?>
         </nav>
