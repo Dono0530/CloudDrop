@@ -112,7 +112,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 
     <header class="explorer-heading fade-in">
         <div class="explorer-heading-copy">
-            <span class="explorer-eyebrow"><i class="bi bi-cloud" aria-hidden="true"></i> Votre espace CloudDrop</span>
+            <span class="explorer-eyebrow"><i class="bi bi-cloud" aria-hidden="true"></i> Espace personnel</span>
             <h1><?= $currentFolder ? Ui::escape($currentFolder['name']) : 'Mes fichiers' ?></h1>
 
         </div>
@@ -151,7 +151,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
         </aside>
 
         <section class="explorer-main" aria-label="Contenu du dossier">
-            <nav class="explorer-breadcrumb" aria-label="Fil d’Ariane">
+            <?php if ($folderId): ?><nav class="explorer-breadcrumb" aria-label="Fil d’Ariane">
                 <?php foreach ($breadcrumbs as $index => $crumb): ?>
                     <?php if ($index > 0): ?><i class="bi bi-chevron-right" aria-hidden="true"></i><?php endif; ?>
                     <?php if ($index === count($breadcrumbs) - 1): ?>
@@ -160,7 +160,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                         <a href="<?= $crumb['id'] > 0 ? '/php/download.php?folder=' . (int)$crumb['id'] : '/php/download.php' ?>"><?= Ui::escape($crumb['name']) ?></a>
                     <?php endif; ?>
                 <?php endforeach; ?>
-            </nav>
+            </nav><?php endif; ?>
 
             <?php if ($currentFolder && !$canWriteCurrentFolder): ?>
                 <div class="explorer-notice"><i class="bi bi-info-circle" aria-hidden="true"></i> Vous consultez un dossier partagé en lecture seule.</div>
@@ -240,6 +240,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                 </tr>
                             </thead>
                             <tbody>
+                                <?php if ($foldersHere): ?><tr class="group-title"><th colspan="6" scope="rowgroup">Dossiers</th></tr><?php endif; ?>
                                 <?php foreach ($foldersHere as $folder): ?>
                                     <?php
                                     $folderOwner = (int)$folder['user_id'] === $userId ? 'Vous' : (string)($folder['owner_name'] ?? 'Utilisateur CloudDrop');
@@ -290,6 +291,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                     <tr><td class="explorer-no-files" colspan="6"><?= $hasActiveFilters ? 'Aucun fichier ne correspond aux filtres.' : 'Aucun fichier dans ce dossier.' ?></td></tr>
                                 <?php endif; ?>
 
+                                <?php if ($files): ?><tr class="group-title"><th colspan="6" scope="rowgroup"><?= $hasActiveFilters ? 'Résultats' : 'Fichiers' ?></th></tr><?php endif; ?>
                                 <?php foreach ($files as $file): ?>
                                     <?php
                                     $canWriteFile = $fm->canWriteFile($file, $userId);

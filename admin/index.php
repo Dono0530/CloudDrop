@@ -212,12 +212,13 @@ $controls = $siteControl->settings();
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 <main class="container-fluid px-3 px-md-4 py-4 admin-page">
     <?= $flashMarkup ?>
+    <h1 class="console-title">Administration</h1>
     <div class="console-layout">
 
     <?php require __DIR__ . '/../includes/AdminNavigation.php'; ?>
     <?php $actionLabels = ['upload' => 'Envoi', 'delete' => 'Suppression', 'login' => 'Connexion', 'logout' => 'Déconnexion', 'admin_user_ban' => 'Bannissement', 'admin_user_unban' => 'Levée du bannissement', 'admin_user_storage_quota' => 'Quota de stockage modifié', 'admin_site_controls' => 'Réglages du service']; ?>
     <div class="console-content">
-        <h1 class="visually-hidden">Administration</h1>
+
         <?php require __DIR__ . '/views/' . $tab . '.php'; ?>
     </div>
     </div>

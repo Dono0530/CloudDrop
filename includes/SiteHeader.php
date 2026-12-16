@@ -12,7 +12,7 @@ $siteHeaderActive = static function (string $key) use ($siteHeaderPath): string 
         'home' => ['/','/index.php'],
         'dashboard' => ['/php/dashboard.php'],
         'upload' => ['/php/upload.php'],
-        'files' => ['/php/download.php'],
+        'files' => ['/php/download.php','/php/preview.php','/php/confirm_download.php'],
         'shares' => ['/php/shares.php'],
         'profile' => ['/php/profile.php'],
         'admin' => ['/admin/index.php'],
@@ -26,7 +26,7 @@ $siteHeaderLoggedIn = Auth::isLoggedIn();
 $siteHeaderIsAdmin = Auth::isAdmin();
 $siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
 ?>
-<nav class="navbar-drive" aria-label="Navigation principale">
+<nav class="navbar-drive<?= $siteHeaderLoggedIn ? ' workspace-nav' : '' ?>" aria-label="Navigation principale">
     <div class="container-fluid px-3 px-md-4 d-flex align-items-center gap-2">
         <a class="navbar-brand" href="/index.php"><i class="bi bi-cloud-fill" aria-hidden="true"></i> CloudDrop</a>
         <div class="site-nav-menu">
@@ -37,12 +37,22 @@ $siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
                 <a href="/index.php" class="nav-link<?= $siteHeaderActive('home') ?>"><i class="bi bi-house" aria-hidden="true"></i> Accueil</a>
                 <?php if ($siteHeaderLoggedIn): ?>
                     <a href="/php/dashboard.php" class="nav-link<?= $siteHeaderActive('dashboard') ?>"><i class="bi bi-speedometer2" aria-hidden="true"></i> Tableau de bord</a>
-                    <a href="/php/upload.php" class="nav-link<?= $siteHeaderActive('upload') ?>"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Importer</a>
-                    <a href="/php/download.php" class="nav-link<?= $siteHeaderActive('files') ?>"><i class="bi bi-folder2-open" aria-hidden="true"></i> Fichiers</a>
+                    <a href="/php/download.php" class="nav-link<?= $siteHeaderActive('files') ?>"><i class="bi bi-folder2-open" aria-hidden="true"></i> Mes fichiers</a>
                     <a href="/php/shares.php" class="nav-link<?= $siteHeaderActive('shares') ?>"><i class="bi bi-link-45deg" aria-hidden="true"></i> Partages</a>
+                    <a href="/php/upload.php" class="nav-link<?= $siteHeaderActive('upload') ?>"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Importer</a>
+                    <?php if (isset($fm) && $fm instanceof FileManager):
+                        $navUsed = $storageUsed ?? $fm->getUserStorageUsage((int)$_SESSION['user_id']);
+                        $navQuota = $storageQuota ?? $fm->getUserStorageQuota((int)$_SESSION['user_id']);
+                    ?>
+                        <a class="nav-storage" href="/php/profile.php#storageTitle">
+                            <span><i class="bi bi-hdd" aria-hidden="true"></i> Stockage</span>
+                            <progress value="<?= min($navUsed, $navQuota) ?>" max="<?= $navQuota ?>" aria-label="Stockage utilisé"></progress>
+                            <small><?= FileManager::formatBytes($navUsed) ?> sur <?= FileManager::formatBytes($navQuota) ?></small>
+                        </a>
+                    <?php endif; ?>
                     <a href="/php/profile.php" class="nav-link<?= $siteHeaderActive('profile') ?>"><span class="site-nav-avatar"><?= Avatar::render($siteHeaderUser['avatar_filename'] ?? null, (int)($siteHeaderUser['id'] ?? 0), (string)($siteHeaderUser['pseudo'] ?? $_SESSION['username']), 'avatar avatar-sm') ?></span> Profil</a>
                     <?php if ($siteHeaderIsAdmin): ?>
-                        <a href="/admin/index.php" class="nav-link<?= $siteHeaderActive('admin') ?>"><i class="bi bi-shield-lock" aria-hidden="true"></i> Admin</a>
+                        <a href="/admin/index.php" class="nav-link<?= $siteHeaderActive('admin') ?>"><i class="bi bi-shield-lock" aria-hidden="true"></i> Administration</a>
                     <?php endif; ?>
                     <form method="POST" action="/auth/logout.php" class="site-nav-logout">
                         <?= Auth::csrfField() ?>
