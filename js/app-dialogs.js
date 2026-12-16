@@ -99,7 +99,7 @@
 
         if (active.mode === 'prompt' || active.mode === 'copy') {
             dialogInput = document.createElement('input');
-            dialogInput.type = active.mode === 'copy' ? 'text' : 'text';
+            dialogInput.type = 'text';
             dialogInput.className = 'form-control-modern app-dialog-input';
             dialogInput.value = active.value || '';
             if (active.mode === 'copy') dialogInput.readOnly = true;

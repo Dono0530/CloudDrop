@@ -40,55 +40,5 @@ header('Content-Disposition: inline');
 header('Cache-Control: private, no-store');
 header("Content-Security-Policy: sandbox; default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self'");
 header('Cross-Origin-Resource-Policy: same-origin');
-header('Accept-Ranges: bytes');
-
-$start = 0;
-$end = max(0, $size - 1);
-$status = 200;
-$rangeHeader = trim((string)($_SERVER['HTTP_RANGE'] ?? ''));
-
-if ($rangeHeader !== '') {
-    if (!preg_match('/^bytes=(\\d*)-(\\d*)$/D', $rangeHeader, $matches)
-        || ($matches[1] === '' && $matches[2] === '')) {
-        http_response_code(416);
-        header('Content-Range: bytes */' . $size);
-        exit;
-    }
-
-    if ($matches[1] === '') {
-        $suffixLength = (int)$matches[2];
-        if ($suffixLength <= 0 || $size === 0) {
-            http_response_code(416);
-            header('Content-Range: bytes */' . $size);
-            exit;
-        }
-        $start = max(0, $size - $suffixLength);
-        $end = $size - 1;
-    } else {
-        $start = (int)$matches[1];
-        $end = $matches[2] === '' ? $size - 1 : min((int)$matches[2], $size - 1);
-    }
-
-    if ($size === 0 || $start >= $size || $end < $start) {
-        http_response_code(416);
-        header('Content-Range: bytes */' . $size);
-        exit;
-    }
-    $status = 206;
-    http_response_code($status);
-    header('Content-Range: bytes ' . $start . '-' . $end . '/' . $size);
-}
-
-$length = $size === 0 ? 0 : ($end - $start + 1);
-header('Content-Length: ' . $length);
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
-
-try {
-    $output = fopen('php://output', 'wb');
-    if ($output === false) throw new RuntimeException('Sortie HTTP inaccessible.');
-    FileStream::streamRange($file, $filePath, $start, $end, $output);
-    fclose($output);
-} catch (Throwable $e) {
-    error_log('CloudDrop encrypted preview failed: ' . $e->getMessage());
-}
+FileStream::send($file, $filePath, HttpByteRange::fromRequest($size));
 exit;

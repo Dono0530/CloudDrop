@@ -44,37 +44,7 @@ if (isset($_GET['share'])) {
     } catch (Throwable) {
         render_error_page(404);
     }
-    $startByte = 0;
-    $endByte = max(0, $fileSize - 1);
-    $status = 200;
-    $rangeHeader = trim((string)($_SERVER['HTTP_RANGE'] ?? ''));
-    if ($rangeHeader !== '') {
-        if (!preg_match('/^bytes=(\\d*)-(\\d*)$/D', $rangeHeader, $range)
-            || ($range[1] === '' && $range[2] === '')) {
-            http_response_code(416);
-            header('Content-Range: bytes */' . $fileSize);
-            exit;
-        }
-        if ($range[1] === '') {
-            $suffixLength = (int)$range[2];
-            if ($suffixLength <= 0 || $fileSize === 0) {
-                http_response_code(416);
-                header('Content-Range: bytes */' . $fileSize);
-                exit;
-            }
-            $startByte = max(0, $fileSize - $suffixLength);
-            $endByte = $fileSize - 1;
-        } else {
-            $startByte = (int)$range[1];
-            $endByte = $range[2] === '' ? $fileSize - 1 : min((int)$range[2], $fileSize - 1);
-        }
-        if ($fileSize === 0 || $startByte >= $fileSize || $endByte < $startByte) {
-            http_response_code(416);
-            header('Content-Range: bytes */' . $fileSize);
-            exit;
-        }
-        $status = 206;
-    }
+    $range = HttpByteRange::fromRequest($fileSize);
 
     $shareId = (int)$share['id'];
     $attempts = $_SESSION['share_download_attempts'][$shareId] ?? [];
@@ -116,24 +86,8 @@ if (isset($_GET['share'])) {
     $attempt['expires_at'] = time() + 86400;
     $_SESSION['share_download_attempts'][$shareId][$downloadId] = $attempt;
 
-    $length = $fileSize === 0 ? 0 : $endByte - $startByte + 1;
-    if ($status === 206) {
-        http_response_code(206);
-        header('Content-Range: bytes ' . $startByte . '-' . $endByte . '/' . $fileSize);
-    }
     FileDownloadHeaders::send((string)$file['original_name']);
-    header('Content-Length: ' . $length);
-    header('Accept-Ranges: bytes');
-
-    $sent = false;
-    try {
-        $output = fopen('php://output', 'wb');
-        if ($output === false) throw new RuntimeException('Sortie HTTP inaccessible.');
-        $sent = FileStream::streamRange($file, $filePath, $startByte, $endByte, $output) === $length;
-        fclose($output);
-    } catch (Throwable $e) {
-        error_log('CloudDrop shared encrypted download failed: ' . $e->getMessage());
-    }
+    $sent = FileStream::send($file, $filePath, $range);
     if ($sent && connection_aborted() === 0) {
         $_SESSION['share_download_attempts'][$shareId][$downloadId]['completed'] = true;
     }

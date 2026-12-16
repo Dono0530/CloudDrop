@@ -125,8 +125,6 @@ class FileManager {
         return $files;
     }
 
-    
-
     public function countFiles(array $filters = []): int {
         if (!empty($filters['search']) && CryptoManager::isRequired()) {
             unset($filters['limit'], $filters['offset']);
@@ -169,8 +167,6 @@ class FileManager {
         }
         return (int)($this->db->fetchOne($sql, $params)['total'] ?? 0);
     }
-
-    
 
     public function getFileById(int $id): ?array {
         $file = $this->db->fetchOne("SELECT f.*, u.pseudo as uploader_name, u.avatar_filename as uploader_avatar_filename FROM files f LEFT JOIN users u ON f.user_id = u.id WHERE f.id = ? AND f.deleted_at IS NULL", [$id]);
@@ -246,8 +242,6 @@ class FileManager {
         $folderId = (int)($file['folder_id'] ?? 0);
         return $folderId > 0 && $this->canWriteFolder($folderId, $userId);
     }
-
-    
 
     public function removeUserFilesFromDisk(int $userId): int {
         if ($userId <= 0) throw new Exception('Utilisateur invalide');
@@ -467,8 +461,6 @@ class FileManager {
         return true;
     }
 
-    
-
     public function isPreviewable(string $ext, ?string $mimeType = null): bool { return UploadPolicy::isPreviewable($ext, $mimeType); }
 
     public static function getPreviewType(string $ext, ?string $mimeType = null): string {
@@ -509,14 +501,6 @@ class FileManager {
             throw $e;
         }
         return $id;
-    }
-
-    public function getFolders(int $userId): array {
-        return array_map(fn(array $folder): array => $this->hydrateFolder($folder), $this->db->fetchAll(
-            "SELECT f.*, (SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS file_count
-             FROM folders f WHERE f.user_id = ? ORDER BY f.name ASC",
-            [$userId]
-        ));
     }
 
     public function getFoldersForUpload(int $userId, bool $isAdmin = false): array {
@@ -596,15 +580,6 @@ class FileManager {
             // Une sous-arborescence partagée directement reste accessible depuis la racine.
             return $parentId === 0 && $folderParent > 0 && !isset($visibleIds[$folderParent]);
         }));
-    }
-
-    
-
-    public function getAllFolders(): array {
-        return array_map(fn(array $folder): array => $this->hydrateFolder($folder), $this->db->fetchAll(
-            "SELECT f.*, u.pseudo as owner_name, (SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) as file_count
-             FROM folders f LEFT JOIN users u ON f.user_id = u.id ORDER BY u.pseudo ASC, f.name ASC"
-        ));
     }
 
     public function getFolderById(int $id): ?array {
@@ -758,8 +733,6 @@ class FileManager {
         if ($deleted < 1) throw new Exception('Partage introuvable');
         return true;
     }
-
-    // ── PARTAGES ──
 
     // ── PARTAGES ──────────────────────────────────────────────────
 
@@ -964,10 +937,6 @@ class FileManager {
         return $share === null ? null : $this->hydrateFile($share);
     }
 
-    public function getFileShares(int $fileId): array {
-        return $this->db->fetchAll("SELECT * FROM shares WHERE file_id = ? ORDER BY created_at DESC", [$fileId]);
-    }
-
     // ── STATS ─────────────────────────────────────────────────────
 
     public function getGlobalStats(): array {
@@ -1110,7 +1079,6 @@ class FileManager {
         $pow = min($pow, count($units) - 1);
         return round($bytes / pow(1024, $pow), 2) . ' ' . $units[$pow];
     }
-
 
     /** @return array<string,array{class:string,color:string}> */
     public static function getFileIconMap(): array

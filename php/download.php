@@ -336,7 +336,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                 <?php endif; ?>
                                                 <?php if ($available && $canManageFile): ?>
                                                     <button type="button" class="explorer-icon-button" title="Créer un lien de partage"
-                                                        data-file-action="share" data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>" data-file-risk="<?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'elevated' : 'normal' ?>"
+                                                        data-share-file data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>" data-file-risk="<?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'elevated' : 'normal' ?>"
                                                         aria-label="Partager <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-share" aria-hidden="true"></i></button>
                                                 <?php endif; ?>
                                                 <?php if ($available && $canWriteFile): ?>
@@ -515,74 +515,15 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
     </div>
 </div>
 
-<!-- Modal Partage -->
-<div class="modal fade" id="shareModal" tabindex="-1">
-    <div class="modal-dialog modal-modern">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title"><i class="bi bi-share"></i> Partager le fichier</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <p id="shareFileName" style="font-weight:500;"></p>
-                <p id="shareRiskWarning" class="alert-modern alert-warning-modern" hidden>CloudDrop ne vérifie pas les fichiers avec un antivirus. Partagez uniquement des fichiers que vous êtes autorisé à diffuser.</p>
-                <div class="share-expiry-picker" data-share-expiry-picker>
-                    <div class="share-expiry-mode" aria-label="Type d'expiration">
-                        <button type="button" data-expiry-mode="preset"><i class="bi bi-lightning-charge"></i> Durées rapides</button>
-                        <button type="button" data-expiry-mode="custom"><i class="bi bi-calendar-event"></i> Date précise</button>
-                    </div>
-                    <div data-expiry-panel="preset">
-                        <label for="shareExpiry">Durée de validité</label>
-                        <select id="shareExpiry" class="form-control-modern">
-                            <option value="1">1 heure</option>
-                            <option value="24" selected>24 heures</option>
-                            <option value="168">7 jours</option>
-                            <option value="720">30 jours</option>
-                        </select>
-                    </div>
-                    <div data-expiry-panel="custom" hidden>
-                        <label for="shareCustomExpiry">Date et heure de fin</label>
-                        <div class="share-expiry-date-field"><i class="bi bi-calendar2-week" aria-hidden="true"></i><input type="datetime-local" id="shareCustomExpiry" class="form-control-modern" aria-describedby="shareCustomExpiryHelp" disabled></div>
-                        <small id="shareCustomExpiryHelp">Choisis l’instant exact où le lien doit expirer.</small>
-                    </div>
-                </div>
-                <div class="form-group-modern">
-                    <label for="sharePassword">Mot de passe (facultatif, 8 caractères minimum)</label>
-                    <input type="password" id="sharePassword" class="form-control-modern" minlength="8" maxlength="128" autocomplete="new-password">
-                </div>
-                <div class="form-group-modern">
-                    <label for="shareDownloadLimit">Nombre maximal de téléchargements</label>
-                    <select id="shareDownloadLimit" class="form-control-modern">
-                        <option value="">Illimité</option>
-                        <option value="1">1 téléchargement</option>
-                        <option value="5">5 téléchargements</option>
-                        <option value="10">10 téléchargements</option>
-                        <option value="25">25 téléchargements</option>
-                        <option value="50">50 téléchargements</option>
-                        <option value="100">100 téléchargements</option>
-                    </select>
-                </div>
-                <div id="shareResult" style="display:none;">
-                    <label style="font-size:0.85rem;font-weight:500;margin-bottom:0.3rem;display:block;">Lien de partage</label>
-                    <div class="share-result-row">
-                        <input type="text" id="shareLink" class="form-control-modern" readonly aria-label="Lien de partage créé">
-                        <button type="button" class="btn-modern btn-primary-modern share-result-copy" data-copy-share-link title="Copier le lien">
-                            <i class="bi bi-clipboard" aria-hidden="true"></i><span>Copier</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn-modern btn-ghost" data-bs-dismiss="modal">Fermer</button>
-                <button type="button" class="btn-modern btn-primary-modern" id="shareBtn" data-create-share><i class="bi bi-link-45deg"></i> Générer le lien</button>
-            </div>
-        </div>
-    </div>
-</div>
+<?php
+$showShareOptions = true;
+require __DIR__ . '/../includes/ShareModal.php';
+?>
 
 <script src="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
+<script src="<?= Ui::asset('/js/share-modal.js') ?>" defer></script>
 <script src="<?= Ui::asset('/js/file-filters.js') ?>" defer></script>
 <script<?= Ui::cspNonceAttribute() ?>>
 const folderShareModal = document.getElementById('folderShareModal');
@@ -720,98 +661,17 @@ function openMoveModal(fileId, fileName) {
     new bootstrap.Modal(document.getElementById('moveModal')).show();
 }
 
-let shareFileId = 0;
-let shareFileIsElevated = false;
-function formatLocalDateTimeInput(date) {
-    const pad = value => String(value).padStart(2, '0');
-    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
-}
-function shareFile(id, name, isElevated = false) {
-    shareFileId = id;
-    shareFileIsElevated = Boolean(isElevated);
-    document.getElementById('shareFileName').textContent = name;
-    document.getElementById('shareRiskWarning').hidden = !shareFileIsElevated;
-    document.getElementById('shareResult').style.display = 'none';
-    document.getElementById('shareBtn').disabled = false;
-    const customExpiry = document.getElementById('shareCustomExpiry');
-    customExpiry.value = '';
-    const now = new Date();
-    now.setMinutes(now.getMinutes() + 6);
-    customExpiry.min = formatLocalDateTimeInput(now);
-    const maximum = new Date();
-    maximum.setFullYear(maximum.getFullYear() + 1);
-    customExpiry.max = formatLocalDateTimeInput(maximum);
-    customExpiry.closest('[data-share-expiry-picker]').querySelector('[data-expiry-mode=preset]').click();
-    new bootstrap.Modal(document.getElementById('shareModal')).show();
-}
-async function createShare() {
-    const invalidTime = document.querySelector('#shareModal .date-clock input:invalid');
-    if (invalidTime) { invalidTime.reportValidity(); return; }
-    if (shareFileIsElevated) {
-        const confirmed = await window.CloudDropDialogs.confirm('CloudDrop ne vérifie pas les fichiers avec un antivirus. Vérifiez le contenu et vos droits de diffusion avant de continuer.', {
-            title: 'Confirmer le partage',
-            tone: 'danger',
-            confirmText: 'Créer le lien',
-        });
-        if (!confirmed) return;
-    }
-    const btn = document.getElementById('shareBtn');
-    btn.disabled = true;
-    const fd = new FormData();
-    fd.append('action', 'create_share');
-    fd.append('file_id', shareFileId);
-    fd.append('expiry_hours', document.getElementById('shareExpiry').value);
-    const end = document.getElementById('shareCustomExpiry');
-    fd.append('custom_expiry_at', end.disabled ? '' : end.value);
-    fd.append('share_password', document.getElementById('sharePassword').value);
-    fd.append('download_limit', document.getElementById('shareDownloadLimit').value);
-    fd.append('_csrf_token', '<?= $_SESSION[CSRF_TOKEN_NAME] ?? '' ?>');
-    const res = await fetch('/php/actions.php', { method: 'POST', body: fd });
-    const data = await res.json();
-    if (data.success) {
-        const shareUrl = getAbsoluteShareUrl(data.url);
-        if (!shareUrl) {
-            showToast('Le lien créé est invalide. Réessayez.', 'error');
-            btn.disabled = false;
-            return;
-        }
-        document.getElementById('shareLink').value = shareUrl;
-        document.getElementById('shareResult').style.display = 'block';
-        showToast('Lien de partage créé', 'success');
-    } else {
-        showToast(data.error || 'Erreur', 'error');
-    }
-    btn.disabled = false;
-}
-function getAbsoluteShareUrl(rawUrl) {
-    try {
-        const url = new URL(String(rawUrl || ''), window.location.origin);
-        return url.origin === window.location.origin ? url.href : '';
-    } catch (_) {
-        return '';
-    }
-}
-function copyShareLink() {
-    const input = document.getElementById('shareLink');
-    input.select();
-    navigator.clipboard.writeText(input.value);
-    showToast('Lien copié !', 'success');
-}
 document.querySelectorAll('[data-file-action]').forEach(button => {
     button.addEventListener('click', () => {
         const fileId = Number(button.dataset.fileId);
         const fileName = button.dataset.fileName || '';
-        if (button.dataset.fileAction === 'share') {
-            shareFile(fileId, fileName, button.dataset.fileRisk === 'elevated');
-        } else if (button.dataset.fileAction === 'rename') {
+        if (button.dataset.fileAction === 'rename') {
             openRenameModal(fileId, fileName);
         } else if (button.dataset.fileAction === 'move') {
             openMoveModal(fileId, fileName);
         }
     });
 });
-document.querySelector('[data-create-share]')?.addEventListener('click', createShare);
-document.querySelector('[data-copy-share-link]')?.addEventListener('click', copyShareLink);
 </script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>

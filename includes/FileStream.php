@@ -31,6 +31,23 @@ final class FileStream
         return $size;
     }
 
+    /** Call after authorization and validation, with the content headers already set. */
+    public static function send(array $file, string $path, HttpByteRange $range): bool
+    {
+        $range->sendHeaders();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD' || $range->length() === 0) return true;
+        $output = fopen('php://output', 'wb');
+        if ($output === false) return false;
+        try {
+            return self::streamRange($file, $path, $range->start, $range->end, $output) === $range->length();
+        } catch (Throwable $e) {
+            error_log('CloudDrop file stream failed: ' . get_class($e));
+            return false;
+        } finally {
+            fclose($output);
+        }
+    }
+
     /** @param array<string,mixed> $file */
     public static function streamRange(array $file, string $path, int $start, int $end, $output): int
     {

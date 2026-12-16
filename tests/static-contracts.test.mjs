@@ -215,7 +215,11 @@ test('les liens acceptent une échéance personnalisée avec des limites côté 
   assert.match(manager, /\+5 minutes/);
   assert.match(manager, /SHARE_MAX_DURATION_HOURS/);
   assert.match(actions, /custom_expiry_at/);
-  for (const file of ['php/download.php', 'php/dashboard.php', 'php/shares.php']) {
+  for (const page of ['php/download.php', 'php/dashboard.php']) {
+    assert.match(source(page), /includes\/ShareModal\.php/);
+    assert.match(source(page), /js\/share-modal\.js/);
+  }
+  for (const file of ['includes/ShareModal.php', 'php/shares.php']) {
     assert.match(source(file), /custom_expiry_at|shareCustomExpiry/, file);
     assert.match(source(file), /data-share-expiry-picker/, file);
   }
@@ -498,8 +502,8 @@ test('les fichiers à risque demandent confirmation et les liens peuvent être i
   assert.match(siteControl, /'block_elevated_share_links' => '0'/);
   assert.match(adminSettings, /block_elevated_share_links/);
   assert.match(source('php/share.php'), /data-unscanned-download/);
-  assert.match(source('php/dashboard.php'), /shareRiskWarning/);
-  assert.match(source('php/download.php'), /shareRiskWarning/);
+  assert.match(source('includes/ShareModal.php'), /shareRiskWarning/);
+  assert.match(source('js/share-modal.js'), /CloudDropDialogs\.confirm/);
 });
 
 test('les scripts intégrés utilisent un nonce et aucun gestionnaire d’événement HTML', () => {
@@ -512,11 +516,11 @@ test('les scripts intégrés utilisent un nonce et aucun gestionnaire d’évén
   assert.match(ui, /function cspNonceAttribute/);
   assert.match(ui, /<script' \s*\. self::cspNonceAttribute\(\)/);
   for (const file of [
-    'auth/login.php', 'auth/register.php', 'includes/SuperAdminPasswordModal.php',
+    'auth/login.php', 'auth/register.php', 'includes/SuperAdminPasswordModal.php', 'includes/ShareModal.php',
     'php/dashboard.php', 'php/download.php', 'php/preview.php', 'php/share.php', 'php/shares.php',
   ]) {
     const page = source(file);
-    assert.match(page, /<script<\?= Ui::cspNonceAttribute\(\) \?>/);
+    assert.doesNotMatch(page, /<script(?!\s+src=|<\?= Ui::cspNonceAttribute\(\) \?>)/i, file);
     assert.doesNotMatch(page, /\son(?:click|input|change|submit|load)\s*=/i);
   }
   assert.doesNotMatch(source('includes/SiteHeader.php'), /\sonclick\s*=/i);

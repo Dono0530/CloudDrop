@@ -320,19 +320,6 @@ class Auth {
         return '<input type="hidden" name="' . CSRF_TOKEN_NAME . '" value="' . $_SESSION[CSRF_TOKEN_NAME] . '">';
     }
 
-    /**
-     * Compter les tentatives de connexion récentes
-     */
-    public static function getRemainingAttempts(): int {
-        $db = Database::getInstance();
-        $ip = clouddrop_client_ip();
-        $result = $db->fetchOne(
-            "SELECT COUNT(*) as attempts FROM login_attempts WHERE ip_address = ? AND attempted_at > DATE_SUB(NOW(), INTERVAL ? SECOND)",
-            [$ip, LOGIN_LOCKOUT_TIME]
-        );
-        return max(0, LOGIN_MAX_ATTEMPTS - ($result['attempts'] ?? 0));
-    }
-
     public static function verifyTurnstile(mixed $token): bool {
         if (!is_string($token) || $token === '' || strlen($token) > 2048) return false;
         $data = http_build_query([

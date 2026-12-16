@@ -40,7 +40,6 @@ if (($file['risk_level'] ?? 'normal') === 'elevated' && (int)$file['user_id'] !=
     }
 }
 
-$extension = strtolower((string)$file['file_extension']);
 try {
     $realPath = FileStream::resolvePath($file);
     $fileSize = FileStream::plainSize($file, $realPath);
@@ -48,51 +47,7 @@ try {
     render_error_page(404);
 }
 
-$start = 0;
-$end = max(0, $fileSize - 1);
-$rangeHeader = trim((string)($_SERVER['HTTP_RANGE'] ?? ''));
-if ($rangeHeader !== '') {
-    if (!preg_match('/^bytes=(\\d*)-(\\d*)$/D', $rangeHeader, $matches)
-        || ($matches[1] === '' && $matches[2] === '')) {
-        http_response_code(416);
-        header('Content-Range: bytes */' . $fileSize);
-        exit;
-    }
-    if ($matches[1] === '') {
-        $suffixLength = (int)$matches[2];
-        if ($suffixLength <= 0 || $fileSize === 0) {
-            http_response_code(416);
-            header('Content-Range: bytes */' . $fileSize);
-            exit;
-        }
-        $start = max(0, $fileSize - $suffixLength);
-        $end = $fileSize - 1;
-    } else {
-        $start = (int)$matches[1];
-        $end = $matches[2] === '' ? $fileSize - 1 : min((int)$matches[2], $fileSize - 1);
-    }
-    if ($fileSize === 0 || $start >= $fileSize || $end < $start) {
-        http_response_code(416);
-        header('Content-Range: bytes */' . $fileSize);
-        exit;
-    }
-    $status = 206;
-    http_response_code($status);
-    header('Content-Range: bytes ' . $start . '-' . $end . '/' . $fileSize);
-}
-
-$length = $fileSize === 0 ? 0 : $end - $start + 1;
+$range = HttpByteRange::fromRequest($fileSize);
 FileDownloadHeaders::send((string)($file['original_name'] ?? basename($realPath)));
-header('Content-Length: ' . $length);
-header('Accept-Ranges: bytes');
-
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
-try {
-    $output = fopen('php://output', 'wb');
-    if ($output === false) throw new RuntimeException('Sortie HTTP inaccessible.');
-    FileStream::streamRange($file, $realPath, $start, $end, $output);
-    fclose($output);
-} catch (Throwable $e) {
-    error_log('CloudDrop encrypted download failed: ' . $e->getMessage());
-}
+FileStream::send($file, $realPath, $range);
 exit;
