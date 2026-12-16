@@ -69,6 +69,7 @@ $shareDownloadUrl = $elevatedDownload
     : '/php/actions.php?share=' . rawurlencode($token);
 $downloadLimitReached = !$expired && $share['download_limit'] !== null
     && (int)$share['download_count'] >= (int)$share['download_limit'];
+if ($shareUnlocked && !$downloadLimitReached) ShareAccess::markNoticeDisplayed($share);
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -104,6 +105,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     <p>Entrez le mot de passe communiqué par la personne qui a partagé ce fichier.</p>
                 </div>
                 <?php if ($unlockError): ?><div class="alert-modern alert-danger-modern"><?= Ui::escape($unlockError) ?></div><?php endif; ?>
+                <p class="collection-notice">Pour protéger ce lien, CloudDrop enregistre les échecs de mot de passe avec votre adresse IP pendant 24 heures avant purge. <a href="/legal.php?page=confidentialite">Confidentialité</a></p>
                 <form method="POST" action="/php/share.php?token=<?= rawurlencode($token) ?>">
                     <?= Auth::csrfField() ?>
                     <input type="hidden" name="action" value="unlock_share">
@@ -127,6 +129,9 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     </div>
                 </div>
 
+                <?php if (!$downloadLimitReached): ?>
+                    <p class="collection-notice">Si vous ouvrez l’aperçu ou téléchargez ce fichier, le propriétaire du lien pourra voir votre adresse IP, les informations de votre navigateur, la date et le type d’accès pendant 180 jours au maximum. <a href="/legal.php?page=confidentialite#partages">Pourquoi et comment exercer vos droits</a></p>
+                <?php endif; ?>
                 <div class="share-expiry-badge">
                     <i class="bi bi-hourglass-split"></i>
                     <span>Expire le <?= Ui::formatDate($share['expires_at'], 'd/m/Y à H:i') ?></span>
@@ -156,21 +161,24 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     <details class="share-link-preview mt-3">
                         <summary><i class="bi bi-eye" aria-hidden="true"></i> Afficher l’aperçu</summary>
                         <div class="share-link-preview-content">
-                            <?php if ($previewIsImage): ?>
-                                <img src="<?= $previewUrl ?>" alt="<?= Ui::escape($share['original_name']) ?>">
-                            <?php elseif ($previewIsVideo): ?>
-                                <video controls preload="metadata"><source src="<?= $previewUrl ?>">Votre navigateur ne supporte pas la vidéo.</video>
-                            <?php elseif ($previewIsAudio): ?>
-                                <audio controls preload="metadata" src="<?= $previewUrl ?>">Votre navigateur ne supporte pas l’audio.</audio>
-                            <?php else: ?>
-                                <iframe title="Aperçu du fichier partagé" src="<?= $previewUrl ?>" loading="lazy" referrerpolicy="no-referrer"></iframe>
-                            <?php endif; ?>
+                            <template>
+                                <?php if ($previewIsImage): ?>
+                                    <img src="<?= $previewUrl ?>" alt="<?= Ui::escape($share['original_name']) ?>">
+                                <?php elseif ($previewIsVideo): ?>
+                                    <video controls preload="metadata"><source src="<?= $previewUrl ?>">Votre navigateur ne supporte pas la vidéo.</video>
+                                <?php elseif ($previewIsAudio): ?>
+                                    <audio controls preload="metadata" src="<?= $previewUrl ?>">Votre navigateur ne supporte pas l’audio.</audio>
+                                <?php else: ?>
+                                    <iframe title="Aperçu du fichier partagé" src="<?= $previewUrl ?>" loading="lazy" referrerpolicy="no-referrer"></iframe>
+                                <?php endif; ?>
+                            </template>
                         </div>
                     </details>
                 <?php endif; ?>
             <?php endif; ?>
 
             <div class="share-footer">
+                <p><a href="/legal.php#signalement">Signaler un contenu illicite</a></p>
                 <p>Propulsé par <a href="/" style="color:var(--primary);text-decoration:none;font-weight:500;">CloudDrop</a></p>
             </div>
         </div>
@@ -179,6 +187,10 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
 
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script<?= Ui::cspNonceAttribute() ?>>
+document.querySelector('.share-link-preview')?.addEventListener('toggle', function () {
+    const template = this.querySelector('template');
+    if (this.open && template) template.replaceWith(template.content);
+});
 document.querySelectorAll('.countdown').forEach(function(el) {
     const expires = new Date(el.dataset.expires.replace(' ', 'T') + 'Z').getTime();
     function update() {

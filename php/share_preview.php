@@ -20,6 +20,7 @@ if (!ShareAccess::allowed($share) || ($share['download_limit'] !== null
     render_error_page(403);
 }
 
+ShareAccess::requireNotice($share);
 $extension = strtolower((string)$share['file_extension']);
 $mime = UploadPolicy::previewMime($extension, (string)($share['mime_type'] ?? ''));
 if ($mime === null) render_error_page(403);

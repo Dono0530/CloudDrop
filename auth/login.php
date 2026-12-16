@@ -80,6 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
             <?php endif; ?>
 
+            <p class="collection-notice">CloudDrop utilise vos identifiants pour gérer votre accès et Cloudflare Turnstile pour prévenir les abus. La connexion Google est facultative. Consultez les <a href="/legal.php?page=cgu">CGU</a> et la <a href="/legal.php?page=confidentialite">politique de confidentialité</a> avant de continuer.</p>
             <form method="POST" autocomplete="off">
                 <?= Auth::csrfField() ?>
 

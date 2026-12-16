@@ -138,7 +138,7 @@ class SiteControl {
                 $banMessage = self::formatBanMessage($ban);
                 $_SESSION = ['ban_notice' => $banMessage, CSRF_TOKEN_NAME => bin2hex(random_bytes(32))];
                 if (session_status() === PHP_SESSION_ACTIVE) session_regenerate_id(true);
-                if (!in_array($path, ['/auth/login.php', '/auth/logout.php'], true)) {
+                if (!in_array($path, ['/auth/login.php', '/auth/logout.php', '/legal.php'], true)) {
                     self::deny(403, $banMessage);
                 }
             }

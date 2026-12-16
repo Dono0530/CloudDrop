@@ -30,6 +30,7 @@ if (isset($_GET['share'])) {
         render_error_page(403);
     }
 
+    ShareAccess::requireNotice($share);
     $isOwner = Auth::isLoggedIn() && (int)$file['user_id'] === (int)$_SESSION['user_id'];
     $confirmation = is_string($_GET['confirm'] ?? null) ? $_GET['confirm'] : '';
     if (($file['risk_level'] ?? 'normal') === 'elevated' && !$isOwner

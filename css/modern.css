@@ -4133,3 +4133,6 @@ html body :is(.file-filter-select-option,.folder-picker-option,.admin-autocomple
     html body select.form-control-modern option { padding:.65rem .8rem; border-radius:var(--radius-sm); min-height:40px; white-space:normal; overflow-wrap:anywhere }
     html body select.form-control-modern option:is(:hover,:focus,:checked) { background:var(--primary-bg); color:var(--primary) }
 }
+
+.collection-notice { margin: 1rem 0; font-size: .875rem; line-height: 1.55; color: var(--text-muted); }
+.collection-notice a { color: var(--primary); text-decoration: underline; text-underline-offset: .15em; }

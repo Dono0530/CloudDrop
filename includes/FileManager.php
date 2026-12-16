@@ -866,7 +866,7 @@ class FileManager {
             "SELECT l.access_type, l.accessed_at, l.ip_address, l.user_agent
              FROM share_access_log l
              JOIN shares s ON s.id = l.share_id
-             WHERE s.id = ? AND s.user_id = ?
+             WHERE s.id = ? AND s.user_id = ? AND l.accessed_at >= DATE_SUB(NOW(), INTERVAL 180 DAY)
              ORDER BY l.accessed_at DESC
              LIMIT 20",
             [$shareId, $userId]
