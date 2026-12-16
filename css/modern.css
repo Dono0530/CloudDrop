@@ -3635,3 +3635,17 @@ body .progress-bar-modern { background:linear-gradient(100deg,#3967ee,#17b4c6) }
     .personal-page .table-modern td > div { flex-wrap:wrap }
     .personal-page .table-modern td:last-child .btn-modern { min-width:44px }
 }
+/* Fenêtres de bureau étroites : réserver la largeur aux actions des fichiers. */
+@media(min-width:992px) and (max-width:1199.98px) {
+    body .navbar-drive .nav-link { padding:.55rem .45rem!important }
+    body .navbar-drive .nav-link > :is(i,.site-nav-avatar) { display:none }
+    .cloud-explorer .explorer-layout { grid-template-columns:minmax(0,1fr) }
+    .cloud-explorer .tree-button.ready { display:flex; justify-self:start }
+    .cloud-explorer .tree-button.ready[aria-expanded=false] + aside { display:none }
+    .cloud-explorer .explorer-sidebar { position:static }
+}
+@media(min-width:768px) and (max-width:1199.98px) {
+    .cloud-explorer[data-layout=list] .explorer-table { min-width:0; width:100% }
+    .cloud-explorer[data-layout=list] .explorer-table :is(td,th) { padding-inline:.45rem; white-space:normal; overflow-wrap:anywhere }
+    .cloud-explorer[data-layout=list] .explorer-table td[data-label=Actions] { width:155px }
+}
