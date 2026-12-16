@@ -100,63 +100,76 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                         <div class="hub-panel">
                             <?php if (!$fileDeleted): ?>
                                 <div class="hub-origin">
-                                    <span><?= FileManager::formatBytes((int)$share['file_size']) ?> · Créé le <?= Ui::formatDate($share['created_at'], 'd/m/Y H:i') ?></span>
-                                    <a target="_blank" rel="noopener noreferrer" href="/php/share.php?token=<?= rawurlencode($share['token']) ?>">Ouvrir le lien <i class="bi bi-box-arrow-up-right"></i></a>
+                                    <span><?= FileManager::formatBytes((int)$share['file_size']) ?> · Créé le <?= Ui::formatDate($share['created_at'], 'd/m/Y à H:i') ?></span>
+                                    <a class="btn-modern btn-outline-modern" target="_blank" rel="noopener noreferrer" href="/php/share.php?token=<?= rawurlencode($share['token']) ?>">
+                                        <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Ouvrir le lien
+                                    </a>
                                 </div>
-                                <h3>Échéance <small class="text-muted" data-remaining></small></h3>
-                                <form method="POST" action="/php/actions.php" class="share-expiry-form">
-                                    <?= Auth::csrfField() ?>
-                                    <input type="hidden" name="action" value="update_share_expiry">
-                                    <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
-                                    <div class="share-expiry-picker" data-share-expiry-picker>
-                                        <div class="share-expiry-mode" aria-label="Type de nouvelle expiration">
-                                            <button type="button" data-expiry-mode="preset"><i class="bi bi-lightning-charge"></i> Rapide</button>
-                                            <button type="button" data-expiry-mode="custom"><i class="bi bi-calendar-event"></i> Date précise</button>
+                                <div class="manage-grid">
+                                    <form method="POST" action="/php/actions.php" class="manage-block">
+                                        <?= Auth::csrfField() ?>
+                                        <input type="hidden" name="action" value="update_share_expiry">
+                                        <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
+                                        <h3><i class="bi bi-calendar3"></i> Expiration</h3>
+                                        <p class="manage-note"><?= $isExpired ? 'Ce lien a expiré.' : 'Échéance ' ?><span data-remaining <?= $isExpired ? 'hidden' : '' ?>></span></p>
+                                        <div data-share-expiry-picker>
+                                            <div class="share-expiry-mode" role="group" aria-label="Type de nouvelle expiration">
+                                                <button type="button" data-expiry-mode="preset" aria-pressed="true">Durée</button>
+                                                <button type="button" data-expiry-mode="custom" aria-pressed="false">Date précise</button>
+                                            </div>
+                                            <fieldset data-expiry-panel="preset">
+                                                <legend>À partir de maintenant</legend>
+                                                <div class="manage-choices">
+                                                    <?php foreach ($durations as $hours => $label): ?>
+                                                        <label><input type="radio" name="expiry_hours" value="<?= $hours ?>" required><span><?= Ui::escape($label) ?></span></label>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            </fieldset>
+                                            <div data-expiry-panel="custom" hidden>
+                                                <label for="shareCustomExpiry<?= (int)$share['id'] ?>">Date et heure de fin</label>
+                                                <input id="shareCustomExpiry<?= (int)$share['id'] ?>" type="datetime-local" name="custom_expiry_at" class="form-control-modern" min="<?= $customExpiryMin ?>" max="<?= $customExpiryMax ?>" required disabled>
+                                            </div>
                                         </div>
-                                        <div data-expiry-panel="preset">
-                                            <label class="visually-hidden" for="shareDuration<?= (int)$share['id'] ?>">Nouvelle durée</label>
-                                            <select id="shareDuration<?= (int)$share['id'] ?>" name="expiry_hours" class="form-control-modern">
-                                                <?php foreach ($durations as $hours => $label): ?><option value="<?= $hours ?>"><?= Ui::escape($label) ?></option><?php endforeach; ?>
-                                            </select>
-                                        </div>
-                                        <div data-expiry-panel="custom" hidden>
-                                            <label class="visually-hidden" for="shareCustomExpiry<?= (int)$share['id'] ?>">Date et heure de fin personnalisées</label>
-                                            <div class="share-expiry-date-field"><i class="bi bi-calendar2-week" aria-hidden="true"></i><input id="shareCustomExpiry<?= (int)$share['id'] ?>" type="datetime-local" name="custom_expiry_at" class="form-control-modern" min="<?= $customExpiryMin ?>" max="<?= $customExpiryMax ?>" disabled></div>
-                                        </div>
-                                    </div>
-                                    <button class="btn-modern btn-outline-modern btn-sm" type="submit">Appliquer la durée</button>
-                                </form>
-                                <h3>Protection et téléchargements</h3>
-                                <form method="POST" action="/php/actions.php" class="share-settings-form">
+                                        <button class="btn-modern btn-primary-modern" type="submit"><?= $isExpired ? 'Renouveler le lien' : 'Modifier l’échéance' ?></button>
+                                    </form>
+                                    <form method="POST" action="/php/actions.php" class="manage-block">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="update_share_settings">
                                         <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
-                                        <div>
-                                            <label for="shareLimit<?= (int)$share['id'] ?>">Limite de téléchargements</label>
-                                            <select id="shareLimit<?= (int)$share['id'] ?>" name="download_limit" class="form-control-modern">
-                                                <option value="" <?= $share['download_limit'] === null ? 'selected' : '' ?>>Illimité</option>
-                                                <?php foreach ([1, 5, 10, 25, 50, 100] as $limit): ?><option value="<?= $limit ?>" <?= (int)$share['download_limit'] === $limit ? 'selected' : '' ?>><?= $limit ?></option><?php endforeach; ?>
-                                            </select>
-                                        </div>
+                                        <h3><i class="bi bi-shield-lock"></i> Conditions d’accès</h3>
+                                        <fieldset>
+                                            <legend>Limite de téléchargements</legend>
+                                            <div class="manage-choices limits">
+                                                <label><input type="radio" name="download_limit" value="" <?= $share['download_limit'] === null ? 'checked' : '' ?>><span>Illimité</span></label>
+                                                <?php foreach (SHARE_DOWNLOAD_LIMITS as $limit): ?>
+                                                    <label><input type="radio" name="download_limit" value="<?= (int)$limit ?>" <?= (int)$share['download_limit'] === (int)$limit ? 'checked' : '' ?>><span><?= (int)$limit ?></span></label>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        </fieldset>
                                         <div>
                                             <label for="sharePassword<?= (int)$share['id'] ?>">Mot de passe</label>
-                                            <input id="sharePassword<?= (int)$share['id'] ?>" type="password" name="share_password" class="form-control-modern" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Nouveau mot de passe">
+                                            <input id="sharePassword<?= (int)$share['id'] ?>" type="password" name="share_password" class="form-control-modern" minlength="8" maxlength="128" autocomplete="new-password" placeholder="<?= $share['password_protected'] ? 'Laisser vide pour le conserver' : 'Facultatif · 8 caractères minimum' ?>">
+                                            <?php if ($share['password_protected']): ?>
+                                                <label class="manage-remove"><input type="checkbox" name="remove_password" value="1"> Retirer le mot de passe actuel</label>
+                                            <?php endif; ?>
                                         </div>
-                                        <?php if (!empty($share['password_protected'])): ?><label class="share-remove-password"><input type="checkbox" name="remove_password" value="1"> Retirer le mot de passe actuel</label><?php endif; ?>
-                                        <button type="submit" class="btn-modern btn-outline-modern btn-sm">Enregistrer</button>
+                                        <button type="submit" class="btn-modern btn-primary-modern">Enregistrer les accès</button>
                                     </form>
-                                <?php endif; ?>
+                                </div>
+                            <?php endif; ?>
+                            <details class="manage-history">
+                                <summary><i class="bi bi-clock-history"></i> Derniers accès <i class="bi bi-chevron-down"></i></summary>
                                 <div class="share-history">
-                                    <h3><i class="bi bi-clock-history" aria-hidden="true"></i> Derniers accès</h3>
                                     <?php $accessLogs = $fm->getShareAccessLogs((int)$share['id'], $userId); ?>
                                     <?php if (empty($accessLogs)): ?><p>Aucun accès enregistré.</p>
                                     <?php else: ?><ul><?php foreach ($accessLogs as $access): ?><li title="<?= Ui::escape($access['user_agent'] ?? '') ?>"><strong><?= ($access['access_type'] ?? 'download') === 'preview' ? 'Aperçu' : 'Téléchargement' ?></strong><span><?= Ui::formatDate($access['accessed_at'], 'd/m/Y H:i:s') ?> · <?= Ui::escape(clouddrop_display_ip((string)$access['ip_address'])) ?></span></li><?php endforeach; ?></ul><?php endif; ?>
                                 </div>
+                            </details>
                             <form method="POST" action="/php/actions.php" data-confirm="Révoquer ce lien de partage ?" data-confirm-title="Révoquer le lien" data-confirm-tone="danger" data-confirm-button="Révoquer">
                                 <?= Auth::csrfField() ?>
                                 <input type="hidden" name="action" value="delete_share">
                                 <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
-                                <button class="btn-modern btn-ghost btn-sm text-danger" type="submit"><i class="bi bi-trash3"></i> Révoquer</button>
+                                <button class="btn-modern manage-revoke" type="submit"><i class="bi bi-trash3"></i> Révoquer le lien</button>
                             </form>
                         </div>
                     </details>

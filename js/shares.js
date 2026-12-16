@@ -60,3 +60,10 @@
         });
     });
 })();
+
+document.querySelectorAll('.manage-remove input').forEach(checkbox => {
+    const password = checkbox.form.querySelector('input[type="password"]');
+    const sync = () => { password.disabled = checkbox.checked; };
+    checkbox.addEventListener('change', sync);
+    sync();
+});
