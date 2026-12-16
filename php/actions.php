@@ -277,7 +277,7 @@ switch ($action) {
             $fm->leaveFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Dossier retiré de vos partages.');
         } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
-        header('Location: /php/shares.php'); exit;
+        header('Location: /php/shares.php?view=folders'); exit;
 
     case 'delete_folder':
         try {

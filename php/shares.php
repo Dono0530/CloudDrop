@@ -9,13 +9,8 @@ $userId = (int)$_SESSION['user_id'];
 $shares = $fm->getUserShares($userId);
 $folderShares = $fm->getFolderSharesForUser($userId);
 $flashMarkup = Ui::renderFlashMessages();
-$activeShareCount = 0;
-foreach ($shares as $share) {
-    $fileDeleted = !empty($share['file_deleted_at']) || empty($share['original_name']);
-    $expiresAt = Ui::timestamp($share['expires_at']) ?? 0;
-    if (!$fileDeleted && $expiresAt > time()) $activeShareCount++;
-}
-$inactiveShareCount = count($shares) - $activeShareCount;
+$showFolders = ($_GET['view'] ?? '') === 'folders';
+$hasRows = !empty($showFolders ? $folderShares : $shares);
 $durations = [1 => '1 heure', 24 => '24 heures', 168 => '7 jours', 720 => '30 jours'];
 $customExpiryMin = date('Y-m-d\\TH:i', time() + 360);
 $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600));
@@ -26,47 +21,44 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <?= Ui::themeBootstrap() ?>
-    <title>Mes liens de partage - CloudDrop</title>
+    <title>Partages - CloudDrop</title>
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/assets/vendor/bootstrap-icons/bootstrap-icons.min.css') ?>">
     <link rel="stylesheet" href="<?= Ui::asset('/css/modern.css') ?>">
 </head>
 <body>
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
-<main class="container-fluid px-3 px-lg-4 py-4 shares-page">
+<main class="container-fluid px-3 px-lg-4 py-4 shares-page share-hub">
     <?= $flashMarkup ?>
 
-    <header class="shares-hero fade-in">
-        <div class="shares-hero-copy">
-            <span class="shares-eyebrow"><i class="bi bi-shield-lock" aria-hidden="true"></i> Contrôle des accès</span>
-            <h1>Liens et partages</h1>
-            <p>Retrouvez vos liens de fichiers, ajustez leurs protections et gérez les accès aux dossiers.</p>
-        </div>
-        <a href="/php/download.php" class="btn-modern btn-primary-modern"><i class="bi bi-folder2-open" aria-hidden="true"></i> <span>Mes fichiers</span></a>
+
+    <header class="shares-hero">
+        <h1>Partages</h1>
+        <a href="/php/download.php" class="btn-modern btn-primary-modern"><i class="bi bi-folder2-open"></i> Mes fichiers</a>
     </header>
-
-    <section class="shares-overview" aria-label="Résumé des partages">
-        <article class="shares-overview-card is-active">
-            <span class="shares-overview-icon"><i class="bi bi-link-45deg" aria-hidden="true"></i></span>
-            <div><span>Liens actifs</span><strong><?= $activeShareCount ?></strong><small>Fichiers accessibles par lien</small></div>
-        </article>
-        <article class="shares-overview-card">
-            <span class="shares-overview-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span>
-            <div><span>Expirés ou indisponibles</span><strong><?= $inactiveShareCount ?></strong><small>Liens à révoquer ou renouveler</small></div>
-        </article>
-        <article class="shares-overview-card">
-            <span class="shares-overview-icon"><i class="bi bi-people" aria-hidden="true"></i></span>
-            <div><span>Accès aux dossiers</span><strong><?= count($folderShares) ?></strong><small>Partages nominatifs reçus ou envoyés</small></div>
-        </article>
-    </section>
-
-    <nav class="jump-links" aria-label="Accès rapides aux partages"><a href="#file-shares-title"><i class="bi bi-link-45deg"></i> Liens publics</a><a href="#folder-shares-title"><i class="bi bi-people"></i> Accès aux dossiers</a></nav>
-    <section class="shares-section" aria-labelledby="file-shares-title">
-        <div class="shares-section-heading">
-            <div><span class="shares-section-kicker">LIENS PUBLICS</span><h2 id="file-shares-title">Liens de fichiers</h2><p>Copiez, prolongez ou révoquez l’accès à un fichier.</p></div>
-            <span class="shares-section-count"><?= count($shares) ?> lien<?= count($shares) === 1 ? '' : 's' ?></span>
+    <nav class="hub-tabs" aria-label="Types de partage">
+        <a href="?view=links" <?= !$showFolders ? 'aria-current="page"' : '' ?>><i class="bi bi-link-45deg"></i> Liens <span><?= count($shares) ?></span></a>
+        <a href="?view=folders" <?= $showFolders ? 'aria-current="page"' : '' ?>><i class="bi bi-folder2"></i> Dossiers <span><?= count($folderShares) ?></span></a>
+    </nav>
+    <?php if ($hasRows): ?>
+        <div class="hub-tools" hidden>
+            <label><i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" id="shareQuery" aria-label="Rechercher un partage" placeholder="<?= $showFolders ? 'Dossier ou personne…' : 'Rechercher un fichier…' ?>">
+            </label>
+            <select id="shareFilter" class="form-control-modern" aria-label="Filtrer les partages">
+                <?php if ($showFolders): ?>
+                    <option value="">Tous les accès</option><option value="sent">Accès accordés</option><option value="received">Accès reçus</option>
+                <?php else: ?>
+                    <option value="">Tous les liens</option><option value="active">Actifs</option><option value="expired">Expirés</option><option value="limited">Limite atteinte</option><option value="deleted">Indisponibles</option>
+                <?php endif; ?>
+            </select>
         </div>
+        <div class="hub-results" role="status" hidden></div>
+        <button type="button" class="btn-modern btn-outline-modern" id="clearShares" hidden>Effacer les filtres</button>
+    <?php endif; ?>
 
+    <?php if (!$showFolders): ?>
+    <section aria-label="Liens de fichiers">
     <?php if (empty($shares)): ?>
         <div class="shares-empty">
             <span class="shares-empty-icon"><i class="bi bi-link-45deg" aria-hidden="true"></i></span>
@@ -81,32 +73,37 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                     $fileDeleted = !empty($share['file_deleted_at']) || empty($share['original_name']);
                     $expiresAt = Ui::timestamp($share['expires_at']) ?? 0;
                     $isExpired = $expiresAt <= time();
+                    $limited = $share['download_limit'] !== null && (int)$share['download_count'] >= (int)$share['download_limit'];
+                    $status = $fileDeleted ? 'deleted' : ($isExpired ? 'expired' : ($limited ? 'limited' : 'active'));
+                    $labels = ['active' => 'Actif', 'limited' => 'Limite atteinte', 'expired' => 'Expiré', 'deleted' => 'Indisponible'];
                 ?>
-                <article class="card-modern share-management-card <?= $fileDeleted ? 'share-management-unavailable' : '' ?>">
-                    <div class="card-body-modern">
-                        <header class="share-management-header">
-                            <div class="share-management-file">
-                                <span class="share-management-icon" aria-hidden="true"><?= FileManager::getFileIcon($share['file_extension'] ?? '') ?></span>
-                                <div>
-                                    <h2><?= Ui::escape($fileDeleted ? 'Fichier supprimé' : $share['original_name']) ?></h2>
-                                    <p><?= $fileDeleted ? 'Ce lien ne donne plus accès à un fichier.' : FileManager::formatBytes((int)$share['file_size']) . ' · Créé le ' . Ui::formatDate($share['created_at'], 'd/m/Y H:i') ?></p>
-                                </div>
+                <article class="hub-link" data-share-row data-status="<?= $status ?>" data-end="<?= $expiresAt ?>">
+                    <div class="hub-line">
+                        <span class="share-management-icon" aria-hidden="true"><?= FileManager::getFileIcon($share['file_extension'] ?? '') ?></span>
+                        <div class="hub-name">
+                            <h2 data-search-name><?= Ui::escape($fileDeleted ? 'Fichier supprimé' : $share['original_name']) ?></h2>
+                            <div class="hub-meta">
+                                <span class="hub-state"><?= $labels[$status] ?></span>
+                                <?php if (!$fileDeleted): ?>
+                                    <span><?= $isExpired ? 'Expiré le' : 'Expire le' ?> <?= Ui::formatDate($share['expires_at'], 'd/m/Y à H:i') ?></span>
+                                    <?php if ($share['password_protected']): ?><span><i class="bi bi-lock"></i> Protégé</span><?php endif; ?>
+                                <?php endif; ?>
                             </div>
-                            <span class="badge-modern <?= $fileDeleted || $isExpired ? 'badge-danger' : 'badge-success' ?>">
-                                <?= $fileDeleted ? 'Indisponible' : ($isExpired ? 'Expiré' : 'Actif') ?>
-                            </span>
-                        </header>
-
-                        <div class="share-management-summary">
-                            <div><span>Temps restant</span><strong class="share-countdown" data-expires="<?= $expiresAt ?>"><?= $isExpired ? 'Expiré' : 'Calcul…' ?></strong><small>Échéance : <?= Ui::formatDate($share['expires_at'], 'd/m/Y H:i') ?></small></div>
-                            <div><span>Téléchargements</span><strong><?= (int)$share['download_count'] ?></strong><small><?= $share['download_limit'] === null ? 'Aucune limite' : 'Limite : ' . (int)$share['download_limit'] ?></small></div>
-                            <div><span>Protection</span><strong><?= !empty($share['password_protected']) ? 'Mot de passe' : 'Aucune' ?></strong><small><?= !empty($share['password_protected']) ? 'Accès protégé' : 'Accès par lien' ?></small></div>
                         </div>
-
-                        <div class="share-management-actions">
+                        <span class="hub-count"><i class="bi bi-download"></i> <?= (int)$share['download_count'] ?><?= $share['download_limit'] !== null ? ' / ' . (int)$share['download_limit'] : '' ?> <span class="visually-hidden">téléchargements</span></span>
+                        <?php if ($status === 'active'): ?>
+                            <button type="button" class="btn-modern btn-primary-modern btn-sm" data-copy-share-token data-token="<?= Ui::escape($share['token']) ?>"><i class="bi bi-clipboard"></i><span aria-live="polite">Copier le lien</span></button>
+                        <?php endif; ?>
+                    </div>
+                    <details class="hub-options" name="link-options">
+                        <summary><i class="bi bi-sliders2"></i> Gérer<span class="visually-hidden"> — Réglages et historique</span><i class="bi bi-chevron-down"></i></summary>
+                        <div class="hub-panel">
                             <?php if (!$fileDeleted): ?>
-                                <a href="/php/share.php?token=<?= rawurlencode($share['token']) ?>" class="btn-modern btn-outline-modern btn-sm" target="_blank" rel="noopener noreferrer"><i class="bi bi-box-arrow-up-right"></i> Ouvrir</a>
-                                <button type="button" class="btn-modern btn-primary-modern btn-sm" data-copy-share-token data-token="<?= Ui::escape($share['token']) ?>"><i class="bi bi-clipboard"></i><span>Copier le lien</span></button>
+                                <div class="hub-origin">
+                                    <span><?= FileManager::formatBytes((int)$share['file_size']) ?> · Créé le <?= Ui::formatDate($share['created_at'], 'd/m/Y H:i') ?></span>
+                                    <a target="_blank" rel="noopener noreferrer" href="/php/share.php?token=<?= rawurlencode($share['token']) ?>">Ouvrir le lien <i class="bi bi-box-arrow-up-right"></i></a>
+                                </div>
+                                <h3>Échéance <small class="text-muted" data-remaining></small></h3>
                                 <form method="POST" action="/php/actions.php" class="share-expiry-form">
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="update_share_expiry">
@@ -127,22 +124,10 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                             <div class="share-expiry-date-field"><i class="bi bi-calendar2-week" aria-hidden="true"></i><input id="shareCustomExpiry<?= (int)$share['id'] ?>" type="datetime-local" name="custom_expiry_at" class="form-control-modern" min="<?= $customExpiryMin ?>" max="<?= $customExpiryMax ?>" disabled></div>
                                         </div>
                                     </div>
-                                    <button class="btn-modern btn-outline-modern btn-sm" type="submit">Modifier durée</button>
+                                    <button class="btn-modern btn-outline-modern btn-sm" type="submit">Appliquer la durée</button>
                                 </form>
-                            <?php endif; ?>
-                            <form method="POST" action="/php/actions.php" data-confirm="Révoquer ce lien de partage ?" data-confirm-title="Révoquer le lien" data-confirm-tone="danger" data-confirm-button="Révoquer">
-                                <?= Auth::csrfField() ?>
-                                <input type="hidden" name="action" value="delete_share">
-                                <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
-                                <button class="btn-modern btn-ghost btn-sm text-danger" type="submit"><i class="bi bi-trash3"></i> Révoquer</button>
-                            </form>
-                        </div>
-
-                        <details class="share-management-details">
-                            <summary><i class="bi bi-sliders2" aria-hidden="true"></i> Réglages et historique</summary>
-                            <div class="share-management-details-body">
-                                <?php if (!$fileDeleted): ?>
-                                    <form method="POST" action="/php/actions.php" class="share-settings-form">
+                                <h3>Protection et téléchargements</h3>
+                                <form method="POST" action="/php/actions.php" class="share-settings-form">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="update_share_settings">
                                         <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
@@ -167,20 +152,21 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                     <?php if (empty($accessLogs)): ?><p>Aucun accès enregistré.</p>
                                     <?php else: ?><ul><?php foreach ($accessLogs as $access): ?><li title="<?= Ui::escape($access['user_agent'] ?? '') ?>"><strong><?= ($access['access_type'] ?? 'download') === 'preview' ? 'Aperçu' : 'Téléchargement' ?></strong><span><?= Ui::formatDate($access['accessed_at'], 'd/m/Y H:i:s') ?> · <?= Ui::escape(clouddrop_display_ip((string)$access['ip_address'])) ?></span></li><?php endforeach; ?></ul><?php endif; ?>
                                 </div>
-                            </div>
-                        </details>
-                    </div>
+                            <form method="POST" action="/php/actions.php" data-confirm="Révoquer ce lien de partage ?" data-confirm-title="Révoquer le lien" data-confirm-tone="danger" data-confirm-button="Révoquer">
+                                <?= Auth::csrfField() ?>
+                                <input type="hidden" name="action" value="delete_share">
+                                <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
+                                <button class="btn-modern btn-ghost btn-sm text-danger" type="submit"><i class="bi bi-trash3"></i> Révoquer</button>
+                            </form>
+                        </div>
+                    </details>
                 </article>
             <?php endforeach; ?>
         </section>
-    <?php endif; ?>
+        <?php endif; ?>
     </section>
-
-    <section class="shares-section shares-folder-section" aria-labelledby="folder-shares-title">
-        <div class="shares-section-heading">
-            <div><span class="shares-section-kicker">ACCÈS NOMINATIFS</span><h2 id="folder-shares-title">Dossiers partagés</h2><p>Les personnes listées ici ont un accès direct à un dossier CloudDrop.</p></div>
-            <span class="shares-section-count"><?= count($folderShares) ?> accès</span>
-        </div>
+    <?php else: ?>
+    <section aria-label="Dossiers partagés">
         <?php if (empty($folderShares)): ?>
             <div class="shares-empty shares-empty-compact">
                 <span class="shares-empty-icon"><i class="bi bi-folder2-open" aria-hidden="true"></i></span>
@@ -192,8 +178,8 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
             <div class="shares-folder-list">
                 <?php foreach ($folderShares as $folderShare): ?>
                     <?php $isOwner = (int)$folderShare['owner_id'] === $userId; ?>
-                    <article class="shares-folder-card">
-                        <div class="shares-folder-identity">
+                    <article class="shares-folder-card" data-share-row data-status="<?= $isOwner ? 'sent' : 'received' ?>">
+                        <div class="shares-folder-identity" data-search-name>
                             <span class="shares-folder-icon"><i class="bi bi-folder-fill" aria-hidden="true"></i></span>
                             <div><a href="/php/download.php?folder=<?= (int)$folderShare['folder_id'] ?>"><?= Ui::escape($folderShare['folder_name']) ?></a><small>Partagé <?= $isOwner ? 'avec' : 'par' ?> <?= Ui::escape($isOwner ? $folderShare['recipient_name'] : $folderShare['owner_name']) ?></small></div>
                         </div>
@@ -237,41 +223,11 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
             </div>
         <?php endif; ?>
     </section>
+    <?php endif; ?>
 </main>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
 <script src="<?= Ui::asset('/js/share-expiry.js') ?>" defer></script>
-<script<?= Ui::cspNonceAttribute() ?>>
-function copyShareLink(button) {
-    const url = window.location.origin + '/php/share.php?token=' + encodeURIComponent(button.dataset.token);
-    const original = button.innerHTML;
-    navigator.clipboard.writeText(url).then(() => {
-        button.innerHTML = '<i class="bi bi-check-lg"></i><span>Copié</span>';
-        setTimeout(() => button.innerHTML = original, 1500);
-    }).catch(() => { void window.CloudDropDialogs?.showCopy(url); });
-}
-document.querySelectorAll('[data-copy-share-token]').forEach(button => {
-    button.addEventListener('click', () => copyShareLink(button));
-});
-function updateShareCountdowns() {
-    document.querySelectorAll('.share-countdown').forEach((element) => {
-        const seconds = Number(element.dataset.expires);
-        let remaining = seconds - Math.floor(Date.now() / 1000);
-        if (!Number.isFinite(remaining) || remaining <= 0) {
-            element.textContent = 'Expiré';
-            return;
-        }
-        const days = Math.floor(remaining / 86400);
-        remaining %= 86400;
-        const hours = Math.floor(remaining / 3600);
-        remaining %= 3600;
-        const minutes = Math.floor(remaining / 60);
-        const secs = remaining % 60;
-        element.textContent = (days ? days + ' j ' : '') + hours + ' h ' + minutes + ' min ' + secs + ' s';
-    });
-}
-updateShareCountdowns();
-setInterval(updateShareCountdowns, 1000);
-</script>
+<script<?= Ui::cspNonceAttribute() ?> src="<?= Ui::asset('/js/shares.js') ?>" defer></script>
 <?php require __DIR__ . '/../includes/SiteFooter.php'; ?>
 </body>
 </html>
