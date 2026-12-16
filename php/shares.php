@@ -209,11 +209,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="update_folder_share">
                                     <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">
-                                    <label class="visually-hidden" for="folderPermission<?= (int)$folderShare['id'] ?>">Droits accordés</label>
-                                    <select id="folderPermission<?= (int)$folderShare['id'] ?>" name="permission" class="form-control-modern" aria-label="Droits accordés">
-                                        <option value="read" <?= $folderShare['permission'] === 'read' ? 'selected' : '' ?>>Lecture seule</option>
-                                        <option value="write" <?= $folderShare['permission'] === 'write' ? 'selected' : '' ?>>Lecture et écriture</option>
-                                    </select>
+                                    <?= Ui::permissionChoices($folderShare['permission']) ?>
                                     <button type="submit" class="btn-modern btn-outline-modern btn-sm"><i class="bi bi-check2" aria-hidden="true"></i> Modifier</button>
                                 </form>
                                 <form method="POST" action="/php/actions.php" data-confirm="Révoquer l’accès de ce compte au dossier ?" data-confirm-title="Révoquer l’accès" data-confirm-tone="danger" data-confirm-button="Révoquer">

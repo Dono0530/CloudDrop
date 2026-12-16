@@ -10,7 +10,8 @@ $fm = new FileManager();
 $userId = $_SESSION['user_id'];
 $userStats = $fm->getUserStats($userId);
 $myFiles = $fm->getFiles(['visible_to_user_id' => $userId, 'limit' => 20]);
-$globalStats = $fm->getGlobalStats();
+$storageUsed = (int)$userStats['total_size'];
+$storageQuota = $fm->getUserStorageQuota((int)$userId);
 
 $search = trim($_GET['q'] ?? '');
 $sort = $_GET['sort'] ?? 'date_desc';
@@ -35,45 +36,15 @@ if ($search) {
 
 <main class="container-fluid px-4 py-4 personal-page">
     <?= Ui::renderFlashMessages() ?>
-    <div class="page-header fade-in">
-        <div><h1>Bonjour, <?= Ui::escape($_SESSION['username']) ?></h1>
-        <p>Votre espace personnel</p></div>
+    <header class="desk-heading">
+        <div>
+            <span>Tableau de bord</span>
+            <h1><?= Avatar::render($siteHeaderUser['avatar_filename'] ?? null, (int)$userId, (string)$_SESSION['username'], 'avatar desk-avatar') ?> Bonjour, <?= Ui::escape($_SESSION['username']) ?></h1>
+        </div>
         <a class="btn-modern btn-primary-modern" href="/php/upload.php"><i class="bi bi-cloud-arrow-up"></i> Importer</a>
-    </div>
-
-    <div class="row g-4 mb-4 fade-in fade-in-delay-1">
-        <div class="col-6 col-lg-3">
-            <div class="stat-card stat-primary">
-                <div class="stat-icon"><i class="bi bi-file-earmark-fill"></i></div>
-                <div class="stat-value"><?= $userStats['total_uploads'] ?></div>
-                <div class="stat-label">Mes fichiers</div>
-            </div>
-        </div>
-        <div class="col-6 col-lg-3">
-            <div class="stat-card stat-accent">
-                <div class="stat-icon"><i class="bi bi-hdd-fill"></i></div>
-                <div class="stat-value"><?= FileManager::formatBytes($userStats['total_size']) ?></div>
-                <div class="stat-label">Mon espace</div>
-            </div>
-        </div>
-        <div class="col-6 col-lg-3">
-            <div class="stat-card stat-success">
-                <div class="stat-icon"><i class="bi bi-globe"></i></div>
-                <div class="stat-value"><?= $globalStats['total_files'] ?></div>
-                <div class="stat-label">Total fichiers</div>
-            </div>
-        </div>
-        <div class="col-6 col-lg-3">
-            <div class="stat-card stat-warning">
-                <div class="stat-icon"><i class="bi bi-people-fill"></i></div>
-                <div class="stat-value"><?= $globalStats['total_users'] ?></div>
-                <div class="stat-label">Utilisateurs</div>
-            </div>
-        </div>
-    </div>
-
-    <div class="row g-4 fade-in fade-in-delay-2">
-        <div class="col-lg-8">
+    </header>
+    <div class="desk-layout">
+        <section class="desk-files">
             <div class="card-modern">
                 <div class="card-header-modern">
                     <i class="bi bi-folder2"></i> <?= $search ? 'Résultats' : 'Fichiers récents' ?>
@@ -81,8 +52,8 @@ if ($search) {
                         <form method="GET" class="d-flex gap-2">
                             <div class="search-bar">
                                 <span class="search-icon"><i class="bi bi-search"></i></span>
-                                <input type="text" name="q" class="form-control-modern" style="padding-left:2.5rem;width:200px;"
-                                       placeholder="Rechercher..." value="<?= Ui::escape($search) ?>">
+                                <input type="text" name="q" class="form-control-modern" aria-label="Rechercher dans mes fichiers"
+                                       placeholder="Rechercher un fichier…" value="<?= Ui::escape($search) ?>">
                             </div>
                         </form>
                         <a href="/php/download.php" class="btn-modern btn-outline-modern btn-sm">Tout voir</a>
@@ -144,31 +115,16 @@ if ($search) {
                     <?php endif; ?>
                 </div>
             </div>
-        </div>
-
-        <div class="col-lg-4 activity-column">
-            <div class="card-modern mb-4">
-                <div class="card-header-modern"><i class="bi bi-trophy"></i> Top contributeurs</div>
-                <div class="card-body-modern">
-                    <?php if (empty($globalStats['top_uploaders'])): ?>
-                        <p style="color:var(--text-muted);font-size:0.9rem;">Aucun upload pour le moment.</p>
-                    <?php else: ?>
-                        <?php foreach ($globalStats['top_uploaders'] as $i => $uploader): ?>
-                        <div class="d-flex align-items-center gap-3 mb-3">
-                            <?= Avatar::render($uploader['avatar_filename'] ?? null, (int)($uploader['id'] ?? 0), (string)$uploader['pseudo']) ?>
-                            <div class="flex-grow-1">
-                                <div style="font-weight:500;font-size:0.9rem;"><?= Ui::escape($uploader['pseudo']) ?></div>
-                                <div style="font-size:0.8rem;color:var(--text-muted);">
-                                    <?= $uploader['file_count'] ?> fichier(s) · <?= FileManager::formatBytes($uploader['total_size']) ?>
-                                </div>
-                            </div>
-                            <span class="badge-modern badge-primary">#<?= $i + 1 ?></span>
-                        </div>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </div>
-            </div>
-
+        </section>
+        <aside class="desk-side" aria-label="Résumé du compte">
+            <section class="card-modern desk-usage">
+                <h2><i class="bi bi-hdd"></i> Mon stockage</h2>
+                <strong><?= FileManager::formatBytes($storageUsed) ?></strong> sur <?= FileManager::formatBytes($storageQuota) ?>
+                <progress aria-label="Stockage utilisé" max="<?= $storageQuota ?>" value="<?= min($storageUsed, $storageQuota) ?>"></progress>
+                <p><?= (int)$userStats['total_uploads'] ?> fichier<?= (int)$userStats['total_uploads'] === 1 ? '' : 's' ?> · <?= FileManager::formatBytes(max(0, $storageQuota - $storageUsed)) ?> disponibles</p>
+                <a href="/php/profile.php#storageTitle">Détails du stockage <i class="bi bi-arrow-right"></i></a>
+            </section>
+            <a class="card-modern desk-shares" href="/php/shares.php"><i class="bi bi-link-45deg"></i> Gérer mes partages <i class="bi bi-chevron-right"></i></a>
             <div class="card-modern">
                 <div class="card-header-modern"><i class="bi bi-lightning-charge"></i> Activité récente</div>
                 <div class="card-body-modern">
@@ -178,10 +134,10 @@ if ($search) {
                         <?php foreach ($activity as $act): ?>
                         <div class="activity-item">
                             <div class="activity-dot <?= in_array($act['action'], ['upload', 'delete', 'login', 'logout'], true) ? $act['action'] : 'unknown' ?>"></div>
-                            <div style="flex:1;">
+                            <div class="desk-event">
                                 <div style="font-size:0.85rem;">
                                     <strong><?= Ui::escape($act['pseudo'] ?? 'Inconnu') ?></strong>
-                                    <?php $labels = ['upload' => 'a uploadé', 'delete' => 'a supprimé', 'login' => 's\'est connecté', 'logout' => 's\'est déconnecté']; echo Ui::escape($labels[$act['action']] ?? $act['action']); ?>
+                                    <?php $labels = ['upload' => 'a importé', 'delete' => 'a supprimé', 'login' => 's\'est connecté', 'logout' => 's\'est déconnecté']; echo Ui::escape($labels[$act['action']] ?? $act['action']); ?>
                                 </div>
                                 <?php if ($act['details']): ?>
                                     <div style="font-size:0.78rem;color:var(--text-muted);"><?= Ui::escape($act['details']) ?></div>
@@ -193,7 +149,7 @@ if ($search) {
                     <?php endif; ?>
                 </div>
             </div>
-        </div>
+        </aside>
     </div>
 </main>
 
@@ -271,9 +227,12 @@ function shareFile(id, name, isElevated = false) {
     const maximum = new Date();
     maximum.setFullYear(maximum.getFullYear() + 1);
     customExpiry.max = formatLocalDateTimeInput(maximum);
+    customExpiry.closest('[data-share-expiry-picker]').querySelector('[data-expiry-mode=preset]').click();
     new bootstrap.Modal(document.getElementById('shareModal')).show();
 }
 async function createShare() {
+    const invalidTime = document.querySelector('#shareModal .date-clock input:invalid');
+    if (invalidTime) { invalidTime.reportValidity(); return; }
     if (shareFileIsElevated) {
         const confirmed = await window.CloudDropDialogs.confirm('Ce fichier n’a pas été analysé. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?', {
             title: 'Confirmer le partage',
@@ -288,7 +247,8 @@ async function createShare() {
     fd.append('action', 'create_share');
     fd.append('file_id', shareFileId);
     fd.append('expiry_hours', document.getElementById('shareExpiry').value);
-    fd.append('custom_expiry_at', document.getElementById('shareCustomExpiry').value);
+    const end = document.getElementById('shareCustomExpiry');
+    fd.append('custom_expiry_at', end.disabled ? '' : end.value);
     fd.append('_csrf_token', '<?= $_SESSION[CSRF_TOKEN_NAME] ?? '' ?>');
     const res = await fetch('/php/actions.php', { method: 'POST', body: fd });
     const data = await res.json();

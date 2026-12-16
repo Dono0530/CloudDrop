@@ -431,11 +431,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                         <small class="text-muted">Jusqu’à 10 comptes. La recherche porte sur les pseudos.</small>
                     </div>
                     <div class="form-group-modern">
-                        <label for="folderSharePermission">Droits accordés</label>
-                        <select id="folderSharePermission" name="permission" class="form-control-modern" required>
-                            <option value="read">Lecture seule</option>
-                            <option value="write">Lecture et écriture</option>
-                        </select>
+                        <div id="folderSharePermission"><strong>Droits accordés</strong><?= Ui::permissionChoices() ?></div>
                         <small class="text-muted">Le partage couvre aussi les sous-dossiers.</small>
                     </div>
                 </form>
@@ -643,9 +639,10 @@ function renderExistingFolderShares(shares) {
         const name = document.createElement('strong'); name.textContent = share.recipient_name;
         const permissions = document.createElement('form'); permissions.method = 'POST'; permissions.action = '/php/actions.php'; permissions.className = 'folder-share-permission-form';
         permissions.append(folderShareCsrfField()); appendShareField(permissions, 'action', 'update_folder_share'); appendShareField(permissions, 'share_id', share.id);
-        const select = document.createElement('select'); select.name = 'permission'; select.className = 'form-control-modern'; select.setAttribute('aria-label', 'Droits pour ' + share.recipient_name);
-        for (const [value, label] of [['read', 'Lecture seule'], ['write', 'Lecture et écriture']]) { const option = new Option(label, value); option.selected = share.permission === value; select.add(option); }
-        const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-modern btn-outline-modern btn-sm'; save.textContent = 'Enregistrer'; permissions.append(select, save);
+        const choices = document.querySelector('#folderSharePermission .permission-choices').cloneNode(true);
+        choices.setAttribute('aria-label', 'Droits pour ' + share.recipient_name);
+        choices.querySelectorAll('input').forEach(input => { input.checked = input.value === share.permission; });
+        const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-modern btn-outline-modern btn-sm'; save.textContent = 'Enregistrer'; permissions.append(choices, save);
         const removeForm = document.createElement('form'); removeForm.method = 'POST'; removeForm.action = '/php/actions.php';
         removeForm.dataset.confirm = 'Révoquer l’accès de ' + share.recipient_name + ' ?';
         removeForm.dataset.confirmTitle = 'Révoquer le partage';
@@ -688,7 +685,7 @@ folderShareModal.addEventListener('show.bs.modal', async event => {
     document.getElementById('folderShareId').value = trigger.dataset.folderId;
     document.getElementById('folderShareName').textContent = 'Dossier : ' + trigger.dataset.folderName;
     folderShareRecipient.value = '';
-    document.getElementById('folderSharePermission').value = 'read';
+    document.querySelector('#folderSharePermission input[value=read]').checked = true;
     selectedFolderRecipients.clear(); renderFolderShareChips();
     folderShareExisting.textContent = 'Chargement des accès…';
     try { await lookupFolderShareUsers(''); } catch (error) { folderShareExisting.textContent = error.message; }
@@ -744,9 +741,12 @@ function shareFile(id, name, isElevated = false) {
     const maximum = new Date();
     maximum.setFullYear(maximum.getFullYear() + 1);
     customExpiry.max = formatLocalDateTimeInput(maximum);
+    customExpiry.closest('[data-share-expiry-picker]').querySelector('[data-expiry-mode=preset]').click();
     new bootstrap.Modal(document.getElementById('shareModal')).show();
 }
 async function createShare() {
+    const invalidTime = document.querySelector('#shareModal .date-clock input:invalid');
+    if (invalidTime) { invalidTime.reportValidity(); return; }
     if (shareFileIsElevated) {
         const confirmed = await window.CloudDropDialogs.confirm('Ce fichier n’a pas été analysé. En créant ce lien, tu assumes la responsabilité de sa diffusion. Continuer ?', {
             title: 'Confirmer le partage',
@@ -761,7 +761,8 @@ async function createShare() {
     fd.append('action', 'create_share');
     fd.append('file_id', shareFileId);
     fd.append('expiry_hours', document.getElementById('shareExpiry').value);
-    fd.append('custom_expiry_at', document.getElementById('shareCustomExpiry').value);
+    const end = document.getElementById('shareCustomExpiry');
+    fd.append('custom_expiry_at', end.disabled ? '' : end.value);
     fd.append('share_password', document.getElementById('sharePassword').value);
     fd.append('download_limit', document.getElementById('shareDownloadLimit').value);
     fd.append('_csrf_token', '<?= $_SESSION[CSRF_TOKEN_NAME] ?? '' ?>');

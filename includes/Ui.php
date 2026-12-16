@@ -9,6 +9,17 @@ final class Ui
         return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    public static function permissionChoices(string $current = 'read'): string
+    {
+        $choices = '<div class="permission-choices" role="group" aria-label="Droits accordés">';
+        foreach (['read' => ['eye', 'Lecture seule'], 'write' => ['pencil-square', 'Lecture et écriture']] as $value => [$icon, $label]) {
+            $choices .= '<label><input type="radio" name="permission" required value="' . $value . '"'
+                . ($value === $current ? ' checked' : '') . '><span><i class="bi bi-' . $icon
+                . '" aria-hidden="true"></i>' . $label . '</span></label>';
+        }
+        return $choices . '</div>';
+    }
+
     public static function cspNonceAttribute(): string
     {
         return defined('CSP_NONCE') ? ' nonce="' . self::escape(CSP_NONCE) . '"' : '';
@@ -28,7 +39,7 @@ final class Ui
     /** Applique le thème mémorisé avant le premier rendu pour éviter le flash blanc. */
     public static function themeBootstrap(): string
     {
-        return '<link rel="icon" href="' . self::asset('/assets/drop.svg') . '"><meta name="color-scheme" content="light dark">'
+        return '<link rel="icon" href="' . self::asset('/assets/cloud-mark.svg') . '"><meta name="color-scheme" content="light dark">'
             . '<script' . self::cspNonceAttribute() . '>(function(){try{var t=localStorage.getItem("theme");'
             . 'if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))'
             . '{document.documentElement.setAttribute("data-theme","dark");}}catch(e){}})();</script>';

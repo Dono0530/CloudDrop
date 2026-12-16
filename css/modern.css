@@ -3388,7 +3388,7 @@ html body .navbar-drive {
 body .navbar-drive .navbar-brand { color:var(--text)!important; gap:.65rem }
 .navbar-brand .bi-cloud-fill,.auth-card .auth-header .auth-logo,.share-header .share-logo {
     display:inline-block; width:36px; height:36px;
-    background:url(/assets/drop.svg) center/contain no-repeat;
+    background:url(/assets/cloud-mark.svg) center/contain no-repeat;
     filter:drop-shadow(0 5px 7px #3156db28);
 }
 .auth-card .auth-header .auth-logo,.share-header .share-logo { width:56px; height:56px }
@@ -3949,4 +3949,114 @@ body .share-hub { --edge:1px solid var(--border); container-type:inline-size }
 @media (forced-colors:active) {
     .manage-remove input { appearance:auto }
     .manage-choices input:checked + span { outline:2px solid Highlight }
+}
+
+/* Identité et erreurs */
+body .navbar-drive .navbar-brand { letter-spacing:-.045em; font-weight:750 }
+body .navbar-brand .bi-cloud-fill { width:40px; height:40px; filter:drop-shadow(0 3px 6px #485aff25) }
+.error-stage { display:grid; place-items:center; padding:clamp(1rem,4vw,4rem) }
+.error-sheet {
+    width:min(100%,850px); display:grid; grid-template-columns:38% 1fr; align-items:center;
+    padding:clamp(1.5rem,4vw,3.8rem); gap:clamp(1.5rem,4vw,3.6rem);
+    background:var(--glass); border:1px solid var(--rim); border-radius:28px; box-shadow:var(--shadow-lg);
+}
+.error-art { display:grid; place-items:center; aspect-ratio:1; background:radial-gradient(closest-side,var(--primary-bg),transparent); position:relative }
+.error-folder { width:80%; aspect-ratio:64/52; background:url(/assets/folder.svg) center/contain no-repeat; transform:rotate(-9deg); filter:drop-shadow(0 20px 16px #2c52af40) }
+.error-folder i { position:absolute; right:-8%; bottom:-14%; width:49%; aspect-ratio:1; display:grid; place-items:center; transform:rotate(9deg); font-size:clamp(1.6rem,4vw,3rem); color:var(--primary); background:var(--glass); border:2px solid var(--rim); border-radius:50%; backdrop-filter:blur(12px); box-shadow:var(--shadow) }
+.error-code { display:inline-block; padding:.35rem .8rem; font-weight:650; color:var(--primary); border-radius:99px; background:var(--primary-bg) }
+.error-copy h1 { font-size:clamp(1.65rem,3vw,2.4rem); margin:1rem 0 .65rem; font-weight:740 }
+.error-copy p { color:var(--text-muted); margin-bottom:1.55rem }
+.error-actions { display:flex; flex-wrap:wrap; gap:.6rem }
+.error-actions a { min-height:44px }
+@media(max-width:760px) {
+    .error-sheet { grid-template-columns:1fr; text-align:center; gap:1.3rem }
+    .error-art { width:145px; margin:auto }
+    .error-actions a { width:100% }
+}
+/* Tableau de bord personnel */
+.desk-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem; margin-bottom:1.6rem }
+.desk-heading > div > span { color:var(--text-muted); font-weight:600; font-size:.86rem }
+.desk-heading h1 { display:flex; align-items:center; gap:.75rem; font-size:clamp(1.45rem,2.3vw,2rem); margin:.6rem 0 0; overflow-wrap:anywhere; font-weight:720 }
+.desk-heading .desk-avatar { width:42px; height:42px; flex:none; font-size:.95rem; object-fit:cover }
+.desk-layout { display:grid; grid-template-columns:minmax(0,1fr) clamp(285px,24vw,355px); align-items:start; gap:1.3rem }
+.desk-side { display:grid; min-width:0; gap:1rem }
+.desk-usage { padding:1.25rem; font-size:.86rem; color:var(--text-muted) }
+.desk-usage h2 { font-size:1rem; color:var(--text); margin:0 0 1.15rem; display:flex; align-items:center; gap:.55rem; font-weight:650 }
+.desk-usage strong { color:var(--text); font-size:1.65rem; letter-spacing:-.045em }
+.desk-usage progress { width:100%; height:.55rem; border-radius:1rem; overflow:hidden; display:block; margin:.6rem 0; border:0 }
+.desk-usage progress::-webkit-progress-bar { background:var(--light-3) }
+.desk-usage progress::-webkit-progress-value { background:linear-gradient(100deg,#4278fa,#9562f7) }
+.desk-usage a,.desk-shares { color:var(--primary); text-decoration:none; font-weight:600 }
+.desk-shares { display:flex; align-items:center; gap:.6rem; padding:1rem 1.25rem; font-size:.93rem }
+.desk-shares i:last-child { margin-left:auto }
+.desk-event { flex:1; min-width:0 }
+.desk-files { min-width:0 }
+.desk-files .card-header-modern { gap:.7rem; align-items:center }
+.desk-files .card-header-modern > div { align-items:center; flex-wrap:wrap }
+.desk-files .search-bar input { padding-left:2.55rem!important; width:min(15rem,100%) }
+.desk-files .table-modern td { vertical-align:middle }
+.desk-files .table-modern td:first-child { width:46% }
+.desk-files .table-modern td:last-child .btn-modern { padding:.48rem .6rem }
+@media(max-width:1250px) {
+    .desk-layout { grid-template-columns:minmax(0,1fr) }
+    .desk-side { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start }
+    .desk-side > div { grid-column:2; grid-row:1/3 }
+}
+@media(max-width:720px) {
+    .desk-side { display:flex; flex-direction:column; align-items:stretch }
+    .desk-files .table-modern td:first-child { width:100% }
+    .desk-files .card-header-modern > div,.desk-files .card-header-modern form,.desk-files .search-bar { width:100%; min-width:0 }
+    .desk-files .search-bar input { width:100% }
+    .desk-heading > a { flex:1 }
+}
+/* Confirmer une action destructive */
+html body .app-dialog.is-danger .app-dialog-confirm,
+html body .btn-modern.btn-danger-modern,
+html body .modal .btn-danger {
+    color:#fff; background:#ad1834; border-color:#ad1834; font-weight:650;
+    box-shadow:inset 0 1px #ffffff20; text-shadow:none; min-height:44px;
+}
+html body .app-dialog.is-danger .app-dialog-confirm:hover,
+html body .btn-modern.btn-danger-modern:hover,
+html body .modal .btn-danger:hover { background:#88132b; border-color:#88132b; color:white }
+html body .modal .text-danger { color:light-dark(#a21632,#ffafbb)!important }
+/* Droits sur les dossiers */
+.permission-choices { display:grid; grid-template-columns:1fr 1.35fr; gap:5px; background:var(--light-3); padding:4px; border-radius:13px; max-width:100%; min-width:0 }
+#folderSharePermission .permission-choices { margin:.5rem 0 }
+body .permission-choices label { display:grid; position:relative; margin:0; min-width:0; cursor:pointer }
+.permission-choices input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+.permission-choices span { display:flex; align-items:center; justify-content:center; text-align:center; gap:.45rem; color:var(--text-muted); font-size:.84rem; font-weight:600; padding:.4rem .65rem; border-radius:10px; min-height:44px; line-height:1.25 }
+.permission-choices input:checked + span { background:var(--light); color:var(--primary); box-shadow:var(--shadow),inset 0 0 0 1px var(--primary) }
+.permission-choices input:focus-visible + span { outline:3px solid var(--primary); outline-offset:1px }
+body .folder-share-row { grid-template-columns:minmax(0,1fr) auto; gap:.65rem }
+.folder-share-row > strong { grid-column:1/-1; overflow-wrap:anywhere }
+body .folder-share-permission-form,body .shares-folder-permission-form { display:flex; flex-wrap:wrap; gap:.5rem; min-width:0; align-items:center }
+body .folder-share-permission-form .permission-choices { width:100% }
+@media(max-width:600px) {
+    body .folder-share-row { grid-template-columns:minmax(0,1fr) }
+    .permission-choices span { flex-direction:column; padding:.45rem .25rem }
+}
+/* Choix de la date et de l’heure */
+[data-expiry-panel] [hidden] { display:none!important }
+body .share-expiry-mode button.is-active { color:var(--primary); background:var(--light); box-shadow:var(--shadow) }
+.expiry-calendar { padding:.65rem; background:var(--light); border:1px solid var(--border); border-radius:15px; color:var(--text); margin:.45rem 0; width:100%; min-width:0 }
+.date-nav,.date-clock { display:flex; align-items:center; justify-content:space-between; gap:.3rem }
+.date-nav strong { font-size:.94rem; text-transform:capitalize }
+.date-week,.date-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; text-align:center }
+.date-week { font-size:.76rem; color:var(--text-muted); font-weight:600; margin:.55rem 0 .25rem }
+.expiry-calendar button { border:0; background:transparent; color:var(--text); font-size:.86rem; font-weight:500; border-radius:10px; padding:0; min-width:0; min-height:38px; cursor:pointer }
+.date-nav button { width:38px; background:var(--light-2) }
+.expiry-calendar button:disabled { opacity:.32; cursor:default }
+.expiry-calendar button:enabled:hover { background:var(--primary-bg) }
+.date-grid button[aria-current] { box-shadow:inset 0 0 0 1px var(--primary) }
+.date-grid button[aria-pressed=true]:enabled { background:var(--primary); color:var(--light); font-weight:700 }
+.expiry-calendar .date-clock { margin-top:.6rem; border-top:1px solid var(--border); padding-top:.7rem; flex-wrap:wrap; justify-content:center }
+.date-clock span { margin-right:auto; font-size:.82rem; font-weight:600 }
+body .date-clock input { appearance:textfield; width:3rem; height:42px; border:1px solid var(--border); background:var(--light-2); color:var(--text); font-size:1rem; text-align:center; border-radius:10px; padding:0 }
+.date-clock input::-webkit-inner-spin-button { appearance:none }
+.expiry-calendar small[role=status] { display:block; color:light-dark(#97152c,#ffb4c0); margin-top:.5rem }
+@media(max-width:440px) {
+    .expiry-calendar { padding:.35rem }
+    .date-clock span { width:100%; text-align:center }
+    .date-grid button { min-height:42px }
 }
