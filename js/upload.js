@@ -794,7 +794,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 button.setAttribute('aria-selected', option.value === select.value ? 'true' : 'false');
                 const depth = Math.min(Number(option.dataset.depth) || 0, 8);
                 button.style.setProperty('--depth', String(depth));
-                button.innerHTML = `<i class="bi ${option.value === select.value ? 'bi-check-circle-fill' : 'bi-folder'}" aria-hidden="true"></i><span title="${escapeHtml(labelFor(option))}">${escapeHtml(labelFor(option))}</span>`;
+                const icon = document.createElement('i');
+                icon.className = 'bi ' + (option.value === select.value ? 'bi-check-circle-fill' : 'bi-folder');
+                icon.setAttribute('aria-hidden', 'true');
+                const label = document.createElement('span');
+                label.textContent = label.title = labelFor(option);
+                button.append(icon, label);
                 button.addEventListener('click', () => choose(option));
                 if (index === activeIndex) button.dataset.active = 'true';
                 return button;

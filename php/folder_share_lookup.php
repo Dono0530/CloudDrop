@@ -35,5 +35,5 @@ try {
     JsonResponse::error('La recherche de partages est indisponible.', 500);
 } catch (Throwable $e) {
     $status = $e->getMessage() === 'Dossier introuvable.' ? 404 : 400;
-    JsonResponse::error($e->getMessage(), $status);
+    JsonResponse::error(Ui::actionError($e), $status);
 }

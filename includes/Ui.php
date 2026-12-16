@@ -4,6 +4,14 @@ declare(strict_types=1);
 /** Petits utilitaires HTML partagés par les pages CloudDrop. */
 final class Ui
 {
+    public static function actionError(Throwable $error): string
+    {
+        // FileManager uses plain Exception for user-facing validation messages.
+        if ($error::class === Exception::class) return $error->getMessage();
+        error_log('CloudDrop action failed: ' . $error::class . ' in ' . basename($error->getFile()) . ':' . $error->getLine());
+        return 'L’opération a échoué. Réessayez dans un instant.';
+    }
+
     public static function escape(mixed $value): string
     {
         return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

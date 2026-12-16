@@ -4,6 +4,8 @@ require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/FileManager.php';
 require_once __DIR__ . '/../includes/UploadPolicy.php';
 
+header('Referrer-Policy: no-referrer');
+header('Cache-Control: private, no-store');
 $fm = new FileManager();
 $token = is_string($_GET['token'] ?? null) ? $_GET['token'] : '';
 if (!preg_match('/^[a-f0-9]{64}$/i', $token)) render_error_page(404);
@@ -39,8 +41,7 @@ if (!$expired && !empty($share['password_hash']) && $_SERVER['REQUEST_METHOD'] =
                     $unlockError = 'Mot de passe incorrect.';
                 } else {
                     $fm->clearSharePasswordAttempts($shareId, $ipAddress);
-                    if (!isset($_SESSION['share_link_access'])) $_SESSION['share_link_access'] = [];
-                    $_SESSION['share_link_access'][$shareId] = time() + 900;
+                    ShareAccess::grant($share);
                     $unlocked = true;
                 }
             }
@@ -54,9 +55,7 @@ if (!$expired && !empty($share['password_hash']) && $_SERVER['REQUEST_METHOD'] =
     }
 }
 
-$passwordProtected = !$expired && !empty($share['password_hash']);
-$shareUnlocked = !$passwordProtected
-    || (int)($_SESSION['share_link_access'][(int)$share['id']] ?? 0) > time();
+$shareUnlocked = !$expired && ShareAccess::allowed($share);
 $previewExtension = strtolower((string)($share['file_extension'] ?? ''));
 $previewMime = !$expired ? UploadPolicy::previewMime($previewExtension, (string)($share['mime_type'] ?? '')) : null;
 $canPreviewShare = !$expired && $previewMime !== null;
@@ -97,7 +96,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     <h2>Lien expiré ou invalide</h2>
                     <p>Ce lien n'est plus disponible. Il a peut-être expiré ou le fichier a été supprimé.</p>
                 </div>
-            <?php elseif ($passwordProtected && !$shareUnlocked): ?>
+            <?php elseif (!$shareUnlocked): ?>
                 <div class="share-file-info">
                     <div class="share-file-icon"><i class="bi bi-lock-fill"></i></div>
                     <h2 class="share-filename">Lien protégé</h2>
@@ -147,7 +146,7 @@ $downloadLimitReached = !$expired && $share['download_limit'] !== null
                     </p>
                 <?php endif; ?>
 
-                <?php if ($canPreviewShare): ?>
+                <?php if ($canPreviewShare && !$downloadLimitReached): ?>
                     <details class="share-link-preview mt-3">
                         <summary><i class="bi bi-eye" aria-hidden="true"></i> Afficher l’aperçu</summary>
                         <div class="share-link-preview-content">

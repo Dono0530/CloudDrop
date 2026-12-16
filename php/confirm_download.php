@@ -27,8 +27,7 @@ $resource = '';
 if ($isShare) {
     if (SiteControl::settings()['block_elevated_share_links'] === '1') render_error_page(404);
     $share = $fm->getShareByToken($shareToken);
-    if (!$share || (!empty($share['password_hash'])
-        && (int)($_SESSION['share_link_access'][(int)$share['id']] ?? 0) <= time())) {
+    if (!$share || !ShareAccess::allowed($share)) {
         header('Location: /php/share.php?token=' . rawurlencode($shareToken), true, 303);
         exit;
     }

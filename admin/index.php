@@ -157,7 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new Exception('Action inconnue.');
             }
         } catch (Throwable $e) {
-            $flashError = $e->getMessage();
+            $flashError = Ui::actionError($e);
         }
     }
     if ($flashSuccess !== '') Ui::setFlash('success', $flashSuccess);

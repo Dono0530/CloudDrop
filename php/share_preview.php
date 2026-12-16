@@ -15,8 +15,8 @@ $fm = new FileManager();
 $share = $fm->getShareByToken($token);
 if (!$share) render_error_page(404);
 if (SiteControl::settings()['block_elevated_share_links'] === '1' && ($share['risk_level'] ?? 'normal') === 'elevated') render_error_page(404);
-if (!empty($share['password_hash'])
-    && (int)($_SESSION['share_link_access'][(int)$share['id']] ?? 0) <= time()) {
+if (!ShareAccess::allowed($share) || ($share['download_limit'] !== null
+    && (int)$share['download_count'] >= (int)$share['download_limit'])) {
     render_error_page(403);
 }
 

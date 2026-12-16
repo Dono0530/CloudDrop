@@ -7,7 +7,7 @@ Options -Indexes
 RewriteEngine On
 
 # Empêcher l'accès aux fichiers sensibles sur Apache 2.4 et anciens.
-<FilesMatch "\.(json|md|sql|log)$">
+<FilesMatch "(?i)\.(json|md|sql|log|bak|backup|old|orig|save|swp|env|ini|pem|key|conf|sh|patch|diff)$|~$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -24,6 +24,7 @@ RewriteRule (^|/)\.git(/|$) - [F,NC,L]
 # contrats de test. Ils ne doivent jamais être exécutés ou lus par HTTP, même
 # si une règle .htaccess locale est omise lors d'un déploiement.
 RewriteRule ^(?:config|includes|bin|tests|uploads)(?:/|$) - [F,NC,L]
+RewriteRule ^(?:php/maintenance|admin/views)(?:/|$) - [F,NC,L]
 
 # Empêcher l'accès aux fichiers cachés sur Apache 2.4 et anciens.
 <FilesMatch "^\.">

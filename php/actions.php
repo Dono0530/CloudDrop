@@ -13,6 +13,7 @@ $fm = new FileManager();
 
 // Téléchargement public par lien avec prise en charge des reprises Range.
 if (isset($_GET['share'])) {
+    header('Referrer-Policy: no-referrer');
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || !is_string($_GET['share'])
         || !preg_match('/^[a-f0-9]{64}$/i', $_GET['share'])) {
         render_error_page(404);
@@ -25,8 +26,7 @@ if (isset($_GET['share'])) {
     if (!$file) render_error_page(404);
     if (SiteControl::settings()['block_elevated_share_links'] === '1' && ($file['risk_level'] ?? 'normal') === 'elevated') render_error_page(404);
 
-    if (!empty($share['password_hash'])
-        && (int)($_SESSION['share_link_access'][(int)$share['id']] ?? 0) <= time()) {
+    if (!ShareAccess::allowed($share)) {
         render_error_page(403);
     }
 
@@ -156,7 +156,7 @@ $refererParts = $referer !== '' ? parse_url($referer) : false;
 if (is_array($refererParts) && isset($refererParts['path'])) {
     $refererPath = $refererParts['path'];
     $refererQuery = $refererParts['query'] ?? '';
-    if (str_starts_with($refererPath, '/') && !str_starts_with($refererPath, '//')
+    if (in_array($refererPath, ['/php/dashboard.php', '/php/download.php', '/php/shares.php'], true)
         && strpbrk($refererPath . $refererQuery, "\r\n") === false) {
         $redirect = $refererPath;
         if ($refererQuery !== '') $redirect .= '?' . $refererQuery;
@@ -168,13 +168,13 @@ switch ($action) {
         try {
             $fm->deleteFile((int)($_POST['file_id'] ?? 0), $_SESSION['user_id']);
             Ui::setFlash('success', 'Fichier supprimé.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: ' . $redirect); exit;
     case 'rename_file':
         try {
             $fm->renameFile((int)($_POST['file_id'] ?? 0), $_POST['new_name'] ?? '', (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Fichier renommé.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: ' . $redirect); exit;
 
     case 'create_share':
@@ -193,7 +193,7 @@ switch ($action) {
             );
             $url = '/php/share.php?token=' . rawurlencode($share['token']);
             JsonResponse::success(['url' => $url, 'token' => $share['token'], 'expires_at' => $share['expires_at']]);
-        } catch (Exception $e) { JsonResponse::error($e->getMessage()); }
+        } catch (Exception $e) { JsonResponse::error(Ui::actionError($e)); }
 
     case 'update_share_settings':
         try {
@@ -207,7 +207,7 @@ switch ($action) {
                 $downloadLimit
             );
             Ui::setFlash('success', 'Protection du lien mise à jour.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: /php/shares.php'); exit;
 
     case 'update_share_expiry':
@@ -219,14 +219,14 @@ switch ($action) {
                 is_string($_POST['custom_expiry_at'] ?? null) ? $_POST['custom_expiry_at'] : null
             );
             Ui::setFlash('success', 'Durée du lien mise à jour.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: /php/shares.php'); exit;
 
     case 'delete_share':
         try {
             $fm->deleteShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Lien de partage supprimé.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: /php/shares.php'); exit;
 
     case 'create_folder':
@@ -234,7 +234,7 @@ switch ($action) {
             $parentId = max(0, (int)($_POST['parent_id'] ?? 0));
             $fm->createFolder(trim((string)($_POST['folder_name'] ?? '')), (int)$_SESSION['user_id'], $parentId);
             Ui::setFlash('success', 'Dossier créé.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: ' . $redirect); exit;
 
     case 'create_folder_share':
@@ -250,7 +250,7 @@ switch ($action) {
                 false
             );
             Ui::setFlash('success', $sharedCount . ' compte(s) ajouté(s) au partage.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: ' . $redirect); exit;
 
     case 'update_folder_share':
@@ -262,28 +262,28 @@ switch ($action) {
                 false
             );
             Ui::setFlash('success', 'Droits du dossier mis à jour.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: ' . $redirect); exit;
 
     case 'delete_folder_share':
         try {
             $fm->deleteFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Accès au dossier révoqué.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: ' . $redirect); exit;
 
     case 'leave_folder_share':
         try {
             $fm->leaveFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Dossier retiré de vos partages.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: /php/shares.php?view=folders'); exit;
 
     case 'delete_folder':
         try {
             $fm->deleteFolder((int)($_POST['folder_id'] ?? 0), (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Dossier supprimé.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: ' . $redirect); exit;
 
     case 'move_file':
@@ -295,7 +295,7 @@ switch ($action) {
                 false
             );
             Ui::setFlash('success', 'Fichier déplacé.');
-        } catch (Exception $e) { Ui::setFlash('error', $e->getMessage()); }
+        } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
         header('Location: ' . $redirect); exit;
 
     default:

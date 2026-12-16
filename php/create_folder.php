@@ -28,5 +28,5 @@ try {
     error_log('CloudDrop folder creation failed: ' . $e->getMessage());
     JsonResponse::error('La création du dossier a échoué.', 500);
 } catch (Throwable $e) {
-    JsonResponse::error($e->getMessage(), 400);
+    JsonResponse::error(Ui::actionError($e), 400);
 }

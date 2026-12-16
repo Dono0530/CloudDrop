@@ -65,9 +65,7 @@ try {
     UploadSchema::assertReady();
 } catch (Throwable $e) {
     error_log('CloudDrop upload schema unavailable: ' . $e->getMessage());
-    $message = str_starts_with($e->getMessage(), 'Schéma de base CloudDrop incomplet.')
-        ? $e->getMessage()
-        : 'Base de données temporairement indisponible. Réessayez dans un instant.';
+    $message = 'Base de données temporairement indisponible. Réessayez dans un instant.';
     upload_chunk_response(503, ['success' => false, 'error' => $message]);
 }
 if ($folderId > 0 && !$fm->canWriteFolder($folderId, $userId)) {
