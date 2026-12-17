@@ -13,6 +13,27 @@ vm.runInNewContext(source.slice(0, source.indexOf('class UploadQueue')) +
     'globalThis.api = {ChunkBudget, unpackChunks, UploadItem};', context);
 const {ChunkBudget, unpackChunks} = context.api;
 
+test('resume uses the original file only while authorized, unchanged and unexpired', async () => {
+    const file = { name: 'test.txt', size: 12, lastModified: 37 };
+    const transfer = { name: file.name, size: file.size, id: 'a'.repeat(64), deadline: Date.now() + 60000 };
+    const handle = { queryPermission: async () => 'granted', getFile: async () => file };
+    const saved = { handle, modified: 37, expires: transfer.deadline };
+    const sandbox = { document: context.document, saved };
+    vm.runInNewContext(source.slice(0, source.indexOf('class UploadQueue')) +
+        'withHandles = async () => saved; globalThis.restore = restoreSource;', sandbox);
+    assert.equal(await sandbox.restore(transfer), file);
+    saved.modified++;
+    assert.equal(await sandbox.restore(transfer), null);
+    saved.modified--;
+    handle.queryPermission = async () => 'prompt';
+    handle.requestPermission = async () => 'denied';
+    assert.equal(await sandbox.restore(transfer), null);
+    handle.requestPermission = async () => 'granted';
+    assert.equal(await sandbox.restore(transfer), file);
+    saved.expires = Date.now() - 1;
+    assert.equal(await sandbox.restore(transfer), null);
+});
+
 test('parallel notifications, retries and resumed bytes do not inflate speed', () => {
     const item = new context.api.UploadItem({size: 100e6},0,0);
     Object.assign(item, { status: 'uploading', confirmedBytes: 50e6, sentBytes: 0,

@@ -109,7 +109,13 @@ class SiteControl {
         if (empty($_SESSION['user_id'])) return;
         try {
             $user = Database::getInstance()->fetchOne(
-                'SELECT pseudo, role, session_version FROM users WHERE id = ?',
+                Mailer::enabled()
+                    ? "SELECT pseudo, role, session_version,
+                        (email IS NOT NULL AND email_verified_at IS NOT NULL OR EXISTS (
+                            SELECT 1 FROM oauth_accounts a WHERE a.user_id = users.id
+                            AND a.provider = 'google' AND a.email_verified = 1 AND a.email <> ''
+                        )) AS verified FROM users WHERE id = ?"
+                    : 'SELECT pseudo, role, session_version, 1 AS verified FROM users WHERE id = ?',
                 [(int)$_SESSION['user_id']]
             );
         } catch (Throwable $e) {
@@ -121,6 +127,7 @@ class SiteControl {
             if (session_status() === PHP_SESSION_ACTIVE) session_regenerate_id(true);
             return;
         }
+        $_SESSION['needs_email_verification'] = empty($user['verified']);
         $_SESSION['username'] = (string)$user['pseudo'];
         $role = (string)($user['role'] ?? 'user');
         if ($role === 'super_admin' && (int)$_SESSION['user_id'] !== SUPER_ADMIN_ID) $role = 'user';
@@ -144,10 +151,22 @@ class SiteControl {
             }
         }
 
+        if (!empty($_SESSION['needs_email_verification'])
+            && !in_array($path, ['/auth/mail.php', '/auth/logout.php', '/legal.php'], true)) {
+            header('Cache-Control: no-store');
+            if (str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json')
+                || str_starts_with($path, '/php/upload_') || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+                JsonResponse::error('Confirmez votre adresse e-mail avant de continuer.', 403);
+                exit;
+            }
+            header('Location: /auth/mail.php?action=pending', true, 303);
+            exit;
+        }
+
         $isAdmin = in_array($_SESSION['user_role'] ?? '', ['admin', 'super_admin'], true);
         $settings = self::settings();
         if (!$isAdmin && $settings['maintenance_mode'] === '1'
-            && !in_array($path, ['/auth/login.php', '/auth/logout.php', '/legal.php', '/error.php'], true)) {
+            && !in_array($path, ['/auth/login.php', '/auth/logout.php', '/auth/mail.php', '/legal.php', '/error.php'], true)) {
             self::deny(503, $settings['maintenance_message']);
         }
 

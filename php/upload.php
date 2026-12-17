@@ -92,7 +92,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
     <section id="uploadResumeNotice" class="card-modern mb-4" aria-labelledby="resumeTitle" hidden>
         <div class="card-body-modern">
             <h2 class="h5" id="resumeTitle">Envois à reprendre</h2>
-            <p class="small text-muted">Sélectionnez le fichier d’origine pour continuer. Les morceaux sont supprimés après 10 minutes d’inactivité.</p>
+            <p class="small text-muted">Cliquez sur « Reprendre ». Si le navigateur n’a plus accès au fichier, sélectionnez-le à nouveau. Les morceaux sont supprimés après 10 minutes d’inactivité.</p>
             <div id="resumeList"></div>
             <input type="file" id="resumeFileInput" hidden>
         </div>
@@ -192,7 +192,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <div>
                     <strong>Bon à savoir :</strong>
                     L'upload se fait par morceaux chiffrés de 8 Mio, avec deux morceaux envoyés en parallèle par fichier.
-                    Si vous rechargez la page ou perdez la connexion, vous avez 10 minutes pour sélectionner le même fichier et reprendre l'envoi.
+                    Si vous rechargez la page ou perdez la connexion, vous avez 10 minutes pour reprendre l’envoi. Sur ce navigateur, CloudDrop conserve une référence au fichier si vous l’autorisez. Sinon, sélectionnez le même fichier.
                 </div>
             </div>
         </div>

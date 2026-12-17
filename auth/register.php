@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = Auth::register($username, $password, $confirm, $email);
 
         if ($result['success']) {
-            if (Mailer::enabled()) $result['message'] .= ' Vérifiez votre boîte e-mail ou demandez un nouveau lien depuis votre profil.';
+            if (Mailer::enabled()) $result['message'] .= ' Confirmez votre adresse e-mail pour accéder à CloudDrop. Connectez-vous pour demander un nouveau lien.';
             $success = $result['message'] . ' <a href="/auth/login.php">Connectez-vous</a>';
         } else {
             $error = $result['error'];

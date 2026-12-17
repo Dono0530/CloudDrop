@@ -8,7 +8,22 @@ header('Referrer-Policy: no-referrer');
 if (!Mailer::enabled()) render_error_page(404);
 
 $action = $_GET['action'] ?? 'request';
-if (!in_array($action, ['request', 'verify', 'reset'], true)) render_error_page(404);
+if (!in_array($action, ['request', 'verify', 'reset', 'pending'], true)) render_error_page(404);
+$pending = $action === 'pending';
+if ($pending) {
+    Auth::requireLogin();
+    if (empty($_SESSION['needs_email_verification'])) {
+        header('Location: /index.php');
+        exit;
+    }
+    $userId = (int)$_SESSION['user_id'];
+    $account = Database::getInstance()->fetchOne(
+        "SELECT COALESCE(t.email, u.email) AS address FROM users u LEFT JOIN email_tokens t
+         ON t.user_id=u.id AND t.purpose='verify' AND t.expires_at>NOW() AND t.session_version=u.session_version
+         WHERE u.id=?", [$userId]
+    );
+    $address = $account['address'] ?? '';
+}
 $error = '';
 $success = '';
 $token = '';
@@ -16,6 +31,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $token = is_string($_POST['token'] ?? null) ? $_POST['token'] : '';
     if (!Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? null)) {
         $error = 'Jeton de sécurité invalide. Rechargez la page.';
+    } elseif ($pending) {
+        $address = AccountMail::normalize($_POST['email'] ?? null);
+        $password = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        if ($address === null) {
+            $error = 'Saisissez une adresse e-mail valide.';
+        } elseif (!Auth::verifyCurrentPassword($password)) {
+            $error = 'Mot de passe incorrect ou trop de tentatives.';
+        } else {
+            try {
+                if (AccountMail::requestVerification($userId, $address, (int)$_SESSION['session_version'])) {
+                    $success = 'Lien envoyé. Ouvrez le dernier message reçu et confirmez votre adresse.';
+                } else {
+                    $error = 'Envoi indisponible ou limite atteinte. Réessayez plus tard.';
+                }
+            } catch (DomainException $e) {
+                $error = $e->getMessage();
+            } catch (Throwable $e) {
+                $error = 'Envoi indisponible. Réessayez plus tard.';
+            }
+        }
     } elseif ($action === 'request') {
         if (defined('TURNSTILE_ENABLED') && TURNSTILE_ENABLED && !Auth::verifyTurnstile($_POST['cf-turnstile-response'] ?? '')) {
             $error = 'Vérification anti-robot échouée. Réessayez.';
@@ -33,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (AccountMail::consume($token, 'verify')) {
             $success = 'Votre adresse e-mail a été vérifiée.';
         } else {
-            $error = 'Ce lien est invalide, expiré ou déjà utilisé. Demandez un nouveau lien depuis votre profil.';
+            $error = 'Ce lien est invalide, expiré ou déjà utilisé. Connectez-vous pour demander un nouveau lien.';
         }
     } else {
         $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
@@ -51,6 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 $title = match ($action) {
+    'pending' => 'Confirmez votre adresse e-mail',
     'verify' => 'Vérifier mon adresse e-mail',
     'reset' => 'Choisir un nouveau mot de passe',
     default => 'Mot de passe oublié',
@@ -74,14 +110,28 @@ $title = match ($action) {
         <div class="auth-header">
             <span class="auth-logo"><i class="bi bi-envelope-check" aria-hidden="true"></i></span>
             <h1><?= Ui::escape($title) ?></h1>
+            <?php if ($pending): ?>
+                <p>Pour accéder à vos fichiers, ouvrez le lien reçu par e-mail. Il reste valable 24 heures.</p>
+                <p class="small">Aucun message reçu ? Vérifiez vos indésirables ou demandez un lien ci-dessous. Vous pouvez aussi corriger votre adresse.</p>
+            <?php else: ?>
             <p><?= $action === 'request' ? 'Récupérez votre accès avec votre adresse vérifiée.' : 'Confirmez votre demande de sécurité.' ?></p>
+            <?php endif; ?>
         </div>
         <?php if ($error !== ''): ?><div class="alert-modern alert-danger-modern" role="alert"><?= Ui::escape($error) ?></div><?php endif; ?>
         <?php if ($success !== ''): ?><div class="alert-modern alert-success-modern" role="status"><?= Ui::escape($success) ?></div><?php endif; ?>
         <?php if ($success === ''): ?>
         <form method="post">
             <?= Auth::csrfField() ?>
-            <?php if ($action === 'request'): ?>
+            <?php if ($pending): ?>
+                <div class="form-group-modern">
+                    <label for="email">Adresse e-mail</label>
+                    <input type="email" name="email" id="email" value="<?= Ui::escape($address ?? '') ?>" maxlength="254" autocomplete="email" class="form-control-modern" required>
+                </div>
+                <div class="form-group-modern">
+                    <label for="currentPassword">Mot de passe CloudDrop</label>
+                    <input type="password" name="current_password" id="currentPassword" autocomplete="current-password" class="form-control-modern" required>
+                </div>
+            <?php elseif ($action === 'request'): ?>
                 <div class="form-group-modern">
                     <label for="email">Adresse e-mail</label>
                     <input type="email" name="email" id="email" maxlength="254" autocomplete="email" class="form-control-modern" required>
@@ -104,15 +154,25 @@ $title = match ($action) {
                     </div>
                 <?php endif; ?>
             <?php endif; ?>
-            <button type="submit" id="mailSubmit" class="btn-modern btn-primary-modern btn-lg w-100" style="justify-content:center"><?= $action === 'request' ? 'Envoyer le lien' : 'Confirmer' ?></button>
+            <button type="submit" id="mailSubmit" class="btn-modern btn-primary-modern btn-lg w-100" style="justify-content:center"><?= ($pending || $action === 'request') ? 'Envoyer le lien' : 'Confirmer' ?></button>
         </form>
         <?php endif; ?>
-        <p class="mt-4 text-center"><a href="/auth/login.php">Retour à la connexion</a></p>
+        <?php if ($pending): ?>
+            <p class="mt-4 text-center"><a href="/index.php">J’ai confirmé mon adresse</a></p>
+            <form action="/auth/logout.php" method="post" class="text-center">
+                <?= Auth::csrfField() ?>
+                <button class="btn-modern btn-outline-modern" type="submit">Se déconnecter</button>
+            </form>
+        <?php elseif (Auth::isLoggedIn()): ?>
+            <p class="mt-4 text-center"><a href="/index.php">Continuer vers CloudDrop</a></p>
+        <?php else: ?>
+            <p class="mt-4 text-center"><a href="/auth/login.php">Retour à la connexion</a></p>
+        <?php endif; ?>
         <?php if ($action === 'reset'): ?><p class="text-center"><a href="/auth/mail.php">Demander un nouveau lien</a></p><?php endif; ?>
     </div></div>
 </main>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>
-<?php if ($action !== 'request' && $success === ''): ?>
+<?php if (!$pending && $action !== 'request' && $success === ''): ?>
 <script<?= Ui::cspNonceAttribute() ?>>
     const tokenField = document.getElementById('mailToken');
     const fragment = location.hash.slice(1);

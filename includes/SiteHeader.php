@@ -22,8 +22,8 @@ $siteHeaderActive = static function (string $key) use ($siteHeaderPath): string 
     ];
     return in_array($siteHeaderPath, $routes[$key] ?? [], true) ? ' active' : '';
 };
-$siteHeaderLoggedIn = Auth::isLoggedIn();
-$siteHeaderIsAdmin = Auth::isAdmin();
+$siteHeaderLoggedIn = Auth::isLoggedIn() && empty($_SESSION['needs_email_verification']);
+$siteHeaderIsAdmin = $siteHeaderLoggedIn && Auth::isAdmin();
 $siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
 ?>
 <nav data-style="<?= Ui::escape($siteHeaderUser['ui_style'] ?? 'graphite') ?>" class="navbar-drive<?= $siteHeaderLoggedIn ? ' workspace-nav' : '' ?>" aria-label="Navigation principale">

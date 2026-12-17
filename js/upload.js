@@ -24,6 +24,60 @@ const RESUME_TTL_MS = Math.max(60, Number(uploadConfig.resume_ttl_seconds) || 60
 const RESUME_OWNER_ID = Math.max(0, Number(uploadConfig.user_id) || 0);
 const FINALIZE_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
+// Conserver uniquement la référence autorisée par le navigateur, jamais les octets.
+const sourceHandles = new WeakMap();
+let handleDatabase;
+async function withHandles(operation) {
+    try {
+        if (!globalThis.indexedDB || !RESUME_OWNER_ID) return null;
+        handleDatabase ??= new Promise((resolve, reject) => {
+            const request = indexedDB.open('clouddrop-upload-sources', 1);
+            request.onupgradeneeded = () => request.result.createObjectStore('sources');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+            request.onblocked = () => reject(new Error('Stockage indisponible'));
+        });
+        const db = await handleDatabase;
+        return await new Promise((resolve, reject) => {
+            const tx = db.transaction('sources', 'readwrite');
+            const request = operation(tx.objectStore('sources'));
+            tx.oncomplete = () => resolve(request?.result);
+            tx.onabort = () => reject(tx.error);
+        });
+    } catch { return null; }
+}
+
+function handleKey(id) {
+    return RESUME_OWNER_ID + ':' + id;
+}
+
+function pruneHandles() {
+    void withHandles(store => {
+        const cursor = store.openCursor();
+        cursor.onsuccess = () => {
+            const row = cursor.result;
+            if (!row) return;
+            if (row.value.expires <= Date.now()) row.delete();
+            row.continue();
+        };
+    });
+}
+
+async function restoreSource(transfer) {
+    const saved = await withHandles(store => store.get(handleKey(transfer.id)));
+    if (!saved || saved.expires <= Date.now() || transfer.deadline <= Date.now()) return null;
+    try {
+        const handle = saved.handle;
+        if (await handle.queryPermission({mode:'read'}) !== 'granted'
+            && await handle.requestPermission({mode:'read'}) !== 'granted') return null;
+        const file = await handle.getFile();
+        if (file.lastModified !== saved.modified || file.size !== transfer.size
+            || file.name.normalize('NFC') !== transfer.name) return null;
+        sourceHandles.set(file, handle);
+        return file;
+    } catch { return null; }
+}
+
 function resumeStorageKey() {
     return `${RESUME_STORAGE_KEY}:${RESUME_OWNER_ID}`;
 }
@@ -63,6 +117,11 @@ function findResumeTransfer(file) {
 }
 
 function persistResumeTransfer(item) {
+    const handle = sourceHandles.get(item.file);
+    if (handle) {
+        const saved = { handle, modified: item.file.lastModified, expires: Date.now() + RESUME_TTL_MS };
+        void withHandles(store => store.put(saved, handleKey(item.id)));
+    }
     const transfers = readResumeTransfers().filter(transfer => transfer.id !== item.id);
     transfers.push({
         id: item.id,
@@ -77,6 +136,7 @@ function persistResumeTransfer(item) {
 }
 
 function forgetResumeTransfer(id) {
+    void withHandles(store => store.delete(handleKey(id)));
     writeResumeTransfers(readResumeTransfers().filter(transfer => transfer.id !== id));
 }
 
@@ -760,6 +820,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let selectedTransfer = null;
     let requestVersion = 0;
     const pausedFiles = new Map();
+    pruneHandles();
+    window.setInterval(pruneHandles, 60000);
 
     function renderResumeNotice() {
         const visible = transfers.filter(t => t.deadline > Date.now() && !queue.items.some(item => item.id === t.id));
@@ -816,7 +878,7 @@ document.addEventListener('DOMContentLoaded', () => {
         pausedFiles.delete(transfer.id);
         render();
         renderResumeNotice();
-        if (queue.items.length === 1) uploadBtn.click();
+        if (!queue.items.some(item => item.id !== transfer.id && ['pending', 'error'].includes(item.status))) uploadBtn.click();
         else showToast('Reprise ajoutée à la file. Lancez le transfert pour continuer.', 'info');
     }
 
@@ -839,8 +901,13 @@ document.addEventListener('DOMContentLoaded', () => {
             } else button.disabled = false;
             return;
         }
-        if (pausedFiles.has(id)) resumeFile(pausedFiles.get(id), transfer);
+        button.disabled = true;
+        const file = pausedFiles.get(id) || await restoreSource(transfer);
+        button.disabled = false;
+        if (!transfers.some(t => t.id === id) || isUploading || uploadsDisabled) return;
+        if (file) resumeFile(file, transfer);
         else {
+            showToast('Accès au fichier indisponible. Sélectionnez le fichier d’origine pour reprendre.', 'info');
             selectedTransfer = transfer;
             resumeFileInput.click();
         }
@@ -962,15 +1029,43 @@ document.addEventListener('DOMContentLoaded', () => {
     ['dragleave','drop'].forEach(e => dropZone.addEventListener(e, ev => {
         ev.preventDefault(); dropZone.classList.remove('dragover');
     }));
-    dropZone.addEventListener('drop', e => { addFiles(Array.from(e.dataTransfer.files)); });
+    dropZone.addEventListener('drop', async e => {
+        const files = Array.from(e.dataTransfer.files);
+        const items = Array.from(e.dataTransfer.items || []).filter(item => item.kind === 'file');
+        // Les références doivent être demandées avant le premier await de l’événement.
+        await Promise.all(items.map(async (item, index) => {
+            try {
+                const handle = await item.getAsFileSystemHandle?.();
+                if (handle?.kind === 'file' && handle.name === files[index]?.name) sourceHandles.set(files[index], handle);
+            } catch { /* La sélection classique reste disponible. */ }
+        }));
+        addFiles(files);
+    });
     dropZone.addEventListener('click', event => {
         if (!uploadsDisabled || (event.target instanceof Element && event.target.closest('button'))) return;
         showUploadDisabledMessage();
     });
-    chooseFilesBtn?.addEventListener('click', event => {
+    chooseFilesBtn?.addEventListener('click', async event => {
         event.stopPropagation();
         if (uploadsDisabled) showUploadDisabledMessage();
-        else fileInput.click();
+        else if (window.showOpenFilePicker && window.isSecureContext) {
+            try {
+                const handles = await window.showOpenFilePicker({ multiple: true });
+                const files = await Promise.all(handles.map(async handle => {
+                    const file = await handle.getFile();
+                    sourceHandles.set(file, handle);
+                    return file;
+                }));
+                addFiles(files);
+            } catch (error) {
+                if (error.name !== 'AbortError') fileInput.click();
+            }
+        } else fileInput.click();
+    });
+    fileInput.addEventListener('click', event => {
+        if (!event.isTrusted || !chooseFilesBtn || !window.showOpenFilePicker || !window.isSecureContext) return;
+        event.preventDefault();
+        chooseFilesBtn.click();
     });
     fileInput.addEventListener('change', () => { addFiles(Array.from(fileInput.files)); fileInput.value = ''; });
 
