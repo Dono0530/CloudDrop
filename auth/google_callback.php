@@ -24,6 +24,7 @@ try {
         GoogleOAuth::enablePasswordAuth($userId, $claims, $passwordHash);
         $_SESSION['session_version'] = (int)($_SESSION['session_version'] ?? 0) + 1;
         Auth::refreshSession();
+        AccountMail::notify($userId, 'Mot de passe créé', 'Un mot de passe CloudDrop a été créé pour votre compte. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
         Ui::setFlash('success', 'Mot de passe CloudDrop créé. Vous pouvez maintenant dissocier Google si vous le souhaitez.');
         header('Location: /php/profile.php');
         exit;
@@ -57,6 +58,7 @@ try {
         GoogleOAuth::linkAccount($userId, $claims);
         $_SESSION['session_version'] = (int)($_SESSION['session_version'] ?? 0) + 1;
         Auth::refreshSession();
+        AccountMail::notify($userId, 'Compte Google lié', 'Un compte Google a été associé à votre compte CloudDrop. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
         Ui::setFlash('success', 'Votre compte Google est maintenant lié à CloudDrop.');
         header('Location: /php/profile.php');
         exit;

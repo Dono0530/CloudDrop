@@ -17,6 +17,13 @@ if (!APP_DEBUG) {
     ini_set('log_errors', '1');
 }
 
+
+// E-mails transactionnels via Stalwart / JMAP.
+defined('MAIL_ENABLED') || define('MAIL_ENABLED', false);
+defined('MAIL_JMAP_URL') || define('MAIL_JMAP_URL', 'https://stalwart.dono0530.online');
+defined('MAIL_ADDRESS') || define('MAIL_ADDRESS', 'clouddrop@dono0530.online');
+defined('MAIL_PASSWORD_FILE') || define('MAIL_PASSWORD_FILE', '/etc/clouddrop/mail-password');
+defined('MAIL_SITE_URL') || define('MAIL_SITE_URL', 'https://clouddrop.dono0530.online');
 // Valeurs par défaut compatibles avec les anciens fichiers config.php ignorés par Git.
 defined('UPLOAD_CONCURRENT_LIMIT') || define('UPLOAD_CONCURRENT_LIMIT', 2);
 defined('UPLOAD_V2_USERS') || define('UPLOAD_V2_USERS', []);

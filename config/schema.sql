@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS users (
     session_version BIGINT UNSIGNED NOT NULL DEFAULT 0,
     mdp VARCHAR(255) NOT NULL,
     password_auth_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_general_ci DEFAULT NULL,
+    email_verified_at DATETIME DEFAULT NULL,
+    UNIQUE KEY uq_users_email (email),
     role ENUM('user', 'admin', 'super_admin') NOT NULL DEFAULT 'user',
     is_banned TINYINT(1) NOT NULL DEFAULT 0,
     banned_until DATETIME DEFAULT NULL,
@@ -19,6 +22,24 @@ CREATE TABLE IF NOT EXISTS users (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_pseudo (pseudo),
     INDEX idx_role (role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS email_tokens (
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    user_id INT NOT NULL,
+    purpose ENUM('verify', 'reset') NOT NULL,
+    email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+    session_version BIGINT UNSIGNED NOT NULL,
+    expires_at DATETIME NOT NULL,
+    UNIQUE KEY uq_email_token_user (user_id, purpose),
+    CONSTRAINT fk_email_token_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS email_attempts (
+    scope_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    attempted_at DATETIME NOT NULL,
+    INDEX idx_email_attempt_scope (scope_hash, attempted_at),
+    INDEX idx_email_attempt_time (attempted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Identités OAuth : l'identifiant Google stable est le sujet OIDC, jamais l'adresse courriel.

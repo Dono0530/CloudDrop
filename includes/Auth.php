@@ -159,7 +159,7 @@ class Auth {
     /**
      * Inscription
      */
-    public static function register(string $username, string $password, string $confirmPassword): array {
+    public static function register(string $username, string $password, string $confirmPassword, ?string $email = null): array {
         $db = Database::getInstance();
 
         // Validations
@@ -190,12 +190,18 @@ class Auth {
             return ['success' => false, 'error' => 'Ce nom d’utilisateur est réservé'];
         }
 
+        $email = AccountMail::normalize($email);
+        if (Mailer::enabled() && $email === null) {
+            return ['success' => false, 'error' => 'Une adresse e-mail valide est requise.'];
+        }
+
         // Vérifier l'unicité
         $exists = $db->fetchOne("SELECT id FROM users WHERE pseudo = ?", [$username]);
         $registrationMessage = 'Votre demande a été traitée. Si les identifiants sont valides, vous pouvez vous connecter.';
         if ($exists) {
             return ['success' => true, 'message' => $registrationMessage];
         }
+
 
         // Créer l'utilisateur
         $hashedPassword = password_hash($password, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
@@ -204,6 +210,13 @@ class Auth {
             [$username, $hashedPassword]
         );
 
+        if (Mailer::enabled() && $email !== null) {
+            try {
+                AccountMail::requestVerification((int)$userId, $email);
+            } catch (Throwable $e) {
+                error_log('CloudDrop: envoi du message d’inscription indisponible.');
+            }
+        }
         return ['success' => true, 'message' => $registrationMessage];
     }
 

@@ -97,6 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                            placeholder="Votre mot de passe" required>
                 </div>
 
+                <?php if (Mailer::enabled()): ?><p class="text-end"><a href="/auth/mail.php">Mot de passe oublié ?</a></p><?php endif; ?>
                 <?php if (defined('TURNSTILE_ENABLED') && TURNSTILE_ENABLED): ?>
                 <div class="turnstile-container" style="margin-top:1rem;display:flex;justify-content:center;">
                     <script<?= Ui::cspNonceAttribute() ?>>

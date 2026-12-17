@@ -33,6 +33,8 @@ $userId = (int)$_SESSION['user_id'];
 $db = Database::getInstance();
 $user = Auth::getUser();
 $googleAccount = GoogleOAuth::linkedAccount($userId);
+$mailAccount = Mailer::enabled() ? $db->fetchOne('SELECT email, email_verified_at FROM users WHERE id = ?', [$userId]) : null;
+$pendingMail = Mailer::enabled() ? $db->fetchOne("SELECT email FROM email_tokens WHERE user_id = ? AND purpose = 'verify' AND expires_at > NOW()", [$userId]) : null;
 if ($user === null) {
     Auth::logout();
     header('Location: /auth/login.php');
@@ -45,6 +47,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 
     $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    if ($action === 'verify_email' && Mailer::enabled()) {
+        $email = AccountMail::normalize($_POST['email'] ?? null);
+        if ($email === null) profile_redirect('error', 'Adresse e-mail invalide.');
+        if (!empty($user['password_auth_enabled'])) {
+            $password = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+            if (!Auth::verifyCurrentPassword($password)) profile_redirect('error', 'Mot de passe incorrect ou trop de tentatives.');
+        } elseif ($googleAccount === null || empty($googleAccount['email_verified']) || AccountMail::normalize($googleAccount['email']) !== $email) {
+            profile_redirect('error', 'Utilisez l’adresse vérifiée de votre compte Google lié.');
+        }
+        try {
+            if (AccountMail::requestVerification($userId, $email, (int)($_SESSION['session_version'] ?? 0))) profile_redirect('success', 'Consultez votre boîte e-mail pour confirmer votre adresse.');
+        } catch (Throwable $e) {
+            error_log('CloudDrop: demande de vérification indisponible.');
+        }
+        profile_redirect('error', 'Impossible d’envoyer un lien maintenant. Réessayez plus tard.');
+    }
     if ($action === 'save_appearance') {
         $style = $_POST['ui_style'] ?? '';
         if (!in_array($style, ['liquid', 'graphite', 'minimal'], true)) {
@@ -171,6 +189,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             error_log('CloudDrop Google unlink failed: ' . $exception->getMessage());
             profile_redirect('error', 'Impossible de dissocier Google. Votre mot de passe CloudDrop reste actif; réessayez.');
         }
+        AccountMail::notify($userId, 'Compte Google dissocié', 'Le compte Google lié à votre compte CloudDrop a été dissocié. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
         profile_redirect('success', 'Votre compte Google a été dissocié. Vous pouvez toujours vous connecter avec votre mot de passe CloudDrop.');
     }
 
@@ -262,6 +281,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $_SESSION['session_version'] = $version + 1;
         Auth::refreshSession();
         profile_log($db, $userId, 'password', 'Mot de passe modifié');
+        AccountMail::notify($userId, 'Mot de passe modifié', 'Le mot de passe de votre compte CloudDrop a été modifié. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
         profile_redirect('success', 'Mot de passe modifié avec succès.');
     }
 
@@ -409,6 +429,27 @@ $roleLabel = match ((string)$user['role']) {
                     <span class="profile-section-hint">Votre mot de passe protège votre espace</span>
                 </div>
                 <div class="card-body-modern">
+                    <?php if (Mailer::enabled()): ?>
+                        <div class="profile-google-status" role="status">
+                            <i class="bi bi-envelope-check" aria-hidden="true"></i>
+                            <span><?= !empty($mailAccount['email_verified_at']) ? 'Adresse vérifiée : ' . Ui::escape($mailAccount['email']) : 'Aucune adresse e-mail vérifiée' ?></span>
+                        </div>
+                        <?php if ($pendingMail !== null): ?><p class="text-muted small">Confirmation en attente pour <?= Ui::escape($pendingMail['email']) ?>.</p><?php endif; ?>
+                        <form method="POST" class="profile-form">
+                            <?= Auth::csrfField() ?>
+                            <input type="hidden" name="action" value="verify_email">
+                            <div class="form-group-modern">
+                                <label for="profileEmail">Adresse e-mail de sécurité</label>
+                                <input id="profileEmail" name="email" type="email" autocomplete="email" maxlength="254" required class="form-control-modern" value="<?= Ui::escape($pendingMail['email'] ?? $mailAccount['email'] ?? $googleAccount['email'] ?? '') ?>" <?= empty($user['password_auth_enabled']) ? 'readonly' : '' ?>>
+                                <small>Recevez les notifications de sécurité et les liens de récupération.</small>
+                            </div>
+                            <?php if (!empty($user['password_auth_enabled'])): ?>
+                                <div class="form-group-modern"><label for="emailPassword">Mot de passe actuel</label><input id="emailPassword" name="current_password" type="password" autocomplete="current-password" class="form-control-modern" required></div>
+                            <?php endif; ?>
+                            <button type="submit" class="btn-modern btn-outline-modern"><i class="bi bi-envelope-paper" aria-hidden="true"></i> Envoyer le lien de confirmation</button>
+                        </form>
+                        <hr>
+                    <?php endif; ?>
                     <?php if ($googleAccount !== null): ?>
                         <div class="profile-google-status" role="status">
                             <i class="bi bi-google" aria-hidden="true"></i>

@@ -21,6 +21,11 @@ $purged['share_password_attempts'] = $db->execute(
     "DELETE FROM share_password_attempts WHERE attempted_at < DATE_SUB(NOW(), INTERVAL 1 DAY)"
 );
 
+if (defined('MAIL_ENABLED') && MAIL_ENABLED) {
+    $purged['email_attempts'] = $db->execute('DELETE FROM email_attempts WHERE attempted_at < DATE_SUB(NOW(), INTERVAL 1 DAY)');
+    $purged['email_tokens'] = $db->execute('DELETE FROM email_tokens WHERE expires_at < NOW()');
+}
+
 // Les transferts temporaires relèvent exclusivement de purge_uploads.php.
 foreach ($purged as $table => $count) {
     echo $table . ': ' . $count . PHP_EOL;

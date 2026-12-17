@@ -475,16 +475,16 @@ final class GoogleOAuth
         }
     }
 
-    /** @return array{email:string,created_at:string}|null */
+    /** @return array{email:string,email_verified:bool,created_at:string}|null */
     public static function linkedAccount(int $userId): ?array
     {
         if ($userId <= 0) return null;
         $account = Database::getInstance()->fetchOne(
-            'SELECT email, created_at FROM oauth_accounts WHERE provider = ? AND user_id = ? LIMIT 1',
+            'SELECT email, email_verified, created_at FROM oauth_accounts WHERE provider = ? AND user_id = ? LIMIT 1',
             [self::PROVIDER, $userId]
         );
         if ($account === null) return null;
-        return ['email' => (string)$account['email'], 'created_at' => (string)$account['created_at']];
+        return ['email' => (string)$account['email'], 'email_verified' => (bool)$account['email_verified'], 'created_at' => (string)$account['created_at']];
     }
 
     /** Confirm a fresh Google identity belongs to this account before a destructive reauthentication. */

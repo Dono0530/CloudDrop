@@ -7,6 +7,7 @@ if (!is_string($document) || !isset(LegalPages::DOCUMENTS[$document])) {
     render_error_page(404);
 }
 [$title, $icon, $summary] = LegalPages::DOCUMENTS[$document];
+$supportEmail = Ui::escape(Mailer::enabled() ? MAIL_ADDRESS : 'contact@dono0530.online');
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -41,8 +42,8 @@ if (!is_string($document) || !isset(LegalPages::DOCUMENTS[$document])) {
             </a>
             <?php endforeach; ?>
         </nav>
-        <a class="legal-contact" href="mailto:contact@dono0530.online">
-            <i class="bi bi-envelope" aria-hidden="true"></i>contact@dono0530.online
+        <a class="legal-contact" href="mailto:<?= $supportEmail ?>">
+            <i class="bi bi-envelope" aria-hidden="true"></i><?= $supportEmail ?>
         </a>
     </aside>
     <article class="legal-paper">
@@ -61,7 +62,7 @@ if (!is_string($document) || !isset(LegalPages::DOCUMENTS[$document])) {
         </section>
         <section>
             <h2>Contacter l’éditeur</h2>
-            <p>Pour toute question sur le service ou vos données, écrivez à <a href="mailto:contact@dono0530.online">contact@dono0530.online</a>.</p>
+            <p>Pour toute question sur le service ou vos données, écrivez à <a href="mailto:<?= $supportEmail ?>"><?= $supportEmail ?></a>.</p>
             <h3 id="signalement">Signaler un contenu ou un abus</h3>
             <p>Tout visiteur peut écrire à l’éditeur sans créer de compte. Pour faciliter l’examen d’un signalement, précisez dans votre message :</p>
             <ul>
@@ -71,7 +72,7 @@ if (!is_string($document) || !isset(LegalPages::DOCUMENTS[$document])) {
                 <li>une déclaration indiquant que vous estimez de bonne foi les informations fournies exactes et complètes.</li>
             </ul>
             <p>Ne joignez pas le contenu suspect et ne transmettez aucun mot de passe. L’éditeur examine les signalements et répond par e-mail pour accuser réception et communiquer sa décision et les recours possibles, lorsque des coordonnées sont disponibles. Vous pouvez demander un réexamen à la même adresse.</p>
-            <a class="legal-action" href="mailto:contact@dono0530.online?subject=Signalement%20CloudDrop">Signaler un abus <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+            <a class="legal-action" href="mailto:<?= $supportEmail ?>?subject=Signalement%20CloudDrop">Signaler un abus <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
         </section>
         <?php elseif ($document === 'cgu'): ?>
         <section>
@@ -97,15 +98,15 @@ if (!is_string($document) || !isset(LegalPages::DOCUMENTS[$document])) {
         <section>
             <h2>Disponibilité et suspension</h2>
             <p>Le service est fourni en l’état. Des interruptions ou des pertes de données peuvent survenir. L’éditeur ne réalise aucune sauvegarde des fichiers ni de la base de données. Conservez une copie indépendante de vos fichiers importants. Ces précisions ne limitent pas les responsabilités prévues par les dispositions impératives du droit applicable.</p>
-            <p>L’éditeur peut suspendre un compte ou restreindre l’accès à un contenu en cas d’abus, de risque pour la sécurité ou d’obligation légale. L’éditeur examine les signalements au cas par cas. Il peut retirer un fichier ou révoquer un lien. Sauf interdiction légale, il indique à la personne concernée les motifs, la portée et la durée de la mesure lorsque ses coordonnées sont disponibles. Pour demander un réexamen, <a href="mailto:contact@dono0530.online">contactez l’éditeur</a>.</p>
+            <p>L’éditeur peut suspendre un compte ou restreindre l’accès à un contenu en cas d’abus, de risque pour la sécurité ou d’obligation légale. L’éditeur examine les signalements au cas par cas. Il peut retirer un fichier ou révoquer un lien. Sauf interdiction légale, il indique à la personne concernée les motifs, la portée et la durée de la mesure lorsque ses coordonnées sont disponibles. Pour demander un réexamen, <a href="mailto:<?= $supportEmail ?>">contactez l’éditeur</a>.</p>
             <p><a href="/legal.php#signalement">Signaler un contenu illicite</a>. Les conditions sont soumises au droit français, sous réserve des protections impératives applicables. Vous conservez le droit de saisir les juridictions compétentes.</p>
         </section>
         <?php elseif ($document === 'confidentialite'): ?>
         <section>
             <h2>Pourquoi ces données sont-elles utilisées ?</h2>
-            <p>Le particulier qui édite et héberge CloudDrop en France est responsable du traitement. Vous pouvez lui écrire à <a href="mailto:contact@dono0530.online">contact@dono0530.online</a>. Les données viennent de vous, de votre navigateur, des utilisateurs qui vous partagent un contenu et, si vous le choisissez, de Google.</p>
+            <p>Le particulier qui édite et héberge CloudDrop en France est responsable du traitement. Vous pouvez lui écrire à <a href="mailto:<?= $supportEmail ?>"><?= $supportEmail ?></a>. Les données viennent de vous, de votre navigateur, des utilisateurs qui vous partagent un contenu et, si vous le choisissez, de Google.</p>
             <h3>Gérer votre compte</h3>
-            <p>Pour exécuter le contrat de service, CloudDrop utilise votre pseudonyme, l’empreinte de votre mot de passe si vous en avez un et votre éventuelle photo de profil. Si vous choisissez la connexion Google, CloudDrop reçoit notamment un identifiant Google, votre adresse e-mail et son état de vérification. Le nom et la photo Google peuvent être utilisés pour initialiser votre profil. La photo est facultative. Sans identifiants locaux ou connexion Google, vous ne pouvez pas accéder à un compte.</p>
+            <p>Pour exécuter le contrat de service, CloudDrop utilise votre pseudonyme, l’empreinte de votre mot de passe si vous en avez un et votre éventuelle photo de profil. Si vous choisissez la connexion Google, CloudDrop reçoit notamment un identifiant Google, votre adresse e-mail et son état de vérification. Le nom et la photo Google peuvent être utilisés pour initialiser votre profil. La photo est facultative. Si vous renseignez une adresse e-mail de sécurité, CloudDrop l’utilise pour confirmer votre adresse, envoyer les liens de récupération et les notifications de sécurité. Les liens de récupération expirent après 30 minutes et les liens de vérification après 24 heures. Les tentatives d’envoi sont conservées un jour pour limiter les abus. Les messages sont traités par le serveur de messagerie Stalwart de l’éditeur. Sans identifiants locaux ou connexion Google, vous ne pouvez pas accéder à un compte.</p>
             <h3>Stocker et partager vos fichiers</h3>
             <p>Pour exécuter vos demandes de stockage et de partage dans le cadre du contrat, le service traite le contenu, le nom, la taille, le type et l’emplacement des fichiers, ainsi que les droits d’accès et les paramètres des liens. Ces informations sont nécessaires au fonctionnement des fichiers et des liens. Les destinataires voient les contenus partagés et le pseudonyme du propriétaire. Ne déposez des données de tiers que si vous y êtes autorisé.</p>
             <h3 id="partages">Suivre les accès et prévenir les abus</h3>
@@ -134,7 +135,7 @@ if (!is_string($document) || !isset(LegalPages::DOCUMENTS[$document])) {
         <section>
             <h2>Exercer vos droits</h2>
             <p>Selon votre situation, vous pouvez demander l’accès à vos données, leur rectification, leur effacement, leur portabilité ou la limitation du traitement, et vous opposer, pour des raisons tenant à votre situation particulière, aux traitements fondés sur l’intérêt légitime. Vous pouvez définir des directives sur le sort de vos données après votre décès.</p>
-            <p>Écrivez à <a href="mailto:contact@dono0530.online">contact@dono0530.online</a> en précisant votre demande et le compte concerné. Une vérification d’identité peut être nécessaire en cas de doute. Une réponse vous sera apportée dans un délai d’un mois. Ce délai peut être prolongé de deux mois en raison du nombre ou de la complexité des demandes. Le motif du report vous sera alors indiqué dans le premier mois. Vous pouvez également <a rel="noreferrer" href="https://cnil.fr/fr/adresser-une-plainte">adresser une plainte à la CNIL</a>.</p>
+            <p>Écrivez à <a href="mailto:<?= $supportEmail ?>"><?= $supportEmail ?></a> en précisant votre demande et le compte concerné. Une vérification d’identité peut être nécessaire en cas de doute. Une réponse vous sera apportée dans un délai d’un mois. Ce délai peut être prolongé de deux mois en raison du nombre ou de la complexité des demandes. Le motif du report vous sera alors indiqué dans le premier mois. Vous pouvez également <a rel="noreferrer" href="https://cnil.fr/fr/adresser-une-plainte">adresser une plainte à la CNIL</a>.</p>
         </section>
         <?php elseif ($document === 'cookies'): ?>
         <section>

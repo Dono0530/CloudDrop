@@ -20,9 +20,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
         $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
         $confirm = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
-        $result = Auth::register($username, $password, $confirm);
+        $email = AccountMail::normalize($_POST['email'] ?? null);
+        $result = Auth::register($username, $password, $confirm, $email);
 
         if ($result['success']) {
+            if (Mailer::enabled()) $result['message'] .= ' Vérifiez votre boîte e-mail ou demandez un nouveau lien depuis votre profil.';
             $success = $result['message'] . ' <a href="/auth/login.php" style="color:var(--primary);font-weight:500;">Connectez-vous</a>';
         } else {
             $error = $result['error'];
@@ -75,6 +77,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                            pattern="[a-zA-Z0-9_-]{3,30}"
                            value="<?= Ui::escape(is_string($_POST['username'] ?? null) ? $_POST['username'] : '') ?>">
                 </div>
+
+                <?php if (Mailer::enabled()): ?>
+                    <div class="form-group-modern">
+                        <label for="email">Adresse e-mail</label>
+                        <input type="email" id="email" name="email" maxlength="254" autocomplete="email" class="form-control-modern" required value="<?= Ui::escape(AccountMail::normalize($_POST['email'] ?? null) ?? '') ?>">
+                        <small>Pour vérifier votre adresse et récupérer votre accès.</small>
+                    </div>
+                <?php endif; ?>
 
                 <div class="form-group-modern">
                     <label for="password">Mot de passe</label>

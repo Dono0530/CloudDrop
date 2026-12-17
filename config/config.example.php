@@ -26,6 +26,13 @@ define('GOOGLE_OAUTH_CLIENT_ID', '');
 define('GOOGLE_OAUTH_CLIENT_SECRET', '');
 define('GOOGLE_OAUTH_REDIRECT_URI', 'https://clouddrop.dono0530.online/auth/google_callback.php');
 
+
+// E-mails transactionnels via Stalwart / JMAP.
+define('MAIL_ENABLED', false);
+define('MAIL_JMAP_URL', 'https://stalwart.dono0530.online');
+define('MAIL_ADDRESS', 'clouddrop@dono0530.online');
+define('MAIL_PASSWORD_FILE', '/etc/clouddrop/mail-password');
+define('MAIL_SITE_URL', 'https://clouddrop.dono0530.online');
 // ── SESSION ──────────────────────────────────────────────────────
 // Identifiant immuable du compte principal, vérifié conjointement avec son rôle.
 define('SUPER_ADMIN_ID', 1);
