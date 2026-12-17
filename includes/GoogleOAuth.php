@@ -279,6 +279,7 @@ final class GoogleOAuth
         $pseudoBase = self::pseudoBase($claims);
         $locks = DatabaseAdvisoryLock::acquire([
             'google:subject:' . $subject,
+            AccountMail::lockKey($email),
             'google:pseudo:' . strtolower($pseudoBase),
         ]);
         if ($locks === null) throw new RuntimeException('Connexion Google temporairement occupée.');
@@ -293,6 +294,10 @@ final class GoogleOAuth
             if ($linked !== null) {
                 $user = self::userById($db, (int)$linked['user_id']);
                 if ($user === null) throw new RuntimeException('Le compte CloudDrop lié n’existe plus.');
+                if (AccountMail::isTaken($email, (int)$user['id'], false)) {
+                    $pdo->commit();
+                    return self::syncGoogleProfile($user, $claims);
+                }
                 $db->execute(
                     'UPDATE oauth_accounts SET email = ?, email_verified = 1 WHERE provider = ? AND provider_subject = ?',
                     [$email, self::PROVIDER, $subject]
@@ -301,12 +306,8 @@ final class GoogleOAuth
                 return self::syncGoogleProfile($user, $claims);
             }
 
-            $emailLinked = $db->fetchOne(
-                'SELECT user_id FROM oauth_accounts WHERE provider = ? AND email = ? AND email_verified = 1 LIMIT 1',
-                [self::PROVIDER, $email]
-            );
-            if ($emailLinked !== null) {
-                throw new RuntimeException('Cette adresse Google est déjà associée à un autre compte.');
+            if (AccountMail::isTaken($email)) {
+                throw new DomainException('Cette adresse est déjà utilisée. Connectez-vous à votre compte CloudDrop pour y associer Google depuis votre profil.');
             }
 
             $pseudo = self::uniquePseudo($db, $pseudoBase);
@@ -341,6 +342,7 @@ final class GoogleOAuth
         $db = Database::getInstance();
         $locks = DatabaseAdvisoryLock::acquire([
             'google:subject:' . $subject,
+            AccountMail::lockKey($email),
             'google:user:' . $userId,
             'google:pseudo:' . strtolower(self::pseudoBase($claims)),
         ]);
@@ -365,6 +367,9 @@ final class GoogleOAuth
                 throw new RuntimeException('Un autre compte Google est déjà lié à ce compte CloudDrop.');
             }
 
+            if (AccountMail::isTaken($email, $userId)) {
+                throw new DomainException('Cette adresse Google est déjà utilisée par un autre compte.');
+            }
             if ($sameIdentity === null) {
                 $db->execute(
                     'INSERT INTO oauth_accounts (user_id, provider, provider_subject, email, email_verified, created_at) VALUES (?, ?, ?, ?, 1, NOW())',

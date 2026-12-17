@@ -74,6 +74,11 @@ try {
     exit;
 } catch (Throwable $exception) {
     error_log('CloudDrop Google OAuth callback failed: ' . $exception->getMessage());
+    if ($exception instanceof DomainException && in_array($mode, ['link', 'login'], true)) {
+        Ui::setFlash('error', $exception->getMessage());
+        header('Location: ' . (Auth::isLoggedIn() ? '/php/profile.php' : '/auth/login.php'));
+        exit;
+    }
     if ($mode === 'password' && Auth::isLoggedIn()) {
         Ui::setFlash('error', 'La confirmation Google a échoué. Aucun mot de passe n’a été créé; recommencez depuis le profil.');
         header('Location: /php/profile.php');

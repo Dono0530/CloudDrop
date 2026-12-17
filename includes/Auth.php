@@ -136,7 +136,7 @@ class Auth {
         $_SESSION['logged_in'] = true;
         $_SESSION['session_version'] = (int)$user['session_version'];
         $_SESSION['login_time'] = time();
-        $_SESSION['last_regeneration'] = time();
+        clouddrop_renew_session();
         $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
         try {
             Database::getInstance()->execute(
@@ -152,7 +152,7 @@ class Auth {
     public static function refreshSession(): void {
         if (!self::isLoggedIn()) throw new RuntimeException('Connexion requise.');
         session_regenerate_id(true);
-        $_SESSION['last_regeneration'] = time();
+        clouddrop_renew_session();
         $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
     }
 
@@ -195,20 +195,32 @@ class Auth {
             return ['success' => false, 'error' => 'Une adresse e-mail valide est requise.'];
         }
 
-        // Vérifier l'unicité
-        $exists = $db->fetchOne("SELECT id FROM users WHERE pseudo = ?", [$username]);
-        $registrationMessage = 'Votre demande a été traitée. Si les identifiants sont valides, vous pouvez vous connecter.';
-        if ($exists) {
-            return ['success' => true, 'message' => $registrationMessage];
+        $email = Mailer::enabled() ? $email : null;
+        $locks = DatabaseAdvisoryLock::acquire(['register:' . strtolower($username), $email === null ? '' : AccountMail::lockKey($email)]);
+        if ($locks === null) return ['success' => false, 'error' => 'Inscription temporairement occupée. Réessayez.'];
+        try {
+            if ($email !== null && AccountMail::isTaken($email)) {
+                return ['success' => false, 'error' => 'Cette adresse e-mail est déjà utilisée. Connectez-vous ou utilisez « Mot de passe oublié ? ».'];
+            }
+            if ($db->fetchOne('SELECT id FROM users WHERE pseudo = ?', [$username])) {
+                return ['success' => false, 'error' => 'Ce nom d’utilisateur est déjà utilisé.'];
+            }
+            $hashedPassword = password_hash($password, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
+            if ($email === null) {
+                $userId = $db->insert("INSERT INTO users (pseudo, mdp, role, created_at) VALUES (?, ?, 'user', NOW())", [$username, $hashedPassword]);
+            } else {
+                // Réserver l’adresse dès l’inscription. Seule la validation active la récupération.
+                $userId = $db->insert(
+                    "INSERT INTO users (pseudo, mdp, email, role, created_at) VALUES (?, ?, ?, 'user', NOW())",
+                    [$username, $hashedPassword, $email]
+                );
+            }
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? 0) !== 1062) throw $e;
+            return ['success' => false, 'error' => 'Ce pseudo ou cette adresse e-mail est déjà utilisé.'];
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
         }
-
-
-        // Créer l'utilisateur
-        $hashedPassword = password_hash($password, PASSWORD_DEFAULT, ['cost' => BCRYPT_COST]);
-        $userId = $db->insert(
-            "INSERT INTO users (pseudo, mdp, role, created_at) VALUES (?, ?, 'user', NOW())",
-            [$username, $hashedPassword]
-        );
 
         if (Mailer::enabled() && $email !== null) {
             try {
@@ -217,7 +229,7 @@ class Auth {
                 error_log('CloudDrop: envoi du message d’inscription indisponible.');
             }
         }
-        return ['success' => true, 'message' => $registrationMessage];
+        return ['success' => true, 'message' => 'Votre compte a été créé.'];
     }
 
     /**
@@ -242,7 +254,6 @@ class Auth {
     public static function logoutAfterAccountDeletion(): void {
         $_SESSION = [];
         session_regenerate_id(true);
-        $_SESSION['last_regeneration'] = time();
         $_SESSION[CSRF_TOKEN_NAME] = bin2hex(random_bytes(32));
     }
 

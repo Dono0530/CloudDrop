@@ -25,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($result['success']) {
             if (Mailer::enabled()) $result['message'] .= ' Vérifiez votre boîte e-mail ou demandez un nouveau lien depuis votre profil.';
-            $success = $result['message'] . ' <a href="/auth/login.php" style="color:var(--primary);font-weight:500;">Connectez-vous</a>';
+            $success = $result['message'] . ' <a href="/auth/login.php">Connectez-vous</a>';
         } else {
             $error = $result['error'];
         }
@@ -123,7 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <p style="text-align:center; margin-top:1.25rem; font-size:0.9rem; color:var(--text-muted);">
                 Déjà un compte ?
-                <a href="/auth/login.php" style="color:var(--primary); text-decoration:none; font-weight:500;">Se connecter</a>
+                <a href="/auth/login.php">Se connecter</a>
             </p>
         </div>
     </div>

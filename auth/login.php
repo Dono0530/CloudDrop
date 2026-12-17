@@ -97,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                            placeholder="Votre mot de passe" required>
                 </div>
 
-                <?php if (Mailer::enabled()): ?><p class="text-end"><a href="/auth/mail.php">Mot de passe oublié ?</a></p><?php endif; ?>
+                <?php if (Mailer::enabled()): ?><p class="text-end"><a href="/auth/mail.php"><i class="bi bi-key" aria-hidden="true"></i> Mot de passe oublié ?</a></p><?php endif; ?>
                 <?php if (defined('TURNSTILE_ENABLED') && TURNSTILE_ENABLED): ?>
                 <div class="turnstile-container" style="margin-top:1rem;display:flex;justify-content:center;">
                     <script<?= Ui::cspNonceAttribute() ?>>
@@ -140,7 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <p style="text-align:center; margin-top:1.25rem; font-size:0.9rem; color:var(--text-muted);">
                 Pas encore de compte ?
-                <a href="/auth/register.php" style="color:var(--primary); text-decoration:none; font-weight:500;">Créer un compte</a>
+                <a href="/auth/register.php">Créer un compte</a>
             </p>
         </div>
     </div>

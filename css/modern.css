@@ -4136,3 +4136,34 @@ html body :is(.file-filter-select-option,.folder-picker-option,.admin-autocomple
 
 .collection-notice { margin: 1rem 0; font-size: .875rem; line-height: 1.55; color: var(--text-muted); }
 .collection-notice a { color: var(--primary); text-decoration: underline; text-underline-offset: .15em; }
+
+.auth-card a:not(.btn-modern) {
+    color: var(--primary);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: .2em;
+}
+.auth-card a:not(.btn-modern):is(:hover, :focus-visible) { text-decoration-color: currentColor; }
+.password-field { display: block; position: relative; width: 100%; min-width: 0; }
+.password-field input.form-control-modern { padding-inline-end: 3rem !important; }
+.password-field input::-ms-reveal, .password-field input:disabled + button { display: none; }
+.password-field:has(.is-invalid) + .invalid-feedback { display: block; }
+.password-toggle {
+    position: absolute;
+    inset-inline-end: .25rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: 1.15rem;
+    cursor: pointer;
+}
+.password-toggle:is(:hover, :focus-visible) { background: var(--primary-bg); color: var(--primary); }
+.password-toggle:focus-visible { outline: 2px solid currentColor; }

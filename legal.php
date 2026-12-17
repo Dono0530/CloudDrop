@@ -140,7 +140,7 @@ $supportEmail = Ui::escape(Mailer::enabled() ? MAIL_ADDRESS : 'contact@dono0530.
         <?php elseif ($document === 'cookies'): ?>
         <section>
             <h2>Session et sécurité</h2>
-            <p>Un cookie de session permet à CloudDrop de reconnaître votre session d’une page à l’autre et de protéger vos actions. Il s’agit d’un cookie de session, normalement supprimé à la fermeture du navigateur, sous réserve de la restauration de session. CloudDrop limite la connexion à <?= (int)SESSION_LIFETIME / 3600 ?> heures. Le bloquer peut empêcher la connexion ou l’accès à un partage protégé.</p>
+            <p>Un cookie de session permet à CloudDrop de reconnaître votre session d’une page à l’autre et de protéger vos actions. Après connexion, le cookie reste valable pendant <?= (int)SESSION_LIFETIME / 86400 ?> jours d’inactivité, même après la fermeture du navigateur. Déconnectez-vous pour mettre fin à la session sur cet appareil. Le bloquer peut empêcher la connexion ou l’accès à un partage protégé.</p>
             <p>CloudDrop ne configure pas de cookies publicitaires ni de mesure d’audience. Le cookie de session est nécessaire à la sécurité et au service demandé. Les services de sécurité de Cloudflare peuvent utiliser des mécanismes de vérification sur votre appareil.</p>
         </section>
         <section>

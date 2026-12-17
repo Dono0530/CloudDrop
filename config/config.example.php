@@ -37,8 +37,7 @@ define('MAIL_SITE_URL', 'https://clouddrop.dono0530.online');
 // Identifiant immuable du compte principal, vérifié conjointement avec son rôle.
 define('SUPER_ADMIN_ID', 1);
 define('SESSION_NAME', 'CLOUDDROP_SESSION');
-define('SESSION_LIFETIME', 7200);
-define('SESSION_REGEN_INTERVAL', 300);
+define('SESSION_LIFETIME', 30 * 86400); // Durée d’inactivité maximale en secondes
 
 // ── UPLOADS ──────────────────────────────────────────────────────
 define('UPLOAD_DIR', '/var/lib/clouddrop/files/'); // Hors du webroot

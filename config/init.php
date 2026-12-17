@@ -61,7 +61,7 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     ini_set('session.use_strict_mode', 1);
     ini_set('session.use_only_cookies', 1);
     ini_set('session.gc_maxlifetime', SESSION_LIFETIME);
-    ini_set('session.cookie_lifetime', 0); // cookie de session (expire à la fermeture)
+    ini_set('session.cookie_lifetime', 0); // Les visiteurs anonymes gardent un cookie de session.
 
     $secureCookie = SESSION_COOKIE_SECURE;
     if ($secureCookie === null) {
@@ -82,22 +82,22 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-if (PHP_SAPI !== 'cli') {
-    // Expiration absolue de la session connectée.
-    if (!empty($_SESSION['user_id']) && isset($_SESSION['login_time'])
-        && time() - (int)$_SESSION['login_time'] > SESSION_LIFETIME) {
+/** Renouveler la connexion sans remplacer l’identifiant pendant les envois parallèles. */
+function clouddrop_renew_session(): void {
+    if (PHP_SAPI === 'cli' || empty($_SESSION['user_id'])) return;
+    $now = time();
+    $_SESSION['last_activity'] = $now;
+    $params = session_get_cookie_params();
+    unset($params['lifetime']);
+    $params['expires'] = $now + SESSION_LIFETIME;
+    setcookie(session_name(), session_id(), $params);
+}
+
+if (PHP_SAPI !== 'cli' && !empty($_SESSION['user_id'])) {
+    $lastActivity = (int)($_SESSION['last_activity'] ?? $_SESSION['login_time'] ?? 0);
+    if (time() - $lastActivity >= SESSION_LIFETIME) {
         $_SESSION = [];
         session_regenerate_id(true);
-    }
-
-    // ── RÉGÉNÉRATION PÉRIODIQUE DE L'ID DE SESSION ────────────────
-    if (isset($_SESSION['last_regeneration'])) {
-        if (time() - $_SESSION['last_regeneration'] > SESSION_REGEN_INTERVAL) {
-            session_regenerate_id(true);
-            $_SESSION['last_regeneration'] = time();
-        }
-    } else {
-        $_SESSION['last_regeneration'] = time();
     }
 }
 
@@ -224,3 +224,4 @@ if (ENCRYPTION_REQUIRED && PHP_SAPI !== 'cli') {
     }
 }
 if (PHP_SAPI !== 'cli') SiteControl::enforceRequestPolicy();
+if (($_SERVER['SCRIPT_NAME'] ?? '') !== '/auth/logout.php') clouddrop_renew_session();

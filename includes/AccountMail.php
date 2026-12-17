@@ -11,6 +11,25 @@ final class AccountMail
         return strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) ? strtolower($email) : null;
     }
 
+    public static function lockKey(string $email): string
+    {
+        return 'account-email:' . strtolower(trim($email));
+    }
+
+    /** À vérifier sous le verrou de l’adresse, y compris pour les anciennes inscriptions. */
+    public static function isTaken(string $email, int $exceptUser = 0, bool $includePending = true): bool
+    {
+        $db = Database::getInstance();
+        if (Mailer::enabled() && $db->fetchOne('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1', [$email, $exceptUser])) return true;
+        if ($db->fetchOne('SELECT user_id FROM oauth_accounts WHERE email = ? AND user_id <> ? LIMIT 1', [$email, $exceptUser])) return true;
+        return Mailer::enabled() && $includePending && $db->fetchOne(
+            "SELECT t.user_id FROM email_tokens t JOIN users u ON u.id = t.user_id
+             WHERE t.purpose = 'verify' AND t.email = ? AND t.user_id <> ?
+               AND t.expires_at > NOW() AND t.session_version = u.session_version LIMIT 1",
+            [$email, $exceptUser]
+        ) !== null;
+    }
+
     /** Rate limits persist across sessions. A lookup never reveals whether a user exists. */
     private static function allow(string $scope, string $address): bool
     {
@@ -37,7 +56,8 @@ final class AccountMail
 
     public static function requestVerification(int $userId, string $email, ?int $expectedVersion = null): bool
     {
-        if (!Mailer::enabled() || !self::allow('verify', $email)) return false;
+        if (!Mailer::enabled()) return false;
+        if (!self::allow('verify', $email)) return false;
         $db = Database::getInstance();
         $user = $db->fetchOne('SELECT id, email, email_verified_at, session_version FROM users WHERE id = ?', [$userId]);
         if ($user === null || ($expectedVersion !== null && (int)$user['session_version'] !== $expectedVersion)) return false;
@@ -61,11 +81,20 @@ final class AccountMail
         $token = bin2hex(random_bytes(32));
         $hash = hash('sha256', $token);
         $ttlMinutes = $purpose === 'reset' ? 30 : 1440;
-        $db->execute(
-            'INSERT INTO email_tokens (token_hash, user_id, purpose, email, session_version, expires_at) VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))
+        $locks = $purpose === 'verify' ? DatabaseAdvisoryLock::acquire([self::lockKey($email)]) : [];
+        if ($locks === null) return false;
+        try {
+            if ($purpose === 'verify' && self::isTaken($email, (int)$user['id'])) {
+                throw new DomainException('Cette adresse e-mail est déjà utilisée par un autre compte.');
+            }
+            $db->execute(
+                'INSERT INTO email_tokens (token_hash, user_id, purpose, email, session_version, expires_at) VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))
              ON DUPLICATE KEY UPDATE token_hash = VALUES(token_hash), email = VALUES(email), session_version = VALUES(session_version), expires_at = VALUES(expires_at)',
-            [$hash, $user['id'], $purpose, $email, $user['session_version'], $ttlMinutes]
-        );
+                [$hash, $user['id'], $purpose, $email, $user['session_version'], $ttlMinutes]
+            );
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
+        }
         $link = rtrim(MAIL_SITE_URL, '/') . '/auth/mail.php?action=' . $purpose . '#' . $token;
         try {
             if ($purpose === 'verify') {
@@ -87,11 +116,13 @@ final class AccountMail
         if ($purpose === 'reset' && ($password === null || strlen($password) > 72 || (function_exists('mb_strlen') ? mb_strlen($password, 'UTF-8') : strlen($password)) < 12)) return false;
         $db = Database::getInstance();
         $hash = hash('sha256', $token);
-        $record = $db->fetchOne('SELECT user_id FROM email_tokens WHERE token_hash = ? AND purpose = ?', [$hash, $purpose]);
+        $record = $db->fetchOne('SELECT user_id, email FROM email_tokens WHERE token_hash = ? AND purpose = ?', [$hash, $purpose]);
         if ($record === null) return false;
+        $locks = DatabaseAdvisoryLock::acquire([self::lockKey($record['email'])]);
+        if ($locks === null) return false;
         $pdo = $db->getPdo();
-        $pdo->beginTransaction();
         try {
+            $pdo->beginTransaction();
             $user = $db->fetchOne('SELECT id, email, email_verified_at, role, password_auth_enabled, session_version FROM users WHERE id = ? FOR UPDATE', [$record['user_id']]);
             $entry = $db->fetchOne('SELECT * FROM email_tokens WHERE token_hash = ? AND purpose = ? AND expires_at > NOW() FOR UPDATE', [$hash, $purpose]);
             if ($user === null || $entry === null || (string)$user['session_version'] !== (string)$entry['session_version']) {
@@ -99,6 +130,10 @@ final class AccountMail
                 return false;
             }
             if ($purpose === 'verify') {
+                if (self::isTaken($entry['email'], (int)$user['id'], false)) {
+                    $pdo->rollBack();
+                    return false;
+                }
                 $db->execute('UPDATE users SET email = ?, email_verified_at = NOW(), session_version = session_version + 1 WHERE id = ?', [$entry['email'], $user['id']]);
             } elseif ($purpose === 'reset' && $password !== null && $user['role'] !== 'super_admin'
                 && (int)$user['id'] !== SUPER_ADMIN_ID && (int)$user['password_auth_enabled'] === 1
@@ -114,11 +149,18 @@ final class AccountMail
             if ($pdo->inTransaction()) $pdo->rollBack();
             error_log('CloudDrop: échec de validation du jeton mail.');
             return false;
+        } finally {
+            DatabaseAdvisoryLock::release($locks);
         }
 
+        if ($purpose === 'verify' && (int)($_SESSION['user_id'] ?? 0) === (int)$user['id']
+            && (int)($_SESSION['session_version'] ?? -1) === (int)$user['session_version']) {
+            $_SESSION['session_version']++;
+            Auth::refreshSession();
+        }
         if ($purpose === 'reset') {
             self::notify((int)$user['id'], 'Mot de passe réinitialisé', 'Le mot de passe de votre compte CloudDrop vient d’être réinitialisé. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
-        } elseif ($user['email'] !== null && $user['email'] !== $entry['email']) {
+        } elseif ($user['email_verified_at'] !== null && $user['email'] !== $entry['email']) {
             self::notifyAddress($user['email'], 'Adresse e-mail modifiée', 'L’adresse e-mail associée à votre compte CloudDrop a été modifiée. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
         }
         return true;

@@ -31,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif ($action === 'verify') {
         if (AccountMail::consume($token, 'verify')) {
-            $success = 'Votre adresse e-mail a été vérifiée. Vous pouvez vous reconnecter.';
+            $success = 'Votre adresse e-mail a été vérifiée.';
         } else {
             $error = 'Ce lien est invalide, expiré ou déjà utilisé. Demandez un nouveau lien depuis votre profil.';
         }

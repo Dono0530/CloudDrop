@@ -58,6 +58,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         try {
             if (AccountMail::requestVerification($userId, $email, (int)($_SESSION['session_version'] ?? 0))) profile_redirect('success', 'Consultez votre boîte e-mail pour confirmer votre adresse.');
+        } catch (DomainException $e) {
+            profile_redirect('error', $e->getMessage());
         } catch (Throwable $e) {
             error_log('CloudDrop: demande de vérification indisponible.');
         }
