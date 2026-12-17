@@ -138,7 +138,37 @@ try {
             fclose($userLock);
             upload_chunk_response(200, ['success' => true, 'complete' => false, 'processing' => true, 'chunkIndex' => $chunkIndex]);
         }
-    } else {
+    }
+
+    $now = time();
+    $age = $meta === null ? 0 : $now - max((int)$meta['updated_at'], (int)@filemtime($paths['meta']));
+    if ($age > UPLOAD_RESUME_TTL) {
+        upload_chunk_response(410, ['success' => false, 'error' => 'La fenêtre de reprise de 24 heures a expiré']);
+    }
+    if ($meta === null || $age >= UploadStorage::RECEIVING_IDLE_SECONDS) {
+        if (!UploadStorage::hasFreeTransferSlot($userId, $paths['meta'], $now)) {
+            upload_chunk_response(429, ['success' => false, 'error' => 'Tous les transferts sont occupés. Réessayez après la fin d’un envoi ou deux minutes d’inactivité.']);
+        }
+    }
+
+    if ($meta !== null && $age >= UploadStorage::RECEIVING_IDLE_SECONDS) {
+        // Réserver la place avant de relâcher le verrou utilisateur, sans recréer un fichier supprimé.
+        $transferLock = UploadStorage::lock($paths['lock'], true);
+        if ($transferLock === false) upload_chunk_response(503, ['success' => false, 'error' => 'Reprise temporairement occupée']);
+        try {
+            $meta = UploadStorage::readJson($paths['meta']);
+            if (($meta['state'] ?? '') !== 'receiving' || is_file($paths['cancel'])) {
+                upload_chunk_response(409, ['success' => false, 'error' => 'État du transfert modifié']);
+            }
+            $meta['updated_at'] = $now;
+            UploadStorage::writeJson($paths['meta'], $meta);
+        } finally {
+            flock($transferLock, LOCK_UN);
+            fclose($transferLock);
+        }
+    }
+
+    if ($meta === null) {
         $diskLocks = DatabaseAdvisoryLock::acquire(['upload:global-disk-reservation']);
         if ($diskLocks === null) {
             flock($userLock, LOCK_UN);
@@ -151,11 +181,9 @@ try {
             $activeMetaPaths = glob(rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '*.meta');
             if ($activeMetaPaths === false) throw new RuntimeException('Impossible d’inspecter les réservations d’upload.');
             $reservedBytes = 0;
-            $activeTransfers = 0;
             $globalTemporaryReserved = 0;
             $globalFinalReserved = 0;
             $reservedStates = ['receiving', 'queued', 'assembling', 'encrypting', 'retry_wait', 'failed'];
-            $activeStates = ['receiving', 'queued', 'assembling', 'encrypting', 'retry_wait'];
 
             foreach ($activeMetaPaths as $activeMetaPath) {
                 if (!is_file($activeMetaPath) || is_link($activeMetaPath)
@@ -190,17 +218,9 @@ try {
                 $globalFinalReserved += $budget['final'];
                 if ($activeUserId === $userId) {
                     $reservedBytes += (int)$reservedSize;
-                    if (in_array($activeState, $activeStates, true)) $activeTransfers++;
                 }
             }
 
-            if ($activeTransfers >= UPLOAD_CONCURRENT_LIMIT) {
-                DatabaseAdvisoryLock::release($diskLocks);
-                $diskLocks = null;
-                flock($userLock, LOCK_UN);
-                fclose($userLock);
-                upload_chunk_response(429, ['success' => false, 'error' => 'Nombre maximal de transferts simultanés atteint']);
-            }
             $usedBytes = $fm->getUserStorageUsage($userId);
             $storageQuota = $fm->getUserStorageQuota($userId);
             if ($usedBytes + $reservedBytes + $fileSize > $storageQuota) {

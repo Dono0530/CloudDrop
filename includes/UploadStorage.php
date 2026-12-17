@@ -4,6 +4,34 @@ declare(strict_types=1);
 /** Petits utilitaires pour le stockage privé des blocs et de l'état d'upload. */
 final class UploadStorage
 {
+    // Une réservation de disque reste valable 24 h, même quand le navigateur a fermé.
+    public const RECEIVING_IDLE_SECONDS = 120;
+
+    /** À appeler sous le verrou utilisateur avant un départ ou une reprise inactive. */
+    public static function hasFreeTransferSlot(int $userId, string $currentPath, int $now): bool
+    {
+        $pattern = rtrim(TEMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $userId . '_*.meta';
+        $files = glob($pattern);
+        if ($files === false) throw new RuntimeException('Liste des transferts indisponible.');
+        $active = 0;
+        foreach ($files as $path) {
+            if ($path === $currentPath || is_link($path)
+                || !preg_match('/^\d+_([a-f0-9]{32,64})\.meta$/D', basename($path), $match)) continue;
+            $meta = self::readJson($path);
+            if ($meta === null) {
+                if (!is_file($path)) continue;
+                throw new RuntimeException('État du transfert illisible.');
+            }
+            $age = $now - max((int)($meta['updated_at'] ?? 0), (int)@filemtime($path));
+            $state = $meta['state'] ?? 'receiving';
+            if ($age > UPLOAD_RESUME_TTL || is_file(self::paths($userId, $match[1])['cancel'])) continue;
+            if ($state === 'receiving' && $age >= self::RECEIVING_IDLE_SECONDS) continue;
+            if (!in_array($state, ['receiving', 'queued', 'assembling', 'encrypting', 'retry_wait'], true)) continue;
+            if (++$active >= UPLOAD_CONCURRENT_LIMIT) return false;
+        }
+        return true;
+    }
+
     /** Called under the transfer lock. Only the contiguous, committed prefix advances.
      * A final pass catches vanished files or a stale cursor after a crash.
      * The finalizer still verifies the actual content of each encrypted record.

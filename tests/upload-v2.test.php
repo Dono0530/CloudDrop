@@ -15,6 +15,25 @@ $put = static function(int $i) use ($prefix): void {
     file_put_contents($prefix.$i.'.sha256', hash('sha256', (string)$i));
 };
 try {
+    define('TEMP_DIR', $dir);
+    define('UPLOAD_LOCK_DIR', $dir);
+    define('UPLOAD_CONCURRENT_LIMIT', 2);
+    define('UPLOAD_RESUME_TTL', 86400);
+    $first = UploadStorage::paths(1, str_repeat('a', 32))['meta'];
+    $second = UploadStorage::paths(1, str_repeat('b', 32))['meta'];
+    $third = UploadStorage::paths(1, str_repeat('c', 32))['meta'];
+    $now = time();
+    foreach ([$first, $second] as $path) {
+        UploadStorage::writeJson($path, ['state' => 'receiving', 'updated_at' => $now]);
+    }
+    expectUpload(!UploadStorage::hasFreeTransferSlot(1, $third, $now), 'two live uploads');
+    expectUpload(UploadStorage::hasFreeTransferSlot(1, $first, $now), 'exclude self');
+    expectUpload(UploadStorage::hasFreeTransferSlot(1, $third, $now + 121), 'idle uploads release slots');
+    expectUpload(is_file($first) && is_file($second), 'resume metadata retained');
+    UploadStorage::writeJson($second, ['state' => 'encrypting', 'updated_at' => $now]);
+    UploadStorage::writeJson($third, ['state' => 'receiving', 'updated_at' => $now + 121]);
+    expectUpload(!UploadStorage::hasFreeTransferSlot(1, $first, $now + 121), 'resume respects active limit');
+
     $meta = [];
     foreach ([2, 0, 0, 3] as $i) {
         $put($i);
