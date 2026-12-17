@@ -171,7 +171,7 @@ class Auth {
             return ['success' => false, 'error' => 'Le nom d\'utilisateur doit faire entre 3 et 30 caractères'];
         }
         if (!preg_match('/^[a-zA-Z0-9_-]+$/', $username)) {
-            return ['success' => false, 'error' => 'Caractères autorisés : lettres, chiffres, tirets et underscores'];
+            return ['success' => false, 'field' => 'username', 'error' => 'Le nom d’utilisateur ne peut contenir que des lettres de A à Z sans accent, des chiffres, des tirets (-) et des tirets bas (_).'];
         }
         $passwordLength = function_exists('mb_strlen') ? mb_strlen($password, 'UTF-8') : strlen($password);
         if ($passwordLength < 12) {

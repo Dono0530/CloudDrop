@@ -133,7 +133,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             profile_redirect('error', 'Le pseudo doit faire entre 3 et 30 caractères.');
         }
         if (!preg_match('/^[a-zA-Z0-9_-]+$/D', $newPseudo)) {
-            profile_redirect('error', 'Caractères autorisés : lettres, chiffres, tirets et underscores.');
+            profile_redirect('error', 'Le pseudo ne peut contenir que des lettres de A à Z sans accent, des chiffres, des tirets (-) et des tirets bas (_).');
         }
         $exists = $db->fetchOne('SELECT id FROM users WHERE pseudo = ? AND id != ?', [$newPseudo, $userId]);
         if ($exists !== null) profile_redirect('error', 'Ce pseudo est déjà pris.');
@@ -416,7 +416,7 @@ $roleLabel = match ((string)$user['role']) {
                         <div class="form-group-modern mb-0">
                             <label for="profilePseudo">Pseudo</label>
                             <div class="profile-field-row">
-                                <input id="profilePseudo" type="text" name="new_pseudo" class="form-control-modern" value="<?= Ui::escape($user['pseudo']) ?>" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_-]+" autocomplete="username">
+                                <input id="profilePseudo" type="text" name="new_pseudo" class="form-control-modern" value="<?= Ui::escape($user['pseudo']) ?>" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_\-]+" title="Pseudo de 3 à 30 caractères. Utilisez les lettres de A à Z sans accent, les chiffres, - et _." autocomplete="username">
                                 <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-save" aria-hidden="true"></i> Enregistrer</button>
                             </div>
                             <small>3 à 30 caractères : lettres, chiffres, tirets et underscores.</small>

@@ -8,6 +8,7 @@ if (Auth::isLoggedIn()) {
 }
 
 $error = '';
+$usernameError = '';
 $success = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -27,7 +28,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (Mailer::enabled()) $result['message'] .= ' Confirmez votre adresse e-mail pour accéder à CloudDrop. Connectez-vous pour demander un nouveau lien.';
             $success = $result['message'] . ' <a href="/auth/login.php">Connectez-vous</a>';
         } else {
-            $error = $result['error'];
+            if (($result['field'] ?? '') === 'username') {
+                $usernameError = $result['error'];
+            } else {
+                $error = $result['error'];
+            }
         }
     }
 }
@@ -73,9 +78,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="form-group-modern">
                     <label for="username">Nom d'utilisateur</label>
                     <input type="text" id="username" name="username" class="form-control-modern"
-                           placeholder="3-30 caractères (lettres, chiffres, - _)" required
-                           pattern="[a-zA-Z0-9_-]{3,30}"
+                           placeholder="Ex. Camille_42" required autocomplete="username"
+                           pattern="[a-zA-Z0-9_\-]{3,30}" aria-describedby="usernameHint"
+                           title="Nom d’utilisateur de 3 à 30 caractères, sans espace ni accent. Utilisez les lettres de A à Z, les chiffres, - et _."
+                           <?= $usernameError !== '' ? 'aria-invalid="true" autofocus' : '' ?>
                            value="<?= Ui::escape(is_string($_POST['username'] ?? null) ? $_POST['username'] : '') ?>">
+                    <?php if ($usernameError !== ''): ?>
+                        <div id="usernameHint" class="alert-modern alert-danger-modern mt-2" role="alert"><?= Ui::escape($usernameError) ?></div>
+                    <?php else: ?>
+                        <small id="usernameHint">3 à 30 caractères. Lettres de A à Z sans accent, chiffres, tirets (-) et tirets bas (_).</small>
+                    <?php endif; ?>
                 </div>
 
                 <?php if (Mailer::enabled()): ?>
