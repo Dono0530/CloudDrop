@@ -351,13 +351,13 @@ test('les avatars sont affichés dans les listes connectées et l’upload cible
   assert.match(styles, /\.file-meta-user \.avatar\s*\{[^}]*width:\s*20px/);
 });
 
-test('un upload interrompu se reprend uniquement par son propriétaire pendant 24 heures', () => {
+test('un upload interrompu se reprend uniquement par son propriétaire pendant 10 minutes', () => {
   const resume = source('php/upload_resume.php');
   const chunk = source('php/upload_chunk.php');
   const purge = source('php/maintenance/purge_uploads.php');
   const upload = source('js/upload.js');
-  assert.match(source('config/init.php'), /UPLOAD_RESUME_TTL[^\n]*86400/);
-  assert.match(source('config/config.example.php'), /UPLOAD_RESUME_TTL[^\n]*86400/);
+  assert.match(source('config/init.php'), /UPLOAD_RESUME_TTL[^\n]*600/);
+  assert.match(source('config/config.example.php'), /UPLOAD_RESUME_TTL[^\n]*600/);
   assert.match(resume, /REQUEST_METHOD[^\n]*POST/);
   assert.match(resume, /Auth::isLoggedIn/);
   assert.match(resume, /Auth::validateCsrf/);
@@ -382,7 +382,7 @@ test('un upload interrompu se reprend uniquement par son propriétaire pendant 2
   assert.match(chunk, /upload_chunk_response\(507/);
   assert.match(chunk, /Espace disque insuffisant/);
   assert.match(purge, /UPLOAD_RESUME_TTL/);
-  assert.match(purge, /: 86400/);
+  assert.match(purge, /: 600/);
 });
 
 test('les uploads sont assemblés, hachés et chiffrés en flux sans rejet MIME', () => {
@@ -444,7 +444,7 @@ test('les erreurs temporaires conservent les morceaux et exposent leur état', (
   assert.match(dispatcher, /UPLOAD_LOG_FILE/);
   assert.match(progress, /'phase'/);
   assert.match(upload, /FINALIZE_IDLE_TIMEOUT_MS/);
-  assert.match(upload, /Les morceaux sont conservés pendant 24 h/);
+  assert.match(upload, /Les morceaux sont conservés pendant 10 minutes/);
   assert.doesNotMatch(upload, /data\.state === 'failed'[\s\S]{0,240}forgetResumeTransfer/);
   assert.doesNotMatch(upload, /Date\.now\(\) - lastServerActivity[\s\S]{0,400}_cleanupRemote/);
 });

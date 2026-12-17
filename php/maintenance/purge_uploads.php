@@ -6,10 +6,10 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-require_once __DIR__ . '/../../config/config.php';
+require_once __DIR__ . '/../../config/init.php';
 require_once __DIR__ . '/../../includes/UploadStorage.php';
 
-$ttl = defined('UPLOAD_RESUME_TTL') ? max(3600, (int)UPLOAD_RESUME_TTL) : 86400;
+$ttl = defined('UPLOAD_RESUME_TTL') ? (int)UPLOAD_RESUME_TTL : 600;
 $tempDirectory = realpath(TEMP_DIR);
 if ($tempDirectory === false || !is_dir($tempDirectory)) {
     fwrite(STDOUT, "Aucun dossier temporaire à nettoyer.\n");
@@ -47,8 +47,23 @@ foreach ($entries as $entry) {
         fclose($lock);
         continue;
     }
+    // Un bloc peut encore être en cours d’écriture pendant une connexion lente.
+    $slots = [];
+    for ($slot = 0; $slot < UPLOAD_CHUNK_CONCURRENCY; $slot++) {
+        $handle = UploadStorage::lock(UploadStorage::transferChunkSlotLockPath($userId, $fileId, $slot), true);
+        if ($handle === false) break;
+        $slots[] = $handle;
+    }
+    if (count($slots) < UPLOAD_CHUNK_CONCURRENCY) {
+        foreach ($slots as $handle) fclose($handle);
+        fclose($lock);
+        continue;
+    }
+    $part = rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part';
+    if (is_file($part) && !is_link($part) && @unlink($part)) $removedFiles++;
     $removedFiles += UploadStorage::removeTransferFiles($paths['prefix']);
     if (is_file($paths['meta']) && !is_link($paths['meta']) && @unlink($paths['meta'])) $removedTransfers++;
+    foreach ($slots as $handle) fclose($handle);
     flock($lock, LOCK_UN);
     fclose($lock);
 }
@@ -77,7 +92,7 @@ foreach ($entries as $entry) {
     }
     if (is_file($metaPath)) continue;
     if (is_link($path) || !is_file($path) || (int)@filemtime($path) > $cutoff) continue;
-    $lockPath = $tempDirectory . $userId . '_' . $fileId . '_lock';
+    $lockPath = UploadStorage::paths($userId, $fileId)['lock'];
     $lock = UploadStorage::lock($lockPath, true);
     if ($lock === false) continue;
     if (!is_file($metaPath) && is_file($path) && !is_link($path) && (int)@filemtime($path) <= $cutoff && @unlink($path)) $removedFiles++;

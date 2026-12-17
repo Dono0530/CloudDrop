@@ -33,6 +33,8 @@ try {
 }
 if (is_file($paths['done'])) JsonResponse::success(['cancelled' => false, 'state' => 'complete']);
 if (is_link($paths['meta'])) JsonResponse::error('Transfert introuvable', 404);
+$userLock = UploadStorage::lock($paths['user_lock']);
+if (!$userLock) JsonResponse::error('Annulation indisponible', 503);
 $marker = @fopen($paths['cancel'], 'xb');
 if ($marker === false && !is_file($paths['cancel'])) JsonResponse::error('Impossible d’annuler le transfert', 500);
 if (is_resource($marker)) {
@@ -41,28 +43,22 @@ if (is_resource($marker)) {
     fclose($marker);
     @chmod($paths['cancel'], 0600);
 }
-$lock = UploadStorage::lock($paths['lock']);
-if ($lock !== false) {
-    $removeFinalizerPart = static function () use ($userId, $fileId): void {
-        $uploadDirectory = realpath(UPLOAD_DIR);
-        if ($uploadDirectory === false) return;
-        $partPath = rtrim($uploadDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part';
-        if (is_file($partPath) && !is_link($partPath)) @unlink($partPath);
-    };
-    $meta = UploadStorage::readJson($paths['meta']);
-    if (is_array($meta)) {
-        UploadStorage::removeTransferFiles($paths['prefix']);
-        $removeFinalizerPart();
-        @unlink($paths['meta']);
-        @unlink($paths['cancel']);
-    } else {
-        UploadStorage::removeTransferFiles($paths['prefix']);
-        $removeFinalizerPart();
-        if (is_file($paths['meta']) && !is_link($paths['meta'])) @unlink($paths['meta']);
-        @unlink($paths['cancel']);
-    }
-    UploadStorage::moveLegacyLocksForUser($userId);
-    flock($lock, LOCK_UN);
-    fclose($lock);
+// Le marqueur bloque aussi les requêtes déjà parties du navigateur.
+$slots = [];
+for ($slot = 0; $slot < UPLOAD_CHUNK_CONCURRENCY; $slot++) {
+    $handle = UploadStorage::lock(UploadStorage::transferChunkSlotLockPath($userId, $fileId, $slot));
+    if (!$handle) JsonResponse::error('Annulation indisponible', 503);
+    $slots[] = $handle;
 }
-JsonResponse::success(['cancelled' => true, 'state' => 'cancelling']);
+$lock = UploadStorage::lock($paths['lock']);
+if (!$lock) JsonResponse::error('Annulation indisponible', 503);
+clearstatcache();
+if (is_file($paths['done'])) JsonResponse::success(['cancelled' => false, 'state' => 'complete']);
+UploadStorage::removeTransferFiles($paths['prefix']);
+$part = rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.' . $userId . '_' . $fileId . '.part';
+foreach ([$part, $paths['meta']] as $path) {
+    if (is_file($path) && !is_link($path) && !@unlink($path)) {
+        JsonResponse::error('Suppression incomplète. Réessayez.', 500);
+    }
+}
+JsonResponse::success(['cancelled' => true, 'state' => 'cancelled']);

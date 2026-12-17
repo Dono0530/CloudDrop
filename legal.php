@@ -119,7 +119,7 @@ $supportEmail = Ui::escape(Mailer::enabled() ? MAIL_ADDRESS : 'contact@dono0530.
             <h2>Durées de conservation</h2>
             <dl class="legal-durations">
                 <dt>Compte et fichiers</dt><dd>Le compte est conservé jusqu’à sa suppression. Le contenu d’un fichier est retiré à sa suppression. Certaines métadonnées, notamment son nom, sa taille et la date de suppression, peuvent subsister jusqu’à la suppression du compte. Aucune sauvegarde de la base ou des fichiers n’est réalisée.</dd>
-                <dt>Transferts interrompus</dt><dd>Nettoyage des fragments inactifs après 24 heures.</dd>
+                <dt>Transferts interrompus</dt><dd>Nettoyage des fragments inactifs après 10 minutes.</dd>
                 <dt>Activité et accès aux liens</dt><dd>180 jours, puis purge au prochain passage horaire.</dd>
                 <dt>Journaux web du serveur</dt><dd>Rotation hebdomadaire avec quatre archives, en plus du journal en cours.</dd>
                 <dt>Demandes et signalements</dt><dd>Le temps du traitement et, en cas de litige ou d’obligation légale, pour la durée nécessaire à la défense des droits ou imposée par la loi.</dd>
@@ -148,7 +148,7 @@ $supportEmail = Ui::escape(Mailer::enabled() ? MAIL_ADDRESS : 'contact@dono0530.
             <h3>Préférences d’affichage</h3>
             <p>Le navigateur mémorise le mode clair ou sombre (<code>theme</code>) et la disposition choisie (<code>cloud-layout</code>) pour les prochaines visites, jusqu’à leur modification ou leur effacement.</p>
             <h3>Reprise des envois</h3>
-            <p>Pour retrouver un envoi interrompu, CloudDrop peut conserver localement son identifiant, le nom, la taille et la date de modification du fichier, le dossier et des informations sur le découpage. Ces données de reprise ne contiennent pas le fichier lui-même. Ces entrées, associées à votre compte dans ce navigateur, expirent après <?= (int)UPLOAD_RESUME_TTL / 3600 ?> heures sans mise à jour et sont effacées à la prochaine lecture de cette liste.</p>
+            <p>Pour retrouver un envoi interrompu, CloudDrop peut conserver localement son identifiant, le nom, la taille et la date de modification du fichier, le dossier et des informations sur le découpage. Ces données de reprise ne contiennent pas le fichier lui-même. Ces entrées, associées à votre compte dans ce navigateur, expirent après <?= (int)UPLOAD_RESUME_TTL / 60 ?> minutes sans mise à jour et sont effacées à la prochaine lecture de cette liste.</p>
         </section>
         <section>
             <h2>Effacer ces données</h2>

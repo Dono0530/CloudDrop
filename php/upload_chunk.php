@@ -34,7 +34,7 @@ $totalChunks = filter_var($_SERVER['HTTP_X_TOTAL_CHUNKS'] ?? null, FILTER_VALIDA
 $fileSize = filter_var($_SERVER['HTTP_X_FILE_SIZE'] ?? null, FILTER_VALIDATE_INT);
 $folderId = filter_var($_SERVER['HTTP_X_FOLDER_ID'] ?? '0', FILTER_VALIDATE_INT);
 $fileId = strtolower((string)($_SERVER['HTTP_X_FILE_ID'] ?? ''));
-$originalName = (string)($_SERVER['HTTP_X_FILE_NAME'] ?? '');
+$originalName = rawurldecode((string)($_SERVER['HTTP_X_FILE_NAME'] ?? ''));
 $clientHash = strtolower((string)($_SERVER['HTTP_X_CHUNK_SHA256'] ?? ''));
 $nameInfo = UploadPolicy::validateName($originalName);
 if (is_array($nameInfo)) $originalName = $nameInfo['name'];
@@ -120,8 +120,12 @@ try {
         upload_chunk_response(409, ['success' => false, 'error' => 'Identifiant de transfert déjà utilisé']);
     }
 
+    if (is_file($paths['cancel'])) {
+        upload_chunk_response(410, ['success' => false, 'error' => 'Transfert supprimé']);
+    }
     if (is_file($paths['meta'])) {
         $meta = UploadStorage::readJson($paths['meta']);
+        $transferData = UploadStorage::matchLegacyName($meta, $originalName, $transferData);
         if (!is_array($meta) || ($meta['transfer'] ?? null) !== $transferData) {
             flock($userLock, LOCK_UN);
             fclose($userLock);
@@ -142,8 +146,8 @@ try {
 
     $now = time();
     $age = $meta === null ? 0 : $now - max((int)$meta['updated_at'], (int)@filemtime($paths['meta']));
-    if ($age > UPLOAD_RESUME_TTL) {
-        upload_chunk_response(410, ['success' => false, 'error' => 'La fenêtre de reprise de 24 heures a expiré']);
+    if ($age >= UPLOAD_RESUME_TTL) {
+        upload_chunk_response(410, ['success' => false, 'error' => 'La fenêtre de reprise de 10 minutes a expiré']);
     }
     if ($meta === null || $age >= UploadStorage::RECEIVING_IDLE_SECONDS) {
         if (!UploadStorage::hasFreeTransferSlot($userId, $paths['meta'], $now)) {
@@ -191,11 +195,11 @@ try {
                     continue;
                 }
                 $fileModifiedAt = @filemtime($activeMetaPath);
-                if ($fileModifiedAt === false || $now - $fileModifiedAt > UPLOAD_RESUME_TTL) continue;
+                if ($fileModifiedAt === false || $now - $fileModifiedAt >= UPLOAD_RESUME_TTL) continue;
                 $activeMeta = UploadStorage::readJson($activeMetaPath);
                 if (!is_array($activeMeta)) throw new RuntimeException('Métadonnées de réservation illisibles.');
                 $lastActivity = max((int)($activeMeta['updated_at'] ?? 0), $fileModifiedAt);
-                if ($now - $lastActivity > UPLOAD_RESUME_TTL) continue;
+                if ($now - $lastActivity >= UPLOAD_RESUME_TTL) continue;
                 $activeState = (string)($activeMeta['state'] ?? 'receiving');
                 if (!in_array($activeState, $reservedStates, true)) continue;
 
@@ -265,6 +269,7 @@ try {
 
             $temporaryKey = CryptoManager::newDataKey($uploadContext);
             $meta = [
+                'name_encoding' => 'utf8',
                 'created_at' => $now,
                 'protocol' => $v2Pilot ? 2 : 1,
                 'chunk_size' => CHUNK_SIZE,
@@ -293,8 +298,8 @@ fclose($userLock);
 if (!is_array($meta) || is_file($paths['cancel'])) {
     upload_chunk_response(410, ['success' => false, 'error' => 'Transfert annulé ou expiré']);
 }
-if (time() - (int)($meta['updated_at'] ?? 0) > UPLOAD_RESUME_TTL) {
-    upload_chunk_response(410, ['success' => false, 'error' => 'La fenêtre de reprise de 24 heures a expiré']);
+if (time() - (int)($meta['updated_at'] ?? 0) >= UPLOAD_RESUME_TTL) {
+    upload_chunk_response(410, ['success' => false, 'error' => 'La fenêtre de reprise de 10 minutes a expiré']);
 }
 $wrappedTemporaryKey = $meta['crypto']['wrapped_dek'] ?? null;
 if (!is_string($wrappedTemporaryKey) || $wrappedTemporaryKey === '') {
@@ -322,6 +327,10 @@ if ($transferSlot === false) {
     fclose($userSlot);
     header('Retry-After: 1');
     upload_chunk_response(429, ['success' => false, 'error' => 'Trop de morceaux sont déjà en cours pour ce fichier. Réessayez dans un instant.']);
+}
+clearstatcache();
+if (!is_file($paths['meta']) || is_file($paths['cancel'])) {
+    upload_chunk_response(410, ['success' => false, 'error' => 'Transfert supprimé ou expiré']);
 }
 $chunkLock = UploadStorage::lock(UploadStorage::chunkLockPath($userId, $fileId, $chunkIndex), true);
 if ($chunkLock === false) {

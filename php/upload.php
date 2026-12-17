@@ -89,14 +89,14 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
         <div><strong>Uploads temporairement désactivés.</strong> L’envoi reprendra lorsque l’administrateur les réactivera.</div>
     </div>
 
-    <div id="uploadResumeNotice" class="alert-modern alert-info-modern mb-4" role="status" hidden>
-        <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
-        <div>
-            <strong>Un envoi interrompu peut être repris.</strong>
-            Sélectionnez à nouveau le même fichier dans les 24 heures pour reprendre là où il s'est arrêté.
-            <button type="button" id="resumeChooseFilesBtn" class="btn-modern btn-ghost btn-sm ms-2">Choisir le même fichier</button>
+    <section id="uploadResumeNotice" class="card-modern mb-4" aria-labelledby="resumeTitle" hidden>
+        <div class="card-body-modern">
+            <h2 class="h5" id="resumeTitle">Envois à reprendre</h2>
+            <p class="small text-muted">Sélectionnez le fichier d’origine pour continuer. Les morceaux sont supprimés après 10 minutes d’inactivité.</p>
+            <div id="resumeList"></div>
+            <input type="file" id="resumeFileInput" hidden>
         </div>
-    </div>
+    </section>
 
     <div class="card-modern fade-in fade-in-delay-1" data-uploads-disabled="<?= $uploadsDisabled ? '1' : '0' ?>">
         <div class="card-body-modern">
@@ -174,7 +174,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 </button>
                 <div class="d-flex gap-2 ms-auto">
                     <button id="cancelBtn" class="btn-modern btn-danger-modern" style="display:none;">
-                        <i class="bi bi-stop-circle"></i> Annuler
+                        <i class="bi bi-pause-circle"></i> Mettre en pause
                     </button>
                     <button id="uploadBtn" class="btn-modern btn-primary-modern btn-lg" disabled>
                         <i class="bi bi-upload"></i> Lancer le transfert
@@ -192,7 +192,7 @@ $uploadsDisabled = !Auth::isAdmin() && SiteControl::settings()['uploads_disabled
                 <div>
                     <strong>Bon à savoir :</strong>
                     L'upload se fait par morceaux chiffrés de 8 Mio, avec deux morceaux envoyés en parallèle par fichier.
-                    Si vous rechargez la page ou perdez la connexion, vous avez 24 heures pour sélectionner le même fichier et reprendre l'envoi.
+                    Si vous rechargez la page ou perdez la connexion, vous avez 10 minutes pour sélectionner le même fichier et reprendre l'envoi.
                 </div>
             </div>
         </div>

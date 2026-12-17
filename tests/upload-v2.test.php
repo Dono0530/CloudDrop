@@ -18,7 +18,7 @@ try {
     define('TEMP_DIR', $dir);
     define('UPLOAD_LOCK_DIR', $dir);
     define('UPLOAD_CONCURRENT_LIMIT', 2);
-    define('UPLOAD_RESUME_TTL', 86400);
+    define('UPLOAD_RESUME_TTL', 600);
     $first = UploadStorage::paths(1, str_repeat('a', 32))['meta'];
     $second = UploadStorage::paths(1, str_repeat('b', 32))['meta'];
     $third = UploadStorage::paths(1, str_repeat('c', 32))['meta'];

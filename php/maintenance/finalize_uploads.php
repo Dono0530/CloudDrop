@@ -299,7 +299,6 @@ foreach ($entries as $entry) {
             @unlink($paths['assembled_part']);
             UploadStorage::removeTransferFiles($paths['prefix']);
             @unlink($paths['meta']);
-            @unlink($paths['cancel']);
             UploadFinalizer::log($userId, $fileId, 'Transfert annulé par le propriétaire.');
         } else {
             $message = $e->getMessage();
@@ -307,9 +306,8 @@ foreach ($entries as $entry) {
             @unlink($paths['assembled_part']);
             unset($meta['worker_started_at']);
             $attempts = max(1, (int)($meta['attempt_count'] ?? 1));
-            $age = time() - (int)($meta['created_at'] ?? time());
             $permanent = UploadFinalizer::isPermanentFailure($message);
-            $exhausted = $attempts >= UPLOAD_FINALIZE_MAX_ATTEMPTS || $age >= UPLOAD_RESUME_TTL;
+            $exhausted = $attempts >= UPLOAD_FINALIZE_MAX_ATTEMPTS;
             UploadFinalizer::log($userId, $fileId, 'Finalisation échouée (' . ($permanent ? 'définitive' : 'temporaire') . ', tentative ' . $attempts . '): ' . $message);
             if ($permanent || $exhausted) {
                 if (($meta['phase'] ?? '') !== 'publish') {

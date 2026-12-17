@@ -80,14 +80,13 @@ if (!is_file($paths['meta']) || is_link($paths['meta'])) {
     upload_resume_response(404, ['success' => false, 'error' => 'Aucun transfert à reprendre']);
 }
 $meta = UploadStorage::readJson($paths['meta']);
+$transferData = UploadStorage::matchLegacyName($meta, $originalName, $transferData);
 if (!is_array($meta) || ($meta['transfer'] ?? null) !== $transferData) {
     upload_resume_response(409, ['success' => false, 'error' => 'Les paramètres du transfert ont changé']);
 }
 $lastActivity = max((int)($meta['updated_at'] ?? 0), (int)@filemtime($paths['meta']));
-if ($now - $lastActivity > UPLOAD_RESUME_TTL) {
-    UploadStorage::removeTransferFiles($paths['prefix']);
-    @unlink($paths['meta']);
-    upload_resume_response(410, ['success' => false, 'error' => 'La fenêtre de reprise de 24 heures a expiré', 'expired' => true]);
+if ($now - $lastActivity >= UPLOAD_RESUME_TTL) {
+    upload_resume_response(410, ['success' => false, 'error' => 'La fenêtre de reprise de 10 minutes a expiré', 'expired' => true]);
 }
 if (is_file($paths['cancel']) || ($meta['state'] ?? '') === 'cancelled') {
     upload_resume_response(200, ['success' => true, 'complete' => false, 'state' => 'cancelled', 'received_chunks' => []]);

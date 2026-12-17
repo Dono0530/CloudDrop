@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Petits utilitaires pour le stockage privé des blocs et de l'état d'upload. */
 final class UploadStorage
 {
-    // Une réservation de disque reste valable 24 h, même quand le navigateur a fermé.
+    // Une réservation de disque reste valable 10 min, même quand le navigateur a fermé.
     public const RECEIVING_IDLE_SECONDS = 120;
 
     /** À appeler sous le verrou utilisateur avant un départ ou une reprise inactive. */
@@ -24,7 +24,7 @@ final class UploadStorage
             }
             $age = $now - max((int)($meta['updated_at'] ?? 0), (int)@filemtime($path));
             $state = $meta['state'] ?? 'receiving';
-            if ($age > UPLOAD_RESUME_TTL || is_file(self::paths($userId, $match[1])['cancel'])) continue;
+            if ($age >= UPLOAD_RESUME_TTL || is_file(self::paths($userId, $match[1])['cancel'])) continue;
             if ($state === 'receiving' && $age >= self::RECEIVING_IDLE_SECONDS) continue;
             if (!in_array($state, ['receiving', 'queued', 'assembling', 'encrypting', 'retry_wait'], true)) continue;
             if (++$active >= UPLOAD_CONCURRENT_LIMIT) return false;
@@ -57,6 +57,18 @@ final class UploadStorage
         }
         $meta['cursor'] = $count;
         return true;
+    }
+
+    public static function matchLegacyName(?array $meta, string $originalName, array $transferData): array
+    {
+        if (is_array($meta) && !isset($meta['name_encoding'])) {
+            // Les anciens clients enregistraient le nom encodé par encodeURIComponent.
+            $legacyName = strtr(rawurlencode($originalName), ['%21' => '!', '%27' => "'", '%28' => '(', '%29' => ')', '%2A' => '*']);
+            if (($meta['transfer']['original_name_hash'] ?? '') === hash('sha256', $legacyName)) {
+                $transferData['original_name_hash'] = $meta['transfer']['original_name_hash'];
+            }
+        }
+        return $transferData;
     }
 
     public static function chunkDigest(string $path): ?string
@@ -253,7 +265,7 @@ final class UploadStorage
             if (is_link($path) || !is_file($path)) continue;
             if ($keepMeta && preg_match('/\.meta$/D', $path)) continue;
             if ($keepDone && preg_match('/\.done$/D', $path)) continue;
-            if (str_ends_with($path, 'lock')) continue;
+            if (str_ends_with($path, 'lock') || $path === $prefix . 'cancel') continue;
             if (@unlink($path)) $removed++;
         }
         return $removed;

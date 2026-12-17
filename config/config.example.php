@@ -51,7 +51,7 @@ define('CHUNK_SIZE', 8 * 1024 * 1024); // 8 Mio par requête
 define('UPLOAD_CONCURRENT_LIMIT', 2); // Maximum d'envois simultanés par compte
 define('UPLOAD_CHUNK_CONCURRENCY', 3); // Morceaux simultanés par fichier
 define('UPLOAD_V2_USERS', []); // Identifiants entiers des comptes pilotes, vide par défaut
-define('UPLOAD_RESUME_TTL', 86400); // Reprise d'un upload interrompu pendant 24 heures
+define('UPLOAD_RESUME_TTL', 600); // Reprise d'un upload interrompu pendant 10 minutes
 define('UPLOAD_MIN_FREE_BYTES', 1024 * 1024 * 1024); // Garder au moins 1 Gio libre sur les volumes temporaires et fichiers
 define('UPLOAD_SYNC_FINALIZE_MAX_SIZE', 16 * 1024 * 1024); // Finalisation immédiate dans la requête jusqu'à 16 Mio
 define('UPLOAD_FINALIZE_MAX_ATTEMPTS', 8); // Après ces échecs, conserver une erreur visible puis nettoyer à expiration

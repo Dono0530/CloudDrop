@@ -30,9 +30,9 @@ defined('UPLOAD_V2_USERS') || define('UPLOAD_V2_USERS', []);
 defined('UPLOAD_CHUNK_CONCURRENCY') || define('UPLOAD_CHUNK_CONCURRENCY', 3);
 defined('USER_STORAGE_QUOTA') || define('USER_STORAGE_QUOTA', MAX_FILE_SIZE);
 defined('AVATAR_DIR') || define('AVATAR_DIR', rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'avatars' . DIRECTORY_SEPARATOR);
-// Les fragments d'un upload interrompu restent disponibles 24 heures afin
+// Les fragments d'un upload interrompu restent disponibles 10 minutes afin
 // que la même personne puisse reprendre son transfert après une reconnexion.
-defined('UPLOAD_RESUME_TTL') || define('UPLOAD_RESUME_TTL', 86400);
+defined('UPLOAD_RESUME_TTL') || define('UPLOAD_RESUME_TTL', 600);
 defined('UPLOAD_MIN_FREE_BYTES') || define('UPLOAD_MIN_FREE_BYTES', 1024 * 1024 * 1024);
 defined('UPLOAD_LOCK_DIR') || define('UPLOAD_LOCK_DIR',
     rtrim(dirname(rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR)), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.clouddrop_locks' . DIRECTORY_SEPARATOR
