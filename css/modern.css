@@ -1163,11 +1163,12 @@ select.form-control-modern {
 .profile-email-status { flex-wrap: wrap; }
 .profile-email-status strong { min-width: 0; overflow-wrap: anywhere; }
 .profile-email-status span { margin-inline-start: auto; font-size: .85rem; }
-.profile-email-change summary { list-style: none; max-width: 100%; white-space: normal; }
-.profile-email-change summary::-webkit-details-marker { display: none; }
-.profile-email-change summary span { display: inline-flex; gap: .55rem; align-items: center; }
-.profile-email-change[open] summary span:first-child,
-.profile-email-change:not([open]) summary span:last-child { display: none; }
+.profile-security-action + .profile-security-action { margin-top: 1rem; }
+.profile-security-action summary { list-style: none; max-width: 100%; white-space: normal; }
+.profile-security-action summary::-webkit-details-marker { display: none; }
+.profile-security-action summary span { display: inline-flex; gap: .55rem; align-items: center; }
+.profile-security-action[open] summary span:first-child,
+.profile-security-action:not([open]) summary span:last-child { display: none; }
 
 .profile-form small {
     display: block;

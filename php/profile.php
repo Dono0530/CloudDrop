@@ -452,7 +452,7 @@ $roleLabel = match ((string)$user['role']) {
                             <p class="profile-form-hint text-break" role="status">Confirmation en attente pour <strong><?= Ui::escape($pendingMail['email']) ?></strong>. Ouvrez le lien reçu à cette adresse.</p>
                         <?php endif; ?>
                         <?php if ($canEditEmail || !$hasVerifiedEmail): ?>
-                            <details class="profile-email-change">
+                            <details class="profile-security-action">
                                 <summary class="btn-modern btn-outline-modern">
                                     <span><i class="bi bi-pencil" aria-hidden="true"></i>
                                         <?= $hasVerifiedEmail ? 'Changer d’adresse e-mail' : 'Confirmer mon adresse e-mail' ?>
@@ -491,78 +491,102 @@ $roleLabel = match ((string)$user['role']) {
                             <span>Compte Google lié : <strong><?= Ui::escape($googleAccount['email']) ?></strong></span>
                         </div>
                         <?php if (!empty($user['password_auth_enabled'])): ?>
-                            <form method="POST" class="profile-form" target="_self">
-                                <?= Auth::csrfField() ?>
-                                <input type="hidden" name="action" value="unlink_google">
-                                <div class="form-group-modern">
-                                    <label for="unlinkGooglePassword">Mot de passe CloudDrop pour dissocier Google</label>
-                                    <input id="unlinkGooglePassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
-                                </div>
-                                <button type="submit" class="btn-modern btn-outline-modern"><i class="bi bi-link-45deg" aria-hidden="true"></i> Dissocier mon compte Google</button>
-                                <small>Votre mot de passe CloudDrop restera actif pour vous connecter.</small>
-                            </form>
+                            <details class="profile-security-action">
+                                <summary class="btn-modern btn-outline-modern">
+                                    <span><i class="bi bi-link-45deg" aria-hidden="true"></i> Dissocier mon compte Google</span>
+                                    <span><i class="bi bi-x-lg" aria-hidden="true"></i> Annuler</span>
+                                </summary>
+                                <form method="POST" class="profile-form mt-3" target="_self">
+                                    <?= Auth::csrfField() ?>
+                                    <input type="hidden" name="action" value="unlink_google">
+                                    <div class="form-group-modern">
+                                        <label for="unlinkGooglePassword">Mot de passe CloudDrop pour dissocier Google</label>
+                                        <input id="unlinkGooglePassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
+                                    </div>
+                                    <button type="submit" class="btn-modern btn-outline-modern"><i class="bi bi-link-45deg" aria-hidden="true"></i> Confirmer la dissociation</button>
+                                    <small>Votre mot de passe CloudDrop restera actif pour vous connecter.</small>
+                                </form>
+                            </details>
                         <?php else: ?>
                             <p class="profile-google-status">Créez un mot de passe CloudDrop ci-dessous si vous souhaitez pouvoir dissocier Google.</p>
                         <?php endif; ?>
                     <?php elseif (empty($user['password_auth_enabled'])): ?>
                         <p class="profile-google-status" role="status"><i class="bi bi-google" aria-hidden="true"></i> Ce compte utilise Google pour se connecter.</p>
                     <?php elseif (GoogleOAuth::isConfigured()): ?>
-                        <form method="POST" action="/auth/google_start.php" class="profile-form" target="_self" data-oauth-submit data-submit-label="Ouverture de Google…">
-                            <?= Auth::csrfField() ?>
-                            <input type="hidden" name="mode" value="link">
-                            <div class="form-group-modern">
-                                <label for="googleLinkPassword">Mot de passe actuel pour lier Google</label>
-                                <input id="googleLinkPassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
-                            </div>
-                            <button type="submit" class="btn-modern btn-outline-modern"><i class="bi bi-google" aria-hidden="true"></i> Lier mon compte Google</button>
-                        </form>
+                        <details class="profile-security-action">
+                            <summary class="btn-modern btn-outline-modern">
+                                <span><i class="bi bi-google" aria-hidden="true"></i> Lier mon compte Google</span>
+                                <span><i class="bi bi-x-lg" aria-hidden="true"></i> Annuler</span>
+                            </summary>
+                            <form method="POST" action="/auth/google_start.php" class="profile-form mt-3" target="_self" data-oauth-submit data-submit-label="Ouverture de Google…">
+                                <?= Auth::csrfField() ?>
+                                <input type="hidden" name="mode" value="link">
+                                <div class="form-group-modern">
+                                    <label for="googleLinkPassword">Mot de passe actuel pour lier Google</label>
+                                    <input id="googleLinkPassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
+                                </div>
+                                <button type="submit" class="btn-modern btn-outline-modern"><i class="bi bi-google" aria-hidden="true"></i> Continuer avec Google</button>
+                            </form>
+                        </details>
                     <?php else: ?>
                         <p class="text-muted">La connexion Google n’est pas encore configurée sur le serveur.</p>
                     <?php endif; ?>
 
                     <?php if (!empty($user['password_auth_enabled'])): ?>
-                    <form method="POST" class="profile-form">
-                        <?= Auth::csrfField() ?>
-                        <input type="hidden" name="action" value="change_password">
-                        <div class="form-group-modern">
-                            <label for="currentPassword">Mot de passe actuel</label>
-                            <input id="currentPassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
-                        </div>
-                        <div class="form-group-modern">
-                            <label for="newPassword">Nouveau mot de passe</label>
-                            <input id="newPassword" type="password" name="new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="profilePasswordHelp">
-                            <div class="profile-password-strength" data-profile-password-strength hidden aria-live="polite">
-                                <div class="profile-password-strength-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-                                <span data-profile-password-label></span>
+                    <details class="profile-security-action">
+                        <summary class="btn-modern btn-outline-modern">
+                            <span><i class="bi bi-key" aria-hidden="true"></i> Changer de mot de passe</span>
+                            <span><i class="bi bi-x-lg" aria-hidden="true"></i> Annuler</span>
+                        </summary>
+                        <form method="POST" class="profile-form mt-3">
+                            <?= Auth::csrfField() ?>
+                            <input type="hidden" name="action" value="change_password">
+                            <div class="form-group-modern">
+                                <label for="currentPassword">Mot de passe actuel</label>
+                                <input id="currentPassword" type="password" name="current_password" class="form-control-modern" required autocomplete="current-password">
                             </div>
-                            <small id="profilePasswordHelp">Au moins 12 caractères, 72 octets maximum.</small>
-                        </div>
-                        <div class="form-group-modern">
-                            <label for="confirmPassword">Confirmer le nouveau mot de passe</label>
-                            <input id="confirmPassword" type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
-                        </div>
-                        <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key" aria-hidden="true"></i> Modifier le mot de passe</button>
-                    </form>
+                            <div class="form-group-modern">
+                                <label for="newPassword">Nouveau mot de passe</label>
+                                <input id="newPassword" type="password" name="new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="profilePasswordHelp">
+                                <div class="profile-password-strength" data-profile-password-strength hidden aria-live="polite">
+                                    <div class="profile-password-strength-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                                    <span data-profile-password-label></span>
+                                </div>
+                                <small id="profilePasswordHelp">Au moins 12 caractères, 72 octets maximum.</small>
+                            </div>
+                            <div class="form-group-modern">
+                                <label for="confirmPassword">Confirmer le nouveau mot de passe</label>
+                                <input id="confirmPassword" type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
+                            </div>
+                            <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key" aria-hidden="true"></i> Modifier le mot de passe</button>
+                        </form>
+                    </details>
                     <?php elseif ($googleAccount !== null && GoogleOAuth::isConfigured()): ?>
-                    <form method="POST" class="profile-form" target="_self" data-oauth-submit data-submit-label="Confirmation Google…">
-                        <?= Auth::csrfField() ?>
-                        <input type="hidden" name="action" value="start_google_password_setup">
-                        <div class="form-group-modern">
-                            <label for="newPassword">Créer un mot de passe CloudDrop</label>
-                            <input id="newPassword" type="password" name="new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="profilePasswordHelp">
-                            <div class="profile-password-strength" data-profile-password-strength hidden aria-live="polite">
-                                <div class="profile-password-strength-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-                                <span data-profile-password-label></span>
+                    <details class="profile-security-action">
+                        <summary class="btn-modern btn-outline-modern">
+                            <span><i class="bi bi-key" aria-hidden="true"></i> Créer un mot de passe CloudDrop</span>
+                            <span><i class="bi bi-x-lg" aria-hidden="true"></i> Annuler</span>
+                        </summary>
+                        <form method="POST" class="profile-form mt-3" target="_self" data-oauth-submit data-submit-label="Confirmation Google…">
+                            <?= Auth::csrfField() ?>
+                            <input type="hidden" name="action" value="start_google_password_setup">
+                            <div class="form-group-modern">
+                                <label for="newPassword">Créer un mot de passe CloudDrop</label>
+                                <input id="newPassword" type="password" name="new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="profilePasswordHelp">
+                                <div class="profile-password-strength" data-profile-password-strength hidden aria-live="polite">
+                                    <div class="profile-password-strength-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                                    <span data-profile-password-label></span>
+                                </div>
+                                <small id="profilePasswordHelp">Au moins 12 caractères, 72 octets maximum.</small>
                             </div>
-                            <small id="profilePasswordHelp">Au moins 12 caractères, 72 octets maximum.</small>
-                        </div>
-                        <div class="form-group-modern">
-                            <label for="confirmPassword">Confirmer le mot de passe</label>
-                            <input id="confirmPassword" type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
-                        </div>
-                        <p class="profile-form-hint">Google vous demandera de confirmer votre identité avant d’activer ce mot de passe.</p>
-                        <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key" aria-hidden="true"></i> Créer mon mot de passe</button>
-                    </form>
+                            <div class="form-group-modern">
+                                <label for="confirmPassword">Confirmer le mot de passe</label>
+                                <input id="confirmPassword" type="password" name="confirm_new_password" class="form-control-modern" required minlength="12" maxlength="72" autocomplete="new-password">
+                            </div>
+                            <p class="profile-form-hint">Google vous demandera de confirmer votre identité avant d’activer ce mot de passe.</p>
+                            <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-key" aria-hidden="true"></i> Créer mon mot de passe</button>
+                        </form>
+                    </details>
                     <?php else: ?>
                     <p class="text-muted mb-0">L’authentification par mot de passe CloudDrop est désactivée pour ce compte.</p>
                     <?php endif; ?>

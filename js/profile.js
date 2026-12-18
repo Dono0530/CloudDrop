@@ -1,8 +1,14 @@
 /* Aperçu local de photo et retour visuel sur la solidité du mot de passe. */
 document.addEventListener('DOMContentLoaded', () => {
-    const emailChange = document.querySelector('.profile-email-change');
-    emailChange?.addEventListener('toggle', () => {
-        if (!emailChange.open) emailChange.querySelector('form').reset();
+    document.querySelectorAll('.profile-security-action').forEach(section => {
+        section.addEventListener('toggle', () => {
+            if (section.open) return;
+            const form = section.querySelector('form');
+            form.reset();
+            form.querySelectorAll('input[autocomplete$="password"]').forEach(input => { input.value = ''; });
+            const meter = form.querySelector('[data-profile-password-strength]');
+            if (meter) meter.hidden = true;
+        });
     });
 
     const avatarInput = document.getElementById('profileAvatarInput');
