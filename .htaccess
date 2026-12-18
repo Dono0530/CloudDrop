@@ -5,6 +5,7 @@
 # Empêcher le listage des répertoires
 Options -Indexes -MultiViews
 RewriteEngine On
+RewriteOptions AllowNoSlash
 
 # Empêcher l'accès aux fichiers sensibles sur Apache 2.4 et anciens.
 <FilesMatch "(?i)\.(json|md|sql|log|bak|backup|old|orig|save|swp|env|ini|pem|key|conf|sh|patch|diff)$|~$">

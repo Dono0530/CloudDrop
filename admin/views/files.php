@@ -22,7 +22,7 @@
                             <td data-label="Rôle"><span class="badge-modern <?= $user['role'] === 'super_admin' ? 'badge-success' : ($user['role'] === 'admin' ? 'badge-danger' : 'badge-primary') ?>"><?= Ui::escape($user['role']) ?></span></td>
                             <td data-label="Fichiers"><?= (int)$user['file_count'] ?><?php if (!empty($missingByUser[(int)$user['id']])): ?> <span class="badge-modern badge-warning" title="Fichiers absents du stockage"><?= (int)$missingByUser[(int)$user['id']] ?> indisponible(s)</span><?php endif; ?></td>
                             <td data-label="Quota par compte">
-                                <form method="POST" action="/admin?tab=files" class="storage-quota-form">
+                                <form method="POST" action="/admin/?tab=files" class="storage-quota-form">
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="set_user_storage_quota">
                                     <input type="hidden" name="user_id" value="<?= (int)$user['id'] ?>">

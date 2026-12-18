@@ -3,7 +3,7 @@
         <div class="card-modern">
             <div class="card-header-modern"><i class="bi bi-sliders" aria-hidden="true"></i> Disponibilité du service</div>
             <div class="card-body-modern">
-                <form method="POST" action="/admin?tab=settings">
+                <form method="POST" action="/admin/?tab=settings">
                     <?= Auth::csrfField() ?>
                     <input type="hidden" name="action" value="save_controls">
                     <input type="hidden" name="maintenance_mode" value="0">
