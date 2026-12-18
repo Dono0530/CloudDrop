@@ -34,7 +34,7 @@ $db = Database::getInstance();
 $user = Auth::getUser();
 $googleAccount = GoogleOAuth::linkedAccount($userId);
 $mailAccount = Mailer::enabled() ? $db->fetchOne('SELECT email, email_verified_at FROM users WHERE id = ?', [$userId]) : null;
-$pendingMail = Mailer::enabled() ? $db->fetchOne("SELECT email FROM email_tokens WHERE user_id = ? AND purpose = 'verify' AND expires_at > NOW()", [$userId]) : null;
+$pendingMail = Mailer::enabled() ? $db->fetchOne("SELECT email FROM email_tokens WHERE user_id = ? AND purpose = 'verify' AND expires_at > NOW() AND session_version = ?", [$userId, (int)$_SESSION['session_version']]) : null;
 if ($user === null) {
     Auth::logout();
     header('Location: /auth/login.php');
@@ -50,6 +50,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if ($action === 'verify_email' && Mailer::enabled()) {
         $email = AccountMail::normalize($_POST['email'] ?? null);
         if ($email === null) profile_redirect('error', 'Adresse e-mail invalide.');
+        if (!empty($mailAccount['email_verified_at']) && AccountMail::normalize($mailAccount['email']) === $email) {
+            profile_redirect('error', 'Cette adresse est déjà vérifiée. Saisissez une autre adresse pour la remplacer.');
+        }
         if (!empty($user['password_auth_enabled'])) {
             $password = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
             if (!Auth::verifyCurrentPassword($password)) profile_redirect('error', 'Mot de passe incorrect ou trop de tentatives.');
@@ -57,7 +60,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             profile_redirect('error', 'Utilisez l’adresse vérifiée de votre compte Google lié.');
         }
         try {
-            if (AccountMail::requestVerification($userId, $email, (int)($_SESSION['session_version'] ?? 0))) profile_redirect('success', 'Consultez votre boîte e-mail pour confirmer votre adresse.');
+            if (AccountMail::requestVerification($userId, $email, (int)($_SESSION['session_version'] ?? 0))) profile_redirect('success', 'Ouvrez le lien envoyé à la nouvelle adresse pour confirmer le changement.');
         } catch (DomainException $e) {
             profile_redirect('error', $e->getMessage());
         } catch (Throwable $e) {
@@ -432,24 +435,54 @@ $roleLabel = match ((string)$user['role']) {
                 </div>
                 <div class="card-body-modern">
                     <?php if (Mailer::enabled()): ?>
-                        <div class="profile-google-status" role="status">
-                            <i class="bi bi-envelope-check" aria-hidden="true"></i>
-                            <span><?= !empty($mailAccount['email_verified_at']) ? 'Adresse vérifiée : ' . Ui::escape($mailAccount['email']) : 'Aucune adresse e-mail vérifiée' ?></span>
-                        </div>
-                        <?php if ($pendingMail !== null): ?><p class="text-muted small">Confirmation en attente pour <?= Ui::escape($pendingMail['email']) ?>.</p><?php endif; ?>
-                        <form method="POST" class="profile-form">
-                            <?= Auth::csrfField() ?>
-                            <input type="hidden" name="action" value="verify_email">
-                            <div class="form-group-modern">
-                                <label for="profileEmail">Adresse e-mail de sécurité</label>
-                                <input id="profileEmail" name="email" type="email" autocomplete="email" maxlength="254" required class="form-control-modern" value="<?= Ui::escape($pendingMail['email'] ?? $mailAccount['email'] ?? $googleAccount['email'] ?? '') ?>" <?= empty($user['password_auth_enabled']) ? 'readonly' : '' ?>>
-                                <small>Recevez les notifications de sécurité et les liens de récupération.</small>
+                        <?php
+                        $hasVerifiedEmail = !empty($mailAccount['email_verified_at']);
+                        $canEditEmail = !empty($user['password_auth_enabled']);
+                        ?>
+                        <h3 class="h6">Adresse e-mail de sécurité</h3>
+                        <p class="profile-form-hint">CloudDrop utilise cette adresse pour les alertes de sécurité et la récupération du compte.</p>
+                        <?php if ($hasVerifiedEmail): ?>
+                            <div class="profile-google-status profile-email-status">
+                                <i class="bi bi-envelope-check" aria-hidden="true"></i>
+                                <strong><?= Ui::escape($mailAccount['email']) ?></strong>
+                                <span><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Vérifiée</span>
                             </div>
-                            <?php if (!empty($user['password_auth_enabled'])): ?>
-                                <div class="form-group-modern"><label for="emailPassword">Mot de passe actuel</label><input id="emailPassword" name="current_password" type="password" autocomplete="current-password" class="form-control-modern" required></div>
-                            <?php endif; ?>
-                            <button type="submit" class="btn-modern btn-outline-modern"><i class="bi bi-envelope-paper" aria-hidden="true"></i> Envoyer le lien de confirmation</button>
-                        </form>
+                        <?php endif; ?>
+                        <?php if ($pendingMail !== null): ?>
+                            <p class="profile-form-hint text-break" role="status">Confirmation en attente pour <strong><?= Ui::escape($pendingMail['email']) ?></strong>. Ouvrez le lien reçu à cette adresse.</p>
+                        <?php endif; ?>
+                        <?php if ($canEditEmail || !$hasVerifiedEmail): ?>
+                            <details class="profile-email-change">
+                                <summary class="btn-modern btn-outline-modern">
+                                    <span><i class="bi bi-pencil" aria-hidden="true"></i>
+                                        <?= $hasVerifiedEmail ? 'Changer d’adresse e-mail' : 'Confirmer mon adresse e-mail' ?>
+                                    </span>
+                                    <span><i class="bi bi-x-lg" aria-hidden="true"></i> Annuler</span>
+                                </summary>
+                                <form method="POST" class="profile-form mt-3">
+                                    <?= Auth::csrfField() ?>
+                                    <input type="hidden" name="action" value="verify_email">
+                                    <div class="form-group-modern">
+                                        <label for="profileEmail"><?= $hasVerifiedEmail ? 'Nouvelle adresse e-mail' : 'Adresse e-mail à confirmer' ?></label>
+                                        <input id="profileEmail" name="email" type="email" autocomplete="email" maxlength="254" required class="form-control-modern"
+                                               placeholder="vous@exemple.fr" aria-describedby="emailChangeHelp"
+                                               value="<?= Ui::escape($pendingMail['email'] ?? ($hasVerifiedEmail ? '' : ($mailAccount['email'] ?? $googleAccount['email'] ?? ''))) ?>" <?= $canEditEmail ? '' : 'readonly' ?>>
+                                        <small id="emailChangeHelp"><?= $hasVerifiedEmail
+                                            ? 'Votre adresse actuelle reste active jusqu’à ce que vous confirmiez la nouvelle via le lien reçu par e-mail.'
+                                            : 'Ouvrez le lien reçu par e-mail pour activer cette adresse de sécurité.' ?></small>
+                                    </div>
+                                    <?php if ($canEditEmail): ?>
+                                        <div class="form-group-modern">
+                                            <label for="emailPassword">Mot de passe actuel</label>
+                                            <input id="emailPassword" name="current_password" type="password" autocomplete="current-password" class="form-control-modern" required>
+                                        </div>
+                                    <?php endif; ?>
+                                    <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-envelope-paper" aria-hidden="true"></i> Envoyer le lien de confirmation</button>
+                                </form>
+                            </details>
+                        <?php else: ?>
+                            <p class="profile-form-hint">Pour changer d’adresse e-mail, créez d’abord un mot de passe CloudDrop.</p>
+                        <?php endif; ?>
                         <hr>
                     <?php endif; ?>
                     <?php if ($googleAccount !== null): ?>

@@ -1,5 +1,10 @@
 /* Aperçu local de photo et retour visuel sur la solidité du mot de passe. */
 document.addEventListener('DOMContentLoaded', () => {
+    const emailChange = document.querySelector('.profile-email-change');
+    emailChange?.addEventListener('toggle', () => {
+        if (!emailChange.open) emailChange.querySelector('form').reset();
+    });
+
     const avatarInput = document.getElementById('profileAvatarInput');
     const avatarPreview = document.getElementById('profileAvatarPreview');
     const avatarFallback = document.getElementById('profileAvatarFallback');
