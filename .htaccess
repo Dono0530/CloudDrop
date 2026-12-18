@@ -5,7 +5,6 @@
 # Empêcher le listage des répertoires
 Options -Indexes -MultiViews
 RewriteEngine On
-RewriteOptions AllowNoSlash
 
 # Empêcher l'accès aux fichiers sensibles sur Apache 2.4 et anciens.
 <FilesMatch "(?i)\.(json|md|sql|log|bak|backup|old|orig|save|swp|env|ini|pem|key|conf|sh|patch|diff)$|~$">
@@ -41,7 +40,7 @@ RewriteRule ^(?:php/maintenance|admin/views)(?:/|$) - [F,NC,L]
 # Les anciens liens GET/HEAD restent valides. Aucun renvoi des corps POST.
 RewriteCond %{THE_REQUEST} "\s/+admin/index[.]php(?:[?\s])"
 RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
-RewriteRule ^admin/index[.]php$ /admin [R=302,L,NE]
+RewriteRule ^admin/index[.]php$ /admin/ [R=302,L,NE]
 RewriteCond %{THE_REQUEST} "\s/+index[.]php(?:[?\s])"
 RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
 RewriteRule ^index[.]php$ / [R=302,L,NE]

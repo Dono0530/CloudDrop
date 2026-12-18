@@ -52,7 +52,7 @@ $siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
                     <?php endif; ?>
                     <a href="/profil" class="nav-link<?= $siteHeaderActive('profile') ?>"><span class="site-nav-avatar"><?= Avatar::render($siteHeaderUser['avatar_filename'] ?? null, (int)($siteHeaderUser['id'] ?? 0), (string)($siteHeaderUser['pseudo'] ?? $_SESSION['username']), 'avatar avatar-sm') ?></span> Profil</a>
                     <?php if ($siteHeaderIsAdmin): ?>
-                        <a href="/admin" class="nav-link<?= $siteHeaderActive('admin') ?>"><i class="bi bi-shield-lock" aria-hidden="true"></i> Administration</a>
+                        <a href="/admin/" class="nav-link<?= $siteHeaderActive('admin') ?>"><i class="bi bi-shield-lock" aria-hidden="true"></i> Administration</a>
                     <?php endif; ?>
                     <form method="POST" action="/deconnexion" class="site-nav-logout">
                         <?= Auth::csrfField() ?>

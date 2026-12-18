@@ -163,7 +163,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($flashSuccess !== '') Ui::setFlash('success', $flashSuccess);
     if ($flashError !== '') Ui::setFlash('error', $flashError);
     $query = http_build_query(['tab' => $tab]);
-    header('Location: /admin?' . $query);
+    header('Location: /admin/?' . $query);
     exit;
 }
 

@@ -16,7 +16,7 @@ test('les URL courtes ciblent uniquement les pages prévues et les anciens POST 
   })) {
     assert.ok(rules.includes('RewriteRule ^' + url + '/?$ ' + script + ' [END]'));
     assert.ok(rules.includes('RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$\nRewriteRule ^' +
-      script.replace('.', '[.]') + '$ /' + url + ' [R=302,L,NE]'));
+      script.replace('.', '[.]') + '$ /' + url + (url === 'admin' ? '/' : '') + ' [R=302,L,NE]'));
   }
   assert.doesNotMatch(source('includes/SiteHeader.php'), /(?:href|action)="[^"]*\.php/);
 });

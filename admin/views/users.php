@@ -24,7 +24,7 @@
                         <td data-label="Actions">
                             <div class="d-flex flex-wrap gap-2">
                                 <?php if ($u['role'] === 'user' || (Auth::isSuperAdmin() && $u['role'] === 'admin')): ?>
-                                    <a class="btn-modern btn-outline-modern btn-sm" href="/admin?tab=bans&amp;user_id=<?= (int)$u['id'] ?>">
+                                    <a class="btn-modern btn-outline-modern btn-sm" href="/admin/?tab=bans&amp;user_id=<?= (int)$u['id'] ?>">
                                         <i class="bi bi-person-lock" aria-hidden="true"></i> <?= $userBanned ? 'Gérer le bannissement' : 'Bannir' ?>
                                     </a>
                                 <?php endif; ?>
