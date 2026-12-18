@@ -24,12 +24,12 @@
                         <td data-label="Actions">
                             <div class="d-flex flex-wrap gap-2">
                                 <?php if ($u['role'] === 'user' || (Auth::isSuperAdmin() && $u['role'] === 'admin')): ?>
-                                    <a class="btn-modern btn-outline-modern btn-sm" href="/admin/index.php?tab=bans&amp;user_id=<?= (int)$u['id'] ?>">
+                                    <a class="btn-modern btn-outline-modern btn-sm" href="/admin?tab=bans&amp;user_id=<?= (int)$u['id'] ?>">
                                         <i class="bi bi-person-lock" aria-hidden="true"></i> <?= $userBanned ? 'Gérer le bannissement' : 'Bannir' ?>
                                     </a>
                                 <?php endif; ?>
                                 <?php if (Auth::isSuperAdmin() && (int)$u['id'] !== (int)$_SESSION['user_id'] && $u['role'] !== 'super_admin'): ?>
-                                    <form method="POST" action="/admin/index.php?tab=users" data-superadmin-password data-superadmin-title="Supprimer ce compte" data-superadmin-message="Cette action supprime le compte et ses données associées. Saisissez votre mot de passe super-admin pour confirmer.">
+                                    <form method="POST" action="/admin?tab=users" data-superadmin-password data-superadmin-title="Supprimer ce compte" data-superadmin-message="Cette action supprime le compte et ses données associées. Saisissez votre mot de passe super-admin pour confirmer.">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="delete_user">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">

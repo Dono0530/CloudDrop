@@ -40,7 +40,7 @@ final class ShareAccess
         if (($_SESSION['share_access_notices'][(int)$share['id']] ?? null) === self::version($share)) return;
         header('Cache-Control: no-store');
         header('Referrer-Policy: no-referrer');
-        header('Location: /php/share.php?token=' . rawurlencode($share['token']), true, 303);
+        header('Location: /partage?token=' . rawurlencode($share['token']), true, 303);
         exit;
     }
 

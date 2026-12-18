@@ -13,7 +13,7 @@ $pending = $action === 'pending';
 if ($pending) {
     Auth::requireLogin();
     if (empty($_SESSION['needs_email_verification'])) {
-        header('Location: /index.php');
+        header('Location: /');
         exit;
     }
     $userId = (int)$_SESSION['user_id'];
@@ -158,17 +158,17 @@ $title = match ($action) {
         </form>
         <?php endif; ?>
         <?php if ($pending): ?>
-            <p class="mt-4 text-center"><a href="/index.php">J’ai confirmé mon adresse</a></p>
-            <form action="/auth/logout.php" method="post" class="text-center">
+            <p class="mt-4 text-center"><a href="/">J’ai confirmé mon adresse</a></p>
+            <form action="/deconnexion" method="post" class="text-center">
                 <?= Auth::csrfField() ?>
                 <button class="btn-modern btn-outline-modern" type="submit">Se déconnecter</button>
             </form>
         <?php elseif (Auth::isLoggedIn()): ?>
-            <p class="mt-4 text-center"><a href="/index.php">Continuer vers CloudDrop</a></p>
+            <p class="mt-4 text-center"><a href="/">Continuer vers CloudDrop</a></p>
         <?php else: ?>
-            <p class="mt-4 text-center"><a href="/auth/login.php">Retour à la connexion</a></p>
+            <p class="mt-4 text-center"><a href="/connexion">Retour à la connexion</a></p>
         <?php endif; ?>
-        <?php if ($action === 'reset'): ?><p class="text-center"><a href="/auth/mail.php">Demander un nouveau lien</a></p><?php endif; ?>
+        <?php if ($action === 'reset'): ?><p class="text-center"><a href="/email">Demander un nouveau lien</a></p><?php endif; ?>
     </div></div>
 </main>
 <script src="<?= Ui::asset('/js/theme.js') ?>"></script>

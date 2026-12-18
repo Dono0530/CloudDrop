@@ -11,5 +11,5 @@ if (!Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? '')) {
 }
 
 Auth::logout();
-header('Location: /auth/login.php');
+header('Location: /connexion');
 exit;

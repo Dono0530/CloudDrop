@@ -7,6 +7,31 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
+test('les URL courtes ciblent uniquement les pages prévues et les anciens POST restent intacts', () => {
+  const rules = source('.htaccess').replaceAll('\r\n', '\n');
+  for (const [url, script] of Object.entries({
+    connexion: 'auth/login.php', inscription: 'auth/register.php', email: 'auth/mail.php',
+    profil: 'php/profile.php', fichiers: 'php/download.php', upload: 'php/upload.php',
+    partage: 'php/share.php', admin: 'admin/index.php'
+  })) {
+    assert.ok(rules.includes('RewriteRule ^' + url + '/?$ ' + script + ' [END]'));
+    assert.ok(rules.includes('RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$\nRewriteRule ^' +
+      script.replace('.', '[.]') + '$ /' + url + ' [R=302,L,NE]'));
+  }
+  assert.doesNotMatch(source('includes/SiteHeader.php'), /(?:href|action)="[^"]*\.php/);
+});
+
+test('tous les comptes utilisent Go et le curseur de reprise', () => {
+  for (const name of ['chunk', 'cancel', 'progress', 'resume']) {
+    const controller = source('php/upload_' + name + '.php');
+    assert.doesNotMatch(controller, /UPLOAD_V2_USERS|v2Pilot/);
+    assert.match(controller, /session_write_close/);
+  }
+  assert.match(source('includes/CryptoManager.php'), /proc_open\(\['\/usr\/local\/libexec\/clouddrop-upload'\]/);
+  assert.match(source('php/upload_chunk.php'), /UploadStorage::advanceCursor/);
+  assert.doesNotMatch(source('js/upload.js'), /uploadConfig.adaptive/);
+});
+
 test('les fichiers ne peuvent plus être rendus publics par l’application', () => {
   const fileManager = source('includes/FileManager.php');
   const upload = source('js/upload.js');
@@ -344,7 +369,7 @@ test('les avatars sont affichés dans les listes connectées et l’upload cible
   assert.match(manager, /u\.id, u\.pseudo, u\.avatar_filename/);
   assert.match(header, /Avatar::render/);
   assert.match(files, /Importer un fichier/);
-  assert.match(files, /\/php\/upload\.php/);
+  assert.match(files, /href="\/upload<\?= \$folderId/);
   assert.match(files, /Avatar::render/);
   assert.match(source('php/dashboard.php'), /Avatar::render/);
   assert.match(styles, /\.site-nav-avatar \.avatar\s*\{[^}]*width:\s*22px/);

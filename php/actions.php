@@ -35,7 +35,7 @@ if (isset($_GET['share'])) {
     $confirmation = is_string($_GET['confirm'] ?? null) ? $_GET['confirm'] : '';
     if (($file['risk_level'] ?? 'normal') === 'elevated' && !$isOwner
         && !DownloadConfirmation::valid($confirmation, 'share', $token)) {
-        header('Location: /php/confirm_download.php?share=' . rawurlencode($token), true, 303);
+        header('Location: /confirmer-telechargement?share=' . rawurlencode($token), true, 303);
         exit;
     }
 
@@ -63,7 +63,7 @@ if (isset($_GET['share'])) {
         $attempts[$downloadId] = ['counted' => false, 'completed' => false, 'expires_at' => time() + 86400];
         if (count($attempts) > 8) $attempts = array_slice($attempts, -8, null, true);
         $_SESSION['share_download_attempts'][$shareId] = $attempts;
-        $redirect = '/php/actions.php?' . http_build_query(array_filter([
+        $redirect = '/actions?' . http_build_query(array_filter([
             'share' => $token,
             'dl' => $downloadId,
             'confirm' => $confirmation !== '' ? $confirmation : null,
@@ -98,20 +98,20 @@ if (isset($_GET['share'])) {
 // Actions POST nécessitent une connexion
 Auth::requireLogin();
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: /php/dashboard.php'); exit; }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { header('Location: /tableau-de-bord'); exit; }
 if (!Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? '')) {
     if (isset($_POST['ajax'])) JsonResponse::error('CSRF invalide', 403);
     render_error_page(403);
 }
 
 $action = $_POST['action'] ?? '';
-$redirect = '/php/dashboard.php';
+$redirect = '/tableau-de-bord';
 $referer = $_SERVER['HTTP_REFERER'] ?? '';
 $refererParts = $referer !== '' ? parse_url($referer) : false;
 if (is_array($refererParts) && isset($refererParts['path'])) {
     $refererPath = $refererParts['path'];
     $refererQuery = $refererParts['query'] ?? '';
-    if (in_array($refererPath, ['/php/dashboard.php', '/php/download.php', '/php/shares.php'], true)
+    if (in_array($refererPath, ['/tableau-de-bord', '/fichiers', '/partages'], true)
         && strpbrk($refererPath . $refererQuery, "\r\n") === false) {
         $redirect = $refererPath;
         if ($refererQuery !== '') $redirect .= '?' . $refererQuery;
@@ -146,7 +146,7 @@ switch ($action) {
                 $downloadLimit,
                 is_string($_POST['custom_expiry_at'] ?? null) ? $_POST['custom_expiry_at'] : null
             );
-            $url = '/php/share.php?token=' . rawurlencode($share['token']);
+            $url = '/partage?token=' . rawurlencode($share['token']);
             JsonResponse::success(['url' => $url, 'token' => $share['token'], 'expires_at' => $share['expires_at']]);
         } catch (Exception $e) { JsonResponse::error(Ui::actionError($e)); }
 
@@ -163,7 +163,7 @@ switch ($action) {
             );
             Ui::setFlash('success', 'Protection du lien mise à jour.');
         } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
-        header('Location: /php/shares.php'); exit;
+        header('Location: /partages'); exit;
 
     case 'update_share_expiry':
         try {
@@ -175,14 +175,14 @@ switch ($action) {
             );
             Ui::setFlash('success', 'Durée du lien mise à jour.');
         } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
-        header('Location: /php/shares.php'); exit;
+        header('Location: /partages'); exit;
 
     case 'delete_share':
         try {
             $fm->deleteShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Lien de partage supprimé.');
         } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
-        header('Location: /php/shares.php'); exit;
+        header('Location: /partages'); exit;
 
     case 'create_folder':
         try {
@@ -232,7 +232,7 @@ switch ($action) {
             $fm->leaveFolderShare((int)($_POST['share_id'] ?? 0), (int)$_SESSION['user_id']);
             Ui::setFlash('success', 'Dossier retiré de vos partages.');
         } catch (Exception $e) { Ui::setFlash('error', Ui::actionError($e)); }
-        header('Location: /php/shares.php?view=folders'); exit;
+        header('Location: /partages?view=folders'); exit;
 
     case 'delete_folder':
         try {

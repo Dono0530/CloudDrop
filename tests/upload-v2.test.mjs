@@ -7,7 +7,7 @@ import {webcrypto} from 'node:crypto';
 const source = readFileSync(new URL('../js/upload.js', import.meta.url), 'utf8');
 const context = { performance, crypto: webcrypto, atob, document: {
     querySelector: () => null,
-    getElementById: () => ({textContent:'{"adaptive":true}'})
+    getElementById: () => ({textContent:'{}'})
 }};
 vm.runInNewContext(source.slice(0, source.indexOf('class UploadQueue')) +
     'globalThis.api = {ChunkBudget, unpackChunks, UploadItem};', context);

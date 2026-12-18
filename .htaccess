@@ -3,7 +3,7 @@
 # ═══════════════════════════════════════════════════════════════
 
 # Empêcher le listage des répertoires
-Options -Indexes
+Options -Indexes -MultiViews
 RewriteEngine On
 
 # Empêcher l'accès aux fichiers sensibles sur Apache 2.4 et anciens.
@@ -36,6 +36,89 @@ RewriteRule ^(?:php/maintenance|admin/views)(?:/|$) - [F,NC,L]
         Deny from all
     </IfModule>
 </FilesMatch>
+
+# Les anciens liens GET/HEAD restent valides. Aucun renvoi des corps POST.
+RewriteCond %{THE_REQUEST} "\s/+admin/index[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^admin/index[.]php$ /admin [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+index[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^index[.]php$ / [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+auth/login[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^auth/login[.]php$ /connexion [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+auth/register[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^auth/register[.]php$ /inscription [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+auth/logout[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^auth/logout[.]php$ /deconnexion [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+auth/mail[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^auth/mail[.]php$ /email [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+auth/google_start[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^auth/google_start[.]php$ /connexion/google [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/dashboard[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/dashboard[.]php$ /tableau-de-bord [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/upload[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/upload[.]php$ /upload [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/download[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/download[.]php$ /fichiers [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/profile[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/profile[.]php$ /profil [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/shares[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/shares[.]php$ /partages [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/share[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/share[.]php$ /partage [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/preview[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/preview[.]php$ /apercu [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/preview_serve[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/preview_serve[.]php$ /contenu [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/share_preview[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/share_preview[.]php$ /partage/apercu [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/download_file[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/download_file[.]php$ /telecharger [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/confirm_download[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/confirm_download[.]php$ /confirmer-telechargement [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+php/actions[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^php/actions[.]php$ /actions [R=302,L,NE]
+RewriteCond %{THE_REQUEST} "\s/+legal[.]php(?:[?\s])"
+RewriteCond %{REQUEST_METHOD} ^(?:GET|HEAD)$
+RewriteRule ^legal[.]php$ /informations [R=302,L,NE]
+
+# Liste fermée des pages publiques. Les contrôles PHP utilisent toujours SCRIPT_NAME.
+RewriteRule ^admin/?$ admin/index.php [END]
+RewriteRule ^connexion/?$ auth/login.php [END]
+RewriteRule ^inscription/?$ auth/register.php [END]
+RewriteRule ^deconnexion/?$ auth/logout.php [END]
+RewriteRule ^email/?$ auth/mail.php [END]
+RewriteRule ^connexion/google/?$ auth/google_start.php [END]
+RewriteRule ^tableau-de-bord/?$ php/dashboard.php [END]
+RewriteRule ^upload/?$ php/upload.php [END]
+RewriteRule ^fichiers/?$ php/download.php [END]
+RewriteRule ^profil/?$ php/profile.php [END]
+RewriteRule ^partages/?$ php/shares.php [END]
+RewriteRule ^partage/?$ php/share.php [END]
+RewriteRule ^apercu/?$ php/preview.php [END]
+RewriteRule ^contenu/?$ php/preview_serve.php [END]
+RewriteRule ^partage/apercu/?$ php/share_preview.php [END]
+RewriteRule ^telecharger/?$ php/download_file.php [END]
+RewriteRule ^confirmer-telechargement/?$ php/confirm_download.php [END]
+RewriteRule ^actions/?$ php/actions.php [END]
+RewriteRule ^informations/?$ legal.php [END]
 
 # Headers de sécurité
 <IfModule mod_headers.c>

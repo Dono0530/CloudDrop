@@ -5,22 +5,6 @@ if (PHP_SAPI !== 'cli') exit;
 foreach (['CryptoManager','UploadStorage'] as $name) require (is_file(__DIR__."/$name.php") ? __DIR__ : dirname(__DIR__).'/includes')."/$name.php";
 [$script,$mode,$size,$part] = $argv;
 if (!in_array($mode,['v1','v2','go'],true) || !in_array((int)$part,[4,8,12],true)) exit(2);
-function runWorker($input,$out,$key,$i,$length): string {
-    $worker=proc_open([__DIR__.'/benchgo'],[0=>['pipe','r'],1=>$out,2=>['pipe','w']],$pipes,null,[]);
-    if (!is_resource($worker)) throw new RuntimeException('worker');
-    $header=$key.pack('NJn',$i,$length,5).'bench';
-    try {
-        if (fwrite($pipes[0],$header)!==strlen($header) || stream_copy_to_stream($input,$pipes[0])!==$length)
-            throw new RuntimeException('short write');
-    } finally {
-        fclose($pipes[0]);
-        $result=stream_get_contents($pipes[2]);
-        fclose($pipes[2]);
-        $status=proc_close($worker);
-    }
-    if ($status!==0 || !preg_match('/^[a-f0-9]{64}$/D',$result)) throw new RuntimeException('worker failed');
-    return $result;
-}
 $bytes = (int)$size * 1048576;
 $block = (int)$part * 1048576;
 $count = (int)ceil($bytes/$block);
@@ -46,8 +30,7 @@ try {
         if ($length !== $block) ftruncate($input,$length);
         rewind($input);
         $out = fopen($prefix.$i,'xb');
-        $hash = $mode==='go' ? runWorker($input,$out,$key,$i,$length)
-            : CryptoManager::encryptTemporaryChunkStream($input,$out,$key,'bench',$i,$length);
+        $hash = CryptoManager::encryptTemporaryChunkStream($input,$out,$key,'bench',$i,$length);
         if (!fsync($out)) throw new RuntimeException('sync');
         fclose($out);
         file_put_contents($prefix.$i.'.sha256',$hash);

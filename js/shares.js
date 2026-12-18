@@ -48,7 +48,7 @@
     window.addEventListener('pageshow', refresh);
     document.querySelectorAll('[data-copy-share-token]').forEach(button => {
         button.addEventListener('click', async () => {
-            const url = location.origin + '/php/share.php?token=' + encodeURIComponent(button.dataset.token);
+            const url = location.origin + '/partage?token=' + encodeURIComponent(button.dataset.token);
             try {
                 await navigator.clipboard.writeText(url);
                 const label = button.querySelector('span');

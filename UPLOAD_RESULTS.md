@@ -1,5 +1,7 @@
 # CloudDrop — Essais du moteur d’envoi local
 
+> Archive des essais. Le moteur Go est maintenant obligatoire pour tous les comptes. Les instructions de déploiement actuelles figurent dans README.md.
+
 ## Décision pour le pilote
 
 Garder PHP, le disque local, le tunnel cloudflared et des morceaux de 8 Mio. Commencer avec deux requêtes partagées entre les fichiers. Le gain le plus solide concerne le nombre de contrôles des morceaux. Les essais ne démontrent pas un gain généralisable du débit Internet. Aucun service supplémentaire à exploiter.
@@ -33,15 +35,15 @@ Le prototype Go est un exécutable de test local lancé par morceau, sans écout
 
 ## Contrat et retour arrière
 
-Dans la configuration privée, définir UPLOAD_V2_USERS avec une liste d’identifiants entiers de comptes de test. Par défaut, la liste est vide. Aucune migration SQL. Ne pas changer CHUNK_SIZE pendant les reprises. Le navigateur crée un identifiant aléatoire de 256 bits. Le premier POST binaire sur upload_chunk.php initialise le transfert sous les verrous de réservation existants. Le serveur fixe le protocole et la taille de morceau. L’autorisation repose sur la session, le compte, les droits de dossier et le jeton CSRF. Les transferts antérieurs sans version restent en V1.
+Les anciens essais utilisaient une liste de comptes pilotes. Le navigateur crée un identifiant aléatoire de 256 bits. Le premier POST binaire sur upload_chunk.php initialise le transfert sous les verrous de réservation existants. Le serveur fixe le protocole et la taille de morceau. L’autorisation repose sur la session, le compte, les droits de dossier et le jeton CSRF. Les transferts antérieurs sans version restent en V1.
 
 En réception V2, un doublon de même taille et empreinte est relu et vérifié sans réécriture. Une empreinte annoncée contradictoire donne 409, un corps incohérent 422. Le curseur progresse jusqu’au premier trou. Un dernier contrôle couvre aussi le préfixe. La transition vers la file reste protégée par le verrou du transfert. Le processus de finalisation vérifie les données et les droits avant publication.
 
-upload_resume.php accepte protocol=2 dans le JSON et renvoie packed_chunks en Base64, une suite de couples index non signé de 4 octets en ordre réseau et SHA-256 brut de 32 octets. L’ancien format received_chunks reste disponible. La réponse de reprise indique expires_at. upload_progress.php et upload_cancel.php conservent leurs contrats. La fenêtre de reprise reste de 24 h. Pour revenir en arrière, vider UPLOAD_V2_USERS et conserver cette version du code jusqu’à la fin ou l’expiration des transferts engagés. Ne pas supprimer leurs métadonnées.
+upload_resume.php accepte protocol=2 dans le JSON et renvoie packed_chunks en Base64, une suite de couples index non signé de 4 octets en ordre réseau et SHA-256 brut de 32 octets. L’ancien format received_chunks reste disponible. La réponse de reprise indique expires_at. upload_progress.php et upload_cancel.php conservent leurs contrats. La fenêtre de reprise actuelle est de 10 minutes.
 
 ## Reproduction et limites
 
-Dans un dossier privé vide hors racine web, copier CryptoManager.php, UploadStorage.php, upload-bench.php, upload-http-bench.php et run-upload-bench.sh. Utiliser Linux avec php84, OpenSSL, cURL, setsid et suffisamment de place. Pour le prototype uniquement, compiler upload-worker.go avec go build -o benchgo upload-worker.go.
+Dans un dossier privé vide hors racine web, copier CryptoManager.php, UploadStorage.php, upload-bench.php, upload-http-bench.php et run-upload-bench.sh. Utiliser Linux avec php84, OpenSSL, cURL, setsid et suffisamment de place. Installer le binaire Go selon README.md. Les essais actuels utilisent tous le même chiffrement Go.
 
 ```sh
 for size in 100 1024; do

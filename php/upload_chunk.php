@@ -58,8 +58,7 @@ if ($contentLength !== false && $contentLength !== null && $contentLength !== $e
 }
 
 $userId = (int)$_SESSION['user_id'];
-$v2Pilot = in_array($userId, UPLOAD_V2_USERS, true);
-if ($v2Pilot && session_status() === PHP_SESSION_ACTIVE) session_write_close();
+if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 try {
     $fm = new FileManager();
     UploadSchema::assertReady();
@@ -271,7 +270,7 @@ try {
             $meta = [
                 'name_encoding' => 'utf8',
                 'created_at' => $now,
-                'protocol' => $v2Pilot ? 2 : 1,
+                'protocol' => 2,
                 'chunk_size' => CHUNK_SIZE,
                 'updated_at' => $now,
                 'state' => 'receiving',
@@ -343,9 +342,8 @@ if (is_link($chunkPath) || is_link($digestPath)) {
     upload_chunk_response(500, ['success' => false, 'error' => 'Morceau temporaire invalide']);
 }
 
-$useCursor = ($meta['protocol'] ?? 1) === 2;
-$existing = $useCursor ? UploadStorage::chunkDigest($chunkPath) : null;
-if ($useCursor && ($meta['chunk_size'] ?? CHUNK_SIZE) !== CHUNK_SIZE) {
+$existing = UploadStorage::chunkDigest($chunkPath);
+if (($meta['chunk_size'] ?? CHUNK_SIZE) !== CHUNK_SIZE) {
     upload_chunk_response(409, ['success' => false, 'error' => 'Découpage du transfert incompatible.']);
 }
 if ($existing !== null && !hash_equals($existing, $clientHash)) {
@@ -375,7 +373,6 @@ if ($existing === null) {
         upload_chunk_response(500, ['success' => false, 'error' => 'Impossible de préparer le morceau']);
     }
     @chmod($partPath, 0600);
-    $sample = '';
     try {
         $temporaryDek = CryptoManager::unwrapDataKey($wrappedTemporaryKey, $uploadContext);
         $serverHash = CryptoManager::encryptTemporaryChunkStream(
@@ -384,9 +381,7 @@ if ($existing === null) {
             $temporaryDek,
             $uploadContext,
             (int)$chunkIndex,
-            $expectedChunkSize,
-            65536,
-            $sample
+            $expectedChunkSize
         );
         if (!fflush($output)) throw new RuntimeException('Écriture du morceau incomplète.');
         if (function_exists('fsync') && !@fsync($output)) throw new RuntimeException('Synchronisation du morceau impossible.');
@@ -476,17 +471,7 @@ if (($meta['state'] ?? '') !== 'receiving') {
     upload_chunk_response(200, ['success' => true, 'complete' => false, 'processing' => true, 'chunkIndex' => $chunkIndex]);
 }
 $meta['updated_at'] = time();
-if ($useCursor) {
-    $allChunksPresent = UploadStorage::advanceCursor($meta, $paths['prefix'], $totalChunks);
-} else {
-    $allChunksPresent = true;
-    for ($index = 0; $index < $totalChunks; $index++) {
-        if (UploadStorage::chunkDigest($paths['prefix'] . $index) === null) {
-            $allChunksPresent = false;
-            break;
-        }
-    }
-}
+$allChunksPresent = UploadStorage::advanceCursor($meta, $paths['prefix'], $totalChunks);
 if (!$allChunksPresent) UploadStorage::writeJson($paths['meta'], $meta);
 if ($allChunksPresent) {
     $meta['state'] = 'queued';

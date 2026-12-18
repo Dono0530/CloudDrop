@@ -5,7 +5,7 @@
             <?php if (empty($banCandidates)): ?>
                 <p class="mb-0 text-muted">Tous les comptes pouvant être suspendus sont déjà suspendus.</p>
             <?php else: ?>
-                <form method="POST" action="/admin/index.php?tab=bans" class="row g-3 align-items-end" data-confirm="Suspendre ce compte ?" data-confirm-title="Confirmer la suspension" data-confirm-tone="danger" data-confirm-button="Bannir">
+                <form method="POST" action="/admin?tab=bans" class="row g-3 align-items-end" data-confirm="Suspendre ce compte ?" data-confirm-title="Confirmer la suspension" data-confirm-tone="danger" data-confirm-button="Bannir">
                     <?= Auth::csrfField() ?>
                     <input type="hidden" name="action" value="ban_user">
                     <div class="col-12 col-md-4">
@@ -65,7 +65,7 @@
                                 </td>
                                 <td data-label="Motif"><?= Ui::escape(trim((string)($u['ban_reason'] ?? '')) !== '' ? $u['ban_reason'] : 'Aucun motif indiqué') ?></td>
                                 <td data-label="Actions">
-                                    <form method="POST" action="/admin/index.php?tab=bans" class="d-grid gap-2 mb-2" data-confirm="Modifier ce bannissement ?" data-confirm-title="Confirmer le changement">
+                                    <form method="POST" action="/admin?tab=bans" class="d-grid gap-2 mb-2" data-confirm="Modifier ce bannissement ?" data-confirm-title="Confirmer le changement">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="change_ban">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
@@ -79,7 +79,7 @@
                                         <input type="text" name="ban_reason" class="form-control-modern" maxlength="255" value="<?= Ui::escape($u['ban_reason'] ?? '') ?>" aria-label="Motif pour <?= Ui::escape($u['pseudo']) ?>" placeholder="Motif (facultatif)">
                                         <button type="submit" class="btn-modern btn-outline-modern btn-sm"><i class="bi bi-pencil-square"></i> Modifier</button>
                                     </form>
-                                    <form method="POST" action="/admin/index.php?tab=bans" data-confirm="Lever le bannissement de ce compte ?" data-confirm-title="Confirmer la levée" data-confirm-button="Lever le bannissement">
+                                    <form method="POST" action="/admin?tab=bans" data-confirm="Lever le bannissement de ce compte ?" data-confirm-title="Confirmer la levée" data-confirm-button="Lever le bannissement">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="unban_user">
                                         <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">

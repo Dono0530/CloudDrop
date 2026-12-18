@@ -9,10 +9,10 @@ $requestMethod = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 if (!GoogleOAuth::isConfigured()) {
     if ($requestMethod === 'POST' && Auth::isLoggedIn()) {
         Ui::setFlash('error', 'La connexion Google n’est pas encore configurée sur le serveur.');
-        header('Location: /php/profile.php');
+        header('Location: /profil');
     } else {
         $_SESSION['google_auth_error'] = 'La connexion Google n’est pas encore configurée sur le serveur.';
-        header('Location: /auth/login.php');
+        header('Location: /connexion');
     }
     exit;
 }
@@ -27,14 +27,14 @@ try {
             Ui::setFlash('error', Auth::isSensitivePasswordRateLimited()
                 ? 'Trop de tentatives. Réessayez plus tard.'
                 : 'Mot de passe actuel incorrect.');
-            header('Location: /php/profile.php');
+            header('Location: /profil');
             exit;
         }
         $authorizationUrl = GoogleOAuth::authorizationUrl('link', (int)$_SESSION['user_id']);
     } elseif ($requestMethod === 'GET') {
         if (($_GET['mode'] ?? 'login') !== 'login') render_error_page(400);
         if (Auth::isLoggedIn()) {
-            header('Location: /index.php');
+            header('Location: /');
             exit;
         }
         $authorizationUrl = GoogleOAuth::authorizationUrl('login');
@@ -53,10 +53,10 @@ try {
     error_log('CloudDrop Google OAuth start failed: ' . $exception->getMessage());
     if ($requestMethod === 'POST' && Auth::isLoggedIn()) {
         Ui::setFlash('error', 'Impossible de démarrer la liaison Google. Réessayez.');
-        header('Location: /php/profile.php');
+        header('Location: /profil');
     } else {
         $_SESSION['google_auth_error'] = 'Impossible de démarrer la connexion Google. Réessayez.';
-        header('Location: /auth/login.php');
+        header('Location: /connexion');
     }
     exit;
 }

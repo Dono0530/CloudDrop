@@ -26,7 +26,7 @@ try {
         Auth::refreshSession();
         AccountMail::notify($userId, 'Mot de passe créé', 'Un mot de passe CloudDrop a été créé pour votre compte. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
         Ui::setFlash('success', 'Mot de passe CloudDrop créé. Vous pouvez maintenant dissocier Google si vous le souhaitez.');
-        header('Location: /php/profile.php');
+        header('Location: /profil');
         exit;
     }
 
@@ -43,7 +43,7 @@ try {
         AccountDeletion::delete($userId);
         Auth::logoutAfterAccountDeletion();
         Ui::setFlash('success', 'Votre compte CloudDrop et les données associées ont été supprimés.');
-        header('Location: /auth/login.php');
+        header('Location: /connexion');
         exit;
     }
 
@@ -60,7 +60,7 @@ try {
         Auth::refreshSession();
         AccountMail::notify($userId, 'Compte Google lié', 'Un compte Google a été associé à votre compte CloudDrop. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
         Ui::setFlash('success', 'Votre compte Google est maintenant lié à CloudDrop.');
-        header('Location: /php/profile.php');
+        header('Location: /profil');
         exit;
     }
 
@@ -70,18 +70,18 @@ try {
     $ban = SiteControl::isUserBanned((int)$user['id']);
     if ($ban !== null) throw new RuntimeException('Ce compte CloudDrop est suspendu.');
     Auth::establishSession($user);
-    header('Location: /index.php');
+    header('Location: /');
     exit;
 } catch (Throwable $exception) {
     error_log('CloudDrop Google OAuth callback failed: ' . $exception->getMessage());
     if ($exception instanceof DomainException && in_array($mode, ['link', 'login'], true)) {
         Ui::setFlash('error', $exception->getMessage());
-        header('Location: ' . (Auth::isLoggedIn() ? '/php/profile.php' : '/auth/login.php'));
+        header('Location: ' . (Auth::isLoggedIn() ? '/profil' : '/connexion'));
         exit;
     }
     if ($mode === 'password' && Auth::isLoggedIn()) {
         Ui::setFlash('error', 'La confirmation Google a échoué. Aucun mot de passe n’a été créé; recommencez depuis le profil.');
-        header('Location: /php/profile.php');
+        header('Location: /profil');
     } elseif ($mode === 'delete' && Auth::isLoggedIn()) {
         $failure = strtolower($exception->getMessage());
         if (str_contains($failure, 'ne correspond pas')) {
@@ -98,7 +98,7 @@ try {
             $message = 'CloudDrop n’a pas pu terminer la suppression après le retour de Google. Votre compte est conservé; réessayez depuis le profil.';
         }
         Ui::setFlash('error', $message);
-        header('Location: /php/profile.php');
+        header('Location: /profil');
     } elseif ($mode === 'link' && Auth::isLoggedIn()) {
         $failure = strtolower($exception->getMessage());
         if (str_contains($failure, 'déjà lié à un autre compte')) {
@@ -111,13 +111,13 @@ try {
             $message = 'La liaison Google a échoué. Vérifiez le mot de passe CloudDrop et sélectionnez le compte Google souhaité.';
         }
         Ui::setFlash('error', $message);
-        header('Location: /php/profile.php');
+        header('Location: /profil');
     } elseif (Auth::isLoggedIn()) {
         Ui::setFlash('error', 'Le retour de Google n’a pas pu être vérifié. Aucune action n’a été effectuée. Recommencez depuis votre profil.');
-        header('Location: /php/profile.php');
+        header('Location: /profil');
     } else {
         $_SESSION['google_auth_error'] = 'La connexion Google a échoué ou a été annulée. Réessayez.';
-        header('Location: /auth/login.php');
+        header('Location: /connexion');
     }
     exit;
 }

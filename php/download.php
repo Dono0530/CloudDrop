@@ -55,7 +55,7 @@ $renderFolderTree = static function (int $parentId, int $depth = 0) use (&$rende
         $name = Ui::escape((string)$folder['name']);
         $isCurrent = $id === $folderId;
         $shared = in_array($folder['shared_permission'] ?? '', ['read', 'write'], true);
-        $html .= '<li><a class="explorer-folder-link' . ($isCurrent ? ' is-current' : '') . '" href="/php/download.php?folder=' . $id . '"' . ($isCurrent ? ' aria-current="page"' : '') . ' title="' . $name . '">';
+        $html .= '<li><a class="explorer-folder-link' . ($isCurrent ? ' is-current' : '') . '" href="/fichiers?folder=' . $id . '"' . ($isCurrent ? ' aria-current="page"' : '') . ' title="' . $name . '">';
         $html .= '<i class="bi ' . ($shared ? 'bi-folder-symlink' : 'bi-folder2') . '" aria-hidden="true"></i><span>' . $name . '</span>';
         $html .= '<small>' . (int)($folder['file_count'] ?? 0) . '</small></a>';
         if ($depth < 12) $html .= $renderFolderTree($id, $depth + 1);
@@ -88,7 +88,7 @@ $sortLabels = [
     'size_desc' => 'Plus gros', 'size_asc' => 'Plus petit',
 ];
 $hasActiveFilters = $search !== '' || $ext !== '' || $sort !== 'date_desc';
-$resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
+$resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/fichiers';
 
 ?>
 <!DOCTYPE html>
@@ -118,7 +118,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
         </div>
         <div class="explorer-heading-actions">
             <?php if ($canWriteCurrentFolder): ?>
-                <a href="/php/upload.php<?= $folderId > 0 ? '?folder=' . $folderId : '' ?>" class="btn-modern btn-primary-modern">
+                <a href="/upload<?= $folderId > 0 ? '?folder=' . $folderId : '' ?>" class="btn-modern btn-primary-modern">
                     <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i><span>Importer</span>
                 </a>
                 <button type="button" class="btn-modern btn-outline-modern" data-bs-toggle="modal" data-bs-target="#newFolderModal">
@@ -133,7 +133,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
     <div class="explorer-layout">
         <button class="tree-button btn-modern btn-outline-modern" aria-expanded="false" aria-controls="folderNav" type="button"><i class="bi bi-diagram-2"></i> Parcourir les dossiers</button>
         <aside id="folderNav" class="explorer-sidebar" aria-label="Navigation dans les dossiers">
-            <a href="/php/download.php" class="explorer-root-link<?= $folderId === 0 ? ' is-current' : '' ?>"<?= $folderId === 0 ? ' aria-current="page"' : '' ?>>
+            <a href="/fichiers" class="explorer-root-link<?= $folderId === 0 ? ' is-current' : '' ?>"<?= $folderId === 0 ? ' aria-current="page"' : '' ?>>
                 <i class="bi bi-house-door" aria-hidden="true"></i><span>Mes fichiers</span>
             </a>
             <div class="explorer-sidebar-heading">
@@ -147,7 +147,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                     <p class="explorer-tree-empty">Aucun dossier pour le moment.</p>
                 <?php endif; ?>
             </nav>
-            <a href="/php/shares.php" class="explorer-sidebar-link"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens de partage</a>
+            <a href="/partages" class="explorer-sidebar-link"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens de partage</a>
         </aside>
 
         <section class="explorer-main" aria-label="Contenu du dossier">
@@ -157,7 +157,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                     <?php if ($index === count($breadcrumbs) - 1): ?>
                         <span aria-current="page"><?= Ui::escape($crumb['name']) ?></span>
                     <?php else: ?>
-                        <a href="<?= $crumb['id'] > 0 ? '/php/download.php?folder=' . (int)$crumb['id'] : '/php/download.php' ?>"><?= Ui::escape($crumb['name']) ?></a>
+                        <a href="<?= $crumb['id'] > 0 ? '/fichiers?folder=' . (int)$crumb['id'] : '/fichiers' ?>"><?= Ui::escape($crumb['name']) ?></a>
                     <?php endif; ?>
                 <?php endforeach; ?>
             </nav><?php endif; ?>
@@ -167,7 +167,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
             <?php endif; ?>
 
             <div class="explorer-toolbar">
-                <form method="GET" action="/php/download.php" class="explorer-filter-form" role="search">
+                <form method="GET" action="/fichiers" class="explorer-filter-form" role="search">
                     <?php if ($folderId): ?><input type="hidden" name="folder" value="<?= $folderId ?>"><?php endif; ?>
                     <div class="explorer-search">
                         <i class="bi bi-search" aria-hidden="true"></i>
@@ -223,7 +223,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                         <h2><?= $hasActiveFilters ? 'Aucun résultat' : 'Ce dossier est vide' ?></h2>
                         <p><?= $hasActiveFilters ? 'Modifiez la recherche ou les filtres pour retrouver vos fichiers.' : 'Importez un fichier ou créez un dossier pour commencer.' ?></p>
                         <?php if (!$hasActiveFilters && $canWriteCurrentFolder): ?>
-                            <a href="/php/upload.php<?= $folderId > 0 ? '?folder=' . $folderId : '' ?>" class="btn-modern btn-primary-modern"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Importer un fichier</a>
+                            <a href="/upload<?= $folderId > 0 ? '?folder=' . $folderId : '' ?>" class="btn-modern btn-primary-modern"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Importer un fichier</a>
                         <?php endif; ?>
                     </div>
                 <?php else: ?>
@@ -251,7 +251,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                             <div class="explorer-name-cell">
                                                 <span class="explorer-item-icon is-folder"><i class="bi bi-folder-fill" aria-hidden="true"></i></span>
                                                 <div class="explorer-name-copy">
-                                                    <a class="explorer-item-name" href="/php/download.php?folder=<?= (int)$folder['id'] ?>"><?= Ui::escape($folder['name']) ?></a>
+                                                    <a class="explorer-item-name" href="/fichiers?folder=<?= (int)$folder['id'] ?>"><?= Ui::escape($folder['name']) ?></a>
                                                     <span class="explorer-item-detail">
                                                         <?= (int)$folder['file_count'] ?> fichier<?= (int)$folder['file_count'] === 1 ? '' : 's' ?>
                                                         <?php if ($folderShared): ?> · Partagé par <?= Ui::escape($folderOwner) ?><?= $folder['shared_permission'] === 'read' ? ' (lecture seule)' : '' ?><?php endif; ?>
@@ -273,7 +273,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                     </button>
                                                 <?php endif; ?>
                                                 <?php if ((int)$folder['user_id'] === $userId): ?>
-                                                    <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce dossier ? Les fichiers seront déplacés à la racine." data-confirm-title="Supprimer le dossier" data-confirm-tone="danger" data-confirm-button="Supprimer">
+                                                    <form method="POST" action="/actions" data-confirm="Supprimer ce dossier ? Les fichiers seront déplacés à la racine." data-confirm-title="Supprimer le dossier" data-confirm-tone="danger" data-confirm-button="Supprimer">
                                                         <?= Auth::csrfField() ?>
                                                         <input type="hidden" name="action" value="delete_folder">
                                                         <input type="hidden" name="folder_id" value="<?= (int)$folder['id'] ?>">
@@ -304,7 +304,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                 <span class="explorer-item-icon is-file"><?= FileManager::getFileIcon($file['file_extension']) ?></span>
                                                 <div class="explorer-name-copy">
                                                     <?php if ($available): ?>
-                                                        <a class="explorer-item-name" href="/php/download_file.php?id=<?= (int)$file['id'] ?>" title="Télécharger <?= Ui::escape($file['original_name']) ?>"><?= Ui::escape($file['original_name']) ?></a>
+                                                        <a class="explorer-item-name" href="/telecharger?id=<?= (int)$file['id'] ?>" title="Télécharger <?= Ui::escape($file['original_name']) ?>"><?= Ui::escape($file['original_name']) ?></a>
                                                     <?php else: ?>
                                                         <span class="explorer-item-name is-unavailable"><?= Ui::escape($file['original_name']) ?></span>
                                                     <?php endif; ?>
@@ -329,10 +329,10 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                         <td data-label="Actions">
                                             <div class="explorer-row-actions">
                                                 <?php if ($available && $fm->isPreviewable($file['file_extension'], $file['mime_type'] ?? null)): ?>
-                                                    <a href="/php/preview.php?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Aperçu" aria-label="Prévisualiser <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-eye" aria-hidden="true"></i></a>
+                                                    <a href="/apercu?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Aperçu" aria-label="Prévisualiser <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-eye" aria-hidden="true"></i></a>
                                                 <?php endif; ?>
                                                 <?php if ($available): ?>
-                                                    <a href="/php/download_file.php?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Télécharger" aria-label="Télécharger <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-download" aria-hidden="true"></i></a>
+                                                    <a href="/telecharger?id=<?= (int)$file['id'] ?>" class="explorer-icon-button" title="Télécharger" aria-label="Télécharger <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-download" aria-hidden="true"></i></a>
                                                 <?php endif; ?>
                                                 <?php if ($available && $canManageFile): ?>
                                                     <button type="button" class="explorer-icon-button" title="Créer un lien de partage"
@@ -348,7 +348,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
                                                         aria-label="Déplacer <?= Ui::escape($file['original_name']) ?>"><i class="bi bi-folder-symlink" aria-hidden="true"></i></button>
                                                 <?php endif; ?>
                                                 <?php if ($canWriteFile): ?>
-                                                    <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer">
+                                                    <form method="POST" action="/actions" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer">
                                                         <?= Auth::csrfField() ?>
                                                         <input type="hidden" name="action" value="delete_file">
                                                         <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
@@ -385,7 +385,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 <div class="modal fade" id="newFolderModal" tabindex="-1">
     <div class="modal-dialog modal-modern">
         <div class="modal-content">
-            <form method="POST" action="/php/actions.php">
+            <form method="POST" action="/actions">
                 <?= Auth::csrfField() ?>
                 <input type="hidden" name="action" value="create_folder">
                 <input type="hidden" name="parent_id" value="<?= (int)$folderId ?>">
@@ -419,7 +419,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
             </div>
             <div class="modal-body">
                 <p id="folderShareName" class="fw-semibold"></p>
-                <form id="folderShareForm" method="POST" action="/php/actions.php">
+                <form id="folderShareForm" method="POST" action="/actions">
                     <?= Auth::csrfField() ?>
                     <input type="hidden" name="action" value="create_folder_share">
                     <input type="hidden" name="folder_id" id="folderShareId">
@@ -455,7 +455,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 <div class="modal fade" id="renameModal" tabindex="-1" aria-labelledby="renameModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-modern">
         <div class="modal-content">
-            <form method="POST" action="/php/actions.php">
+            <form method="POST" action="/actions">
                 <?= Auth::csrfField() ?>
                 <input type="hidden" name="action" value="rename_file">
                 <input type="hidden" name="file_id" id="renameFileId">
@@ -481,7 +481,7 @@ $resetFiltersUrl = $folderId > 0 ? '?folder=' . $folderId : '/php/download.php';
 <div class="modal fade" id="moveModal" tabindex="-1">
     <div class="modal-dialog modal-modern">
         <div class="modal-content">
-            <form method="POST" action="/php/actions.php">
+            <form method="POST" action="/actions">
                 <?= Auth::csrfField() ?>
                 <input type="hidden" name="action" value="move_file">
                 <input type="hidden" name="file_id" id="moveFileId">
@@ -578,13 +578,13 @@ function renderExistingFolderShares(shares) {
     for (const share of shares) {
         const row = document.createElement('div'); row.className = 'folder-share-row';
         const name = document.createElement('strong'); name.textContent = share.recipient_name;
-        const permissions = document.createElement('form'); permissions.method = 'POST'; permissions.action = '/php/actions.php'; permissions.className = 'folder-share-permission-form';
+        const permissions = document.createElement('form'); permissions.method = 'POST'; permissions.action = '/actions'; permissions.className = 'folder-share-permission-form';
         permissions.append(folderShareCsrfField()); appendShareField(permissions, 'action', 'update_folder_share'); appendShareField(permissions, 'share_id', share.id);
         const choices = document.querySelector('#folderSharePermission .permission-choices').cloneNode(true);
         choices.setAttribute('aria-label', 'Droits pour ' + share.recipient_name);
         choices.querySelectorAll('input').forEach(input => { input.checked = input.value === share.permission; });
         const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-modern btn-outline-modern btn-sm'; save.textContent = 'Enregistrer'; permissions.append(choices, save);
-        const removeForm = document.createElement('form'); removeForm.method = 'POST'; removeForm.action = '/php/actions.php';
+        const removeForm = document.createElement('form'); removeForm.method = 'POST'; removeForm.action = '/actions';
         removeForm.dataset.confirm = 'Révoquer l’accès de ' + share.recipient_name + ' ?';
         removeForm.dataset.confirmTitle = 'Révoquer le partage';
         removeForm.dataset.confirmTone = 'danger';

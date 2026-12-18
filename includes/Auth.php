@@ -36,7 +36,7 @@ class Auth {
             if (self::isAjax()) {
                 JsonResponse::error('Connexion requise', 401);
             }
-            header('Location: /auth/login.php');
+            header('Location: /connexion');
             exit;
         }
     }

@@ -3,7 +3,7 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 
 if (Auth::isLoggedIn()) {
-    header('Location: /index.php');
+    header('Location: /');
     exit;
 }
 
@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
         $result = Auth::login($username, $password);
         if ($result['success']) {
-            header('Location: /index.php');
+            header('Location: /');
             exit;
         } else {
             $error = $result['error'];
@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
             <?php endif; ?>
 
-            <p class="collection-notice">CloudDrop utilise vos identifiants pour gérer votre accès et Cloudflare Turnstile pour prévenir les abus. La connexion Google est facultative. Consultez les <a href="/legal.php?page=cgu">CGU</a> et la <a href="/legal.php?page=confidentialite">politique de confidentialité</a> avant de continuer.</p>
+            <p class="collection-notice">CloudDrop utilise vos identifiants pour gérer votre accès et Cloudflare Turnstile pour prévenir les abus. La connexion Google est facultative. Consultez les <a href="/informations?page=cgu">CGU</a> et la <a href="/informations?page=confidentialite">politique de confidentialité</a> avant de continuer.</p>
             <form method="POST" autocomplete="off">
                 <?= Auth::csrfField() ?>
 
@@ -97,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                            placeholder="Votre mot de passe" required>
                 </div>
 
-                <?php if (Mailer::enabled()): ?><p class="text-end"><a href="/auth/mail.php"><i class="bi bi-key" aria-hidden="true"></i> Mot de passe oublié ?</a></p><?php endif; ?>
+                <?php if (Mailer::enabled()): ?><p class="text-end"><a href="/email"><i class="bi bi-key" aria-hidden="true"></i> Mot de passe oublié ?</a></p><?php endif; ?>
                 <?php if (defined('TURNSTILE_ENABLED') && TURNSTILE_ENABLED): ?>
                 <div class="turnstile-container" style="margin-top:1rem;display:flex;justify-content:center;">
                     <script<?= Ui::cspNonceAttribute() ?>>
@@ -133,14 +133,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <?php if (GoogleOAuth::isConfigured()): ?>
                 <div class="auth-provider-separator"><span>ou</span></div>
-                <a class="btn-modern btn-outline-modern google-auth-button" href="/auth/google_start.php">
+                <a class="btn-modern btn-outline-modern google-auth-button" href="/connexion/google">
                     <i class="bi bi-google" aria-hidden="true"></i> Continuer avec Google
                 </a>
             <?php endif; ?>
 
             <p style="text-align:center; margin-top:1.25rem; font-size:0.9rem; color:var(--text-muted);">
                 Pas encore de compte ?
-                <a href="/auth/register.php">Créer un compte</a>
+                <a href="/inscription">Créer un compte</a>
             </p>
         </div>
     </div>

@@ -242,8 +242,7 @@ class ChunkBudget {
         this.drain();
     }
 }
-const chunkBudget = uploadConfig.adaptive
-    ? new ChunkBudget(Math.min(4, CONCURRENT * CHUNK_CONCURRENCY)) : null;
+const chunkBudget = new ChunkBudget(Math.min(4, CONCURRENT * CHUNK_CONCURRENCY));
 
 function unpackChunks(encoded, count) {
     const raw = atob(encoded);
@@ -380,14 +379,14 @@ class UploadItem {
                 const index = pending[nextIndex++];
                 let attempt = 0;
                 while (this.status === 'uploading') {
-                    if (chunkBudget) await chunkBudget.acquire();
+                    await chunkBudget.acquire();
                     const started = performance.now();
                     let result;
                     try {
                         if (this.status !== 'uploading') return;
                         result = await this._sendChunk(index, onProgress, () => pending[nextIndex]);
                     } finally {
-                        chunkBudget?.release(result?.ok, performance.now() - started,
+                        chunkBudget.release(result?.ok, performance.now() - started,
                             Math.min(CHUNK_SIZE, this.file.size - index * CHUNK_SIZE));
                     }
                     if (this.status === 'cancelled') return;
@@ -486,7 +485,7 @@ class UploadItem {
                 },
                 body: JSON.stringify({
                     file_id: this.id, name: this.file.name, file_size: this.file.size,
-                    protocol: chunkBudget ? 2 : 1,
+                    protocol: 2,
                     total_chunks: this.totalChunks, folder_id: this.folderId,
                 }),
             });
@@ -527,11 +526,7 @@ class UploadItem {
         const chunkData = this.file.slice(start, end);
         let chunkHash;
         try {
-            if (chunkBudget) {
-                chunkHash = await this._prepareHash(index);
-            } else {
-                chunkHash = await this._digest(chunkData);
-            }
+            chunkHash = await this._prepareHash(index);
         } catch {
             return { ok: false, fatal: true, error: 'Le navigateur ne peut pas calculer le hash SHA-256.' };
         }
@@ -584,7 +579,7 @@ class UploadItem {
             };
             xhr.send(chunkData);
             const next = peekNext?.();
-            if (chunkBudget && Number.isInteger(next)) this._prepareHash(next);
+            if (Number.isInteger(next)) this._prepareHash(next);
         });
     }
 
@@ -717,7 +712,7 @@ class UploadQueue {
     }
 
     async startAll(onUpdate) {
-        if (chunkBudget && !chunkBudget.active) chunkBudget.reset();
+        if (!chunkBudget.active) chunkBudget.reset();
         this.paused = false;
         this.onUpdate = onUpdate;
         const pending = this.items.filter(i => i.status === 'pending' || i.status === 'error');
@@ -1326,7 +1321,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const completedFolder = queue.items.find(item => item.status === 'done')?.folderId || folderId;
             setTimeout(() => {
                 if (isUploading || queue.items.some(item => item.status !== 'done')) return;
-                window.location.href = '/php/download.php' + (completedFolder > 0 ? '?folder=' + completedFolder : '');
+                window.location.href = '/fichiers' + (completedFolder > 0 ? '?folder=' + completedFolder : '');
             }, 1500);
         }
     });

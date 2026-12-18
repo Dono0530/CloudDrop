@@ -49,7 +49,7 @@ if (!$expired && !empty($share['password_hash']) && $_SERVER['REQUEST_METHOD'] =
             DatabaseAdvisoryLock::release($locks);
         }
         if ($unlocked) {
-            header('Location: /php/share.php?token=' . rawurlencode($token));
+            header('Location: /partage?token=' . rawurlencode($token));
             exit;
         }
     }
@@ -59,14 +59,14 @@ $shareUnlocked = !$expired && ShareAccess::allowed($share);
 $previewExtension = strtolower((string)($share['file_extension'] ?? ''));
 $previewMime = !$expired ? UploadPolicy::previewMime($previewExtension, (string)($share['mime_type'] ?? '')) : null;
 $canPreviewShare = !$expired && $previewMime !== null;
-$previewUrl = '/php/share_preview.php?token=' . rawurlencode($token);
+$previewUrl = '/partage/apercu?token=' . rawurlencode($token);
 $previewIsImage = is_string($previewMime) && str_starts_with($previewMime, 'image/');
 $previewIsVideo = is_string($previewMime) && str_starts_with($previewMime, 'video/');
 $previewIsAudio = is_string($previewMime) && str_starts_with($previewMime, 'audio/');
 $elevatedDownload = ($share['risk_level'] ?? 'normal') === 'elevated';
 $shareDownloadUrl = $elevatedDownload
-    ? '/php/confirm_download.php?share=' . rawurlencode($token)
-    : '/php/actions.php?share=' . rawurlencode($token);
+    ? '/confirmer-telechargement?share=' . rawurlencode($token)
+    : '/actions?share=' . rawurlencode($token);
 $downloadLimitReached = !$expired && $share['download_limit'] !== null
     && (int)$share['download_count'] >= (int)$share['download_limit'];
 if ($shareUnlocked && !$downloadLimitReached) ShareAccess::markNoticeDisplayed($share);
@@ -105,8 +105,8 @@ if ($shareUnlocked && !$downloadLimitReached) ShareAccess::markNoticeDisplayed($
                     <p>Entrez le mot de passe communiqué par la personne qui a partagé ce fichier.</p>
                 </div>
                 <?php if ($unlockError): ?><div class="alert-modern alert-danger-modern"><?= Ui::escape($unlockError) ?></div><?php endif; ?>
-                <p class="collection-notice">Pour protéger ce lien, CloudDrop enregistre les échecs de mot de passe avec votre adresse IP pendant 24 heures avant purge. <a href="/legal.php?page=confidentialite">Confidentialité</a></p>
-                <form method="POST" action="/php/share.php?token=<?= rawurlencode($token) ?>">
+                <p class="collection-notice">Pour protéger ce lien, CloudDrop enregistre les échecs de mot de passe avec votre adresse IP pendant 24 heures avant purge. <a href="/informations?page=confidentialite">Confidentialité</a></p>
+                <form method="POST" action="/partage?token=<?= rawurlencode($token) ?>">
                     <?= Auth::csrfField() ?>
                     <input type="hidden" name="action" value="unlock_share">
                     <div class="form-group-modern mb-3">
@@ -130,7 +130,7 @@ if ($shareUnlocked && !$downloadLimitReached) ShareAccess::markNoticeDisplayed($
                 </div>
 
                 <?php if (!$downloadLimitReached): ?>
-                    <p class="collection-notice">Si vous ouvrez l’aperçu ou téléchargez ce fichier, le propriétaire du lien pourra voir votre adresse IP, les informations de votre navigateur, la date et le type d’accès pendant 180 jours au maximum. <a href="/legal.php?page=confidentialite#partages">Pourquoi et comment exercer vos droits</a></p>
+                    <p class="collection-notice">Si vous ouvrez l’aperçu ou téléchargez ce fichier, le propriétaire du lien pourra voir votre adresse IP, les informations de votre navigateur, la date et le type d’accès pendant 180 jours au maximum. <a href="/informations?page=confidentialite#partages">Pourquoi et comment exercer vos droits</a></p>
                 <?php endif; ?>
                 <div class="share-expiry-badge">
                     <i class="bi bi-hourglass-split"></i>
@@ -178,7 +178,7 @@ if ($shareUnlocked && !$downloadLimitReached) ShareAccess::markNoticeDisplayed($
             <?php endif; ?>
 
             <div class="share-footer">
-                <p><a href="/legal.php#signalement">Signaler un contenu illicite</a></p>
+                <p><a href="/informations#signalement">Signaler un contenu illicite</a></p>
                 <p>Propulsé par <a href="/" style="color:var(--primary);text-decoration:none;font-weight:500;">CloudDrop</a></p>
             </div>
         </div>

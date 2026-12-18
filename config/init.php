@@ -26,7 +26,6 @@ defined('MAIL_PASSWORD_FILE') || define('MAIL_PASSWORD_FILE', '/etc/clouddrop/ma
 defined('MAIL_SITE_URL') || define('MAIL_SITE_URL', 'https://clouddrop.dono0530.online');
 // Valeurs par défaut compatibles avec les anciens fichiers config.php ignorés par Git.
 defined('UPLOAD_CONCURRENT_LIMIT') || define('UPLOAD_CONCURRENT_LIMIT', 2);
-defined('UPLOAD_V2_USERS') || define('UPLOAD_V2_USERS', []);
 defined('UPLOAD_CHUNK_CONCURRENCY') || define('UPLOAD_CHUNK_CONCURRENCY', 3);
 defined('USER_STORAGE_QUOTA') || define('USER_STORAGE_QUOTA', MAX_FILE_SIZE);
 defined('AVATAR_DIR') || define('AVATAR_DIR', rtrim(UPLOAD_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'avatars' . DIRECTORY_SEPARATOR);

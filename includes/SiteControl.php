@@ -159,7 +159,7 @@ class SiteControl {
                 JsonResponse::error('Confirmez votre adresse e-mail avant de continuer.', 403);
                 exit;
             }
-            header('Location: /auth/mail.php?action=pending', true, 303);
+            header('Location: /email?action=pending', true, 303);
             exit;
         }
 
@@ -208,7 +208,7 @@ class SiteControl {
                 $icon = 'bi-tools';
             }
             $safeTitle = Ui::escape($title);
-            $target = $isBan ? '/auth/login.php' : ($isDownloadsDisabled ? '/php/download.php' : '/index.php');
+            $target = $isBan ? '/connexion' : ($isDownloadsDisabled ? '/fichiers' : '/');
             $linkLabel = $isBan ? 'Retour à la connexion' : ($isDownloadsDisabled ? 'Retour aux fichiers' : 'Retour à l’accueil');
             $safeTarget = Ui::escape($target);
             $safeLinkLabel = Ui::escape($linkLabel);
@@ -257,7 +257,7 @@ class SiteControl {
 <p>' . $safeMessage . '</p>
 <div class="service-error-actions">
 <a class="service-error-primary" href="' . $safeTarget . '"><i class="bi bi-arrow-left"></i> ' . $safeLinkLabel . '</a>
-<a class="service-error-secondary" href="/legal.php"><i class="bi bi-info-circle"></i> Informations du service</a>
+<a class="service-error-secondary" href="/informations"><i class="bi bi-info-circle"></i> Informations du service</a>
 </div>
 </main>
 <script src="' . Ui::asset('/js/theme.js') . '"></script>' . $sharedFooter . "\n" . '

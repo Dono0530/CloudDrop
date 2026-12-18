@@ -15,6 +15,6 @@ final class LegalPages
 
     public static function url(string $key): string
     {
-        return $key === 'mentions' ? '/legal.php' : '/legal.php?page=' . $key;
+        return $key === 'mentions' ? '/informations' : '/informations?page=' . $key;
     }
 }

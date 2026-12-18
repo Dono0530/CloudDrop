@@ -1,7 +1,7 @@
 <?php /** @var bool $showShareOptions */ ?>
 <div class="modal fade" id="shareModal" tabindex="-1" aria-labelledby="shareTitle">
     <div class="modal-dialog modal-modern">
-        <form class="modal-content" method="post" action="/php/actions.php">
+        <form class="modal-content" method="post" action="/actions">
             <?= Auth::csrfField() ?>
             <input type="hidden" name="action" value="create_share">
             <input type="hidden" name="ajax" value="1">

@@ -34,7 +34,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
 
     <header class="shares-hero">
         <h1>Partages</h1>
-        <a href="/php/download.php" class="btn-modern btn-primary-modern"><i class="bi bi-folder2-open"></i> Mes fichiers</a>
+        <a href="/fichiers" class="btn-modern btn-primary-modern"><i class="bi bi-folder2-open"></i> Mes fichiers</a>
     </header>
     <nav class="hub-tabs" aria-label="Types de partage">
         <a href="?view=links" <?= !$showFolders ? 'aria-current="page"' : '' ?>><i class="bi bi-link-45deg"></i> Liens <span><?= count($shares) ?></span></a>
@@ -64,7 +64,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
             <span class="shares-empty-icon"><i class="bi bi-link-45deg" aria-hidden="true"></i></span>
             <h3>Aucun lien de partage</h3>
             <p>Créez un lien depuis la page Fichiers à l’aide du bouton de partage.</p>
-            <a href="/php/download.php" class="btn-modern btn-outline-modern"><i class="bi bi-folder2-open" aria-hidden="true"></i> Parcourir mes fichiers</a>
+            <a href="/fichiers" class="btn-modern btn-outline-modern"><i class="bi bi-folder2-open" aria-hidden="true"></i> Parcourir mes fichiers</a>
         </div>
     <?php else: ?>
         <section class="share-management-list" aria-label="Liens de fichiers">
@@ -101,12 +101,12 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                             <?php if (!$fileDeleted): ?>
                                 <div class="hub-origin">
                                     <span><?= FileManager::formatBytes((int)$share['file_size']) ?> · Créé le <?= Ui::formatDate($share['created_at'], 'd/m/Y à H:i') ?></span>
-                                    <a class="btn-modern btn-outline-modern" target="_blank" rel="noopener noreferrer" href="/php/share.php?token=<?= rawurlencode($share['token']) ?>">
+                                    <a class="btn-modern btn-outline-modern" target="_blank" rel="noopener noreferrer" href="/partage?token=<?= rawurlencode($share['token']) ?>">
                                         <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Ouvrir le lien
                                     </a>
                                 </div>
                                 <div class="manage-grid">
-                                    <form method="POST" action="/php/actions.php" class="manage-block">
+                                    <form method="POST" action="/actions" class="manage-block">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="update_share_expiry">
                                         <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
@@ -132,7 +132,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                         </div>
                                         <button class="btn-modern btn-primary-modern" type="submit"><?= $isExpired ? 'Renouveler le lien' : 'Modifier l’échéance' ?></button>
                                     </form>
-                                    <form method="POST" action="/php/actions.php" class="manage-block">
+                                    <form method="POST" action="/actions" class="manage-block">
                                         <?= Auth::csrfField() ?>
                                         <input type="hidden" name="action" value="update_share_settings">
                                         <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
@@ -165,7 +165,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                                     <?php else: ?><ul><?php foreach ($accessLogs as $access): ?><li title="<?= Ui::escape($access['user_agent'] ?? '') ?>"><strong><?= ($access['access_type'] ?? 'download') === 'preview' ? 'Aperçu' : 'Téléchargement' ?></strong><span><?= Ui::formatDate($access['accessed_at'], 'd/m/Y H:i:s') ?> · <?= Ui::escape(clouddrop_display_ip((string)$access['ip_address'])) ?></span></li><?php endforeach; ?></ul><?php endif; ?>
                                 </div>
                             </details>
-                            <form method="POST" action="/php/actions.php" data-confirm="Révoquer ce lien de partage ?" data-confirm-title="Révoquer le lien" data-confirm-tone="danger" data-confirm-button="Révoquer">
+                            <form method="POST" action="/actions" data-confirm="Révoquer ce lien de partage ?" data-confirm-title="Révoquer le lien" data-confirm-tone="danger" data-confirm-button="Révoquer">
                                 <?= Auth::csrfField() ?>
                                 <input type="hidden" name="action" value="delete_share">
                                 <input type="hidden" name="share_id" value="<?= (int)$share['id'] ?>">
@@ -185,7 +185,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                 <span class="shares-empty-icon"><i class="bi bi-folder2-open" aria-hidden="true"></i></span>
                 <h3>Aucun dossier partagé</h3>
                 <p>Partagez un dossier depuis la page Fichiers pour accorder un accès en lecture ou en écriture.</p>
-                <a href="/php/download.php" class="btn-modern btn-outline-modern"><i class="bi bi-folder2-open" aria-hidden="true"></i> Parcourir mes fichiers</a>
+                <a href="/fichiers" class="btn-modern btn-outline-modern"><i class="bi bi-folder2-open" aria-hidden="true"></i> Parcourir mes fichiers</a>
             </div>
         <?php else: ?>
             <div class="shares-folder-list">
@@ -194,7 +194,7 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                     <article class="shares-folder-card" data-share-row data-status="<?= $isOwner ? 'sent' : 'received' ?>">
                         <div class="shares-folder-identity" data-search-name>
                             <span class="shares-folder-icon"><i class="bi bi-folder-fill" aria-hidden="true"></i></span>
-                            <div><a href="/php/download.php?folder=<?= (int)$folderShare['folder_id'] ?>"><?= Ui::escape($folderShare['folder_name']) ?></a><small>Partagé <?= $isOwner ? 'avec' : 'par' ?> <?= Ui::escape($isOwner ? $folderShare['recipient_name'] : $folderShare['owner_name']) ?></small></div>
+                            <div><a href="/fichiers?folder=<?= (int)$folderShare['folder_id'] ?>"><?= Ui::escape($folderShare['folder_name']) ?></a><small>Partagé <?= $isOwner ? 'avec' : 'par' ?> <?= Ui::escape($isOwner ? $folderShare['recipient_name'] : $folderShare['owner_name']) ?></small></div>
                         </div>
                         <div class="shares-folder-permission">
                             <span class="badge-modern <?= $folderShare['permission'] === 'write' ? 'badge-success' : 'badge-primary' ?>">
@@ -205,21 +205,21 @@ $customExpiryMax = date('Y-m-d\\TH:i', time() + (SHARE_MAX_DURATION_HOURS * 3600
                         </div>
                         <div class="shares-folder-actions">
                             <?php if ($isOwner): ?>
-                                <form method="POST" action="/php/actions.php" class="shares-folder-permission-form">
+                                <form method="POST" action="/actions" class="shares-folder-permission-form">
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="update_folder_share">
                                     <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">
                                     <?= Ui::permissionChoices($folderShare['permission']) ?>
                                     <button type="submit" class="btn-modern btn-outline-modern btn-sm"><i class="bi bi-check2" aria-hidden="true"></i> Modifier</button>
                                 </form>
-                                <form method="POST" action="/php/actions.php" data-confirm="Révoquer l’accès de ce compte au dossier ?" data-confirm-title="Révoquer l’accès" data-confirm-tone="danger" data-confirm-button="Révoquer">
+                                <form method="POST" action="/actions" data-confirm="Révoquer l’accès de ce compte au dossier ?" data-confirm-title="Révoquer l’accès" data-confirm-tone="danger" data-confirm-button="Révoquer">
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="delete_folder_share">
                                     <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">
                                     <button type="submit" class="btn-modern btn-ghost btn-sm text-danger"><i class="bi bi-person-x" aria-hidden="true"></i> Révoquer</button>
                                 </form>
                             <?php else: ?>
-                                <form method="POST" action="/php/actions.php" data-confirm="Retirer ce dossier de vos partages ?" data-confirm-title="Quitter le partage" data-confirm-tone="danger" data-confirm-button="Quitter">
+                                <form method="POST" action="/actions" data-confirm="Retirer ce dossier de vos partages ?" data-confirm-title="Quitter le partage" data-confirm-tone="danger" data-confirm-button="Quitter">
                                     <?= Auth::csrfField() ?>
                                     <input type="hidden" name="action" value="leave_folder_share">
                                     <input type="hidden" name="share_id" value="<?= (int)$folderShare['id'] ?>">

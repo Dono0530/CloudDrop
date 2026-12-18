@@ -49,8 +49,7 @@ if ($fileSize === false || $totalChunks === false || $folderId === false
     upload_resume_response(400, ['success' => false, 'error' => 'Données de reprise invalides']);
 }
 $userId = (int)$_SESSION['user_id'];
-$v2Pilot = in_array($userId, UPLOAD_V2_USERS, true);
-if ($v2Pilot && session_status() === PHP_SESSION_ACTIVE) session_write_close();
+if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 $fileManager = new FileManager();
 if ($folderId > 0 && !$fileManager->canWriteFolder($folderId, $userId)) {
     upload_resume_response(403, ['success' => false, 'error' => 'Dossier non autorisé']);
@@ -95,7 +94,7 @@ if (($meta['state'] ?? '') === 'failed' && UploadFinalizer::recoverFailed($userI
     $meta = UploadStorage::readJson($paths['meta']) ?? $meta;
 }
 
-$compact = ($input['protocol'] ?? 1) === 2 && ($meta['protocol'] ?? 1) === 2;
+$compact = ($input['protocol'] ?? 1) === 2;
 if (($meta['chunk_size'] ?? CHUNK_SIZE) !== CHUNK_SIZE) {
     upload_resume_response(409, ['success' => false, 'error' => 'Découpage du transfert incompatible.']);
 }
@@ -147,7 +146,7 @@ upload_resume_response(200, [
     'phase' => (string)($meta['phase'] ?? ($meta['state'] ?? 'receiving')),
     'error' => is_string($meta['error'] ?? null) ? $meta['error'] : null,
     'received_chunks' => $receivedChunks,
-    'protocol' => $meta['protocol'] ?? 1,
+    'protocol' => 2,
     'packed_chunks' => $compact ? base64_encode($packed) : null,
     'progress_chunks' => max(0, (int)($meta['progress_chunks'] ?? 0)),
     'expires_at' => $lastActivity + UPLOAD_RESUME_TTL,

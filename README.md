@@ -30,6 +30,19 @@ La tâche `php/maintenance/purge_logs.php` nettoie également les liens expirés
 - HTTPS pour toute installation accessible depuis Internet.
 - Espace disque et limites d’hébergement compatibles avec les téléversements. Chaque requête d’upload contient un morceau de 8 Mio.
 
+## Moteur Go obligatoire pour les envois
+
+Depuis la racine du dépôt, compilez le programme pour la machine cible. PHP doit pouvoir lancer `proc_open` et exécuter le binaire. Installez-le avant de déployer le code PHP.
+
+~~~sh
+CGO_ENABLED=0 go build -trimpath -o /tmp/clouddrop-upload ./bin/upload-worker.go
+doas install -d -m 755 /usr/local/libexec
+doas install -m 755 /tmp/clouddrop-upload /usr/local/libexec/clouddrop-upload
+php84 tests/upload-v2.test.php
+~~~
+
+Chaque morceau passe par Go pour le SHA-256 et le chiffrement temporaire. PHP contrôle les droits, la reprise et la finalisation. Aucun port supplémentaire. Le filtre de comptes pilotes a été retiré. Les pages utilisent les routes courtes de `.htaccess`, avec redirection des anciens liens GET et HEAD. L’URI de rappel enregistrée chez Google reste inchangée.
+
 ## Installation neuve
 
 ### 1. Récupérer le projet

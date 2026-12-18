@@ -63,17 +63,6 @@ final class CryptoManager
         return self::base64UrlEncode($nonce . $tag . $ciphertext);
     }
 
-    /** Chiffre un chunk temporaire qui ne doit jamais être écrit en clair sur disque. */
-    public static function encryptTemporaryChunk(string $plain, string $dek, string $context, int $index): string
-    {
-        if (strlen($dek) !== 32 || $index < 0) throw new RuntimeException('Chunk temporaire invalide.');
-        $nonce = random_bytes(12);
-        $tag = '';
-        $ciphertext = openssl_encrypt($plain, 'aes-256-gcm', $dek, OPENSSL_RAW_DATA, $nonce, $tag, self::aad('upload', $context . ':' . $index), self::TAG_SIZE);
-        if (!is_string($ciphertext) || strlen($tag) !== self::TAG_SIZE) throw new RuntimeException('Chiffrement du chunk impossible.');
-        return "CDTMP01\0" . $nonce . $tag . $ciphertext;
-    }
-
     public static function decryptTemporaryChunk(string $record, string $dek, string $context, int $index, int $expectedLength): string
     {
         if (strlen($record) !== 36 + $expectedLength || substr($record, 0, 8) !== "CDTMP01\0") {
@@ -84,44 +73,36 @@ final class CryptoManager
         return $plain;
     }
 
-    /** Chiffre un morceau temporaire en blocs bornés, sans garder le morceau complet en mémoire. */
-    public static function encryptTemporaryChunkStream($input, $output, string $dek, string $context, int $index, int $expectedLength, int $blockSize = 65536, ?string &$sample = null): string
+    /** Go écrit directement le CDTMP02 dans le descripteur déjà ouvert et privé.
+     * Seule la clé temporaire transite par le pipe, sans argument ni fichier de clé. */
+    public static function encryptTemporaryChunkStream($input, $output, string $dek, string $context, int $index, int $expectedLength): string
     {
-        self::assertCryptoSupport();
-        self::assertBlockSize($blockSize);
-        if (!is_resource($input) || !is_resource($output) || strlen($dek) !== 32 || $index < 0 || $expectedLength < 1) {
-            throw new RuntimeException('Paramètres de chunk temporaire invalides.');
+        if (!is_resource($input) || !is_resource($output) || strlen($dek) !== 32
+            || $index < 0 || $index > 0xffffffff || $expectedLength < 1 || $expectedLength > 32 * 1024 * 1024
+            || $context === '' || strlen($context) > 1024) {
+            throw new RuntimeException('Paramètres de morceau invalides.');
         }
-        self::writeAll($output, "CDTMP02\0" . pack('N', $blockSize) . self::u64($expectedLength));
-        $hash = hash_init('sha256');
-        $sample ??= '';
-        $remaining = $expectedLength;
-        $blockIndex = 0;
-        while ($remaining > 0) {
-            $plain = self::readExact($input, min($blockSize, $remaining));
-            hash_update($hash, $plain);
-            if (strlen($sample) < 1048576) $sample .= substr($plain, 0, 1048576 - strlen($sample));
-            $nonce = random_bytes(12);
-            $tag = '';
-            $ciphertext = openssl_encrypt(
-                $plain,
-                'aes-256-gcm',
-                $dek,
-                OPENSSL_RAW_DATA,
-                $nonce,
-                $tag,
-                self::aad('upload', $context . ':' . $index . ':' . $blockIndex),
-                self::TAG_SIZE
-            );
-            if (!is_string($ciphertext) || strlen($tag) !== self::TAG_SIZE) {
-                throw new RuntimeException('Chiffrement du chunk temporaire impossible.');
+        $worker = proc_open(['/usr/local/libexec/clouddrop-upload'], [
+            0 => ['pipe', 'r'], 1 => $output, 2 => ['pipe', 'w'],
+        ], $pipes, null, ['GOMAXPROCS' => '1']);
+        if (!is_resource($worker)) throw new RuntimeException('Moteur Go indisponible.');
+        try {
+            self::writeAll($pipes[0], $dek . pack('NJn', $index, $expectedLength, strlen($context)) . $context);
+            if (stream_copy_to_stream($input, $pipes[0], $expectedLength + 1) !== $expectedLength) {
+                throw new RuntimeException('Taille de morceau incorrecte.');
             }
-            self::writeAll($output, $nonce . $tag . $ciphertext);
-            $remaining -= strlen($plain);
-            $blockIndex++;
+        } finally {
+            fclose($pipes[0]);
+            $digest = stream_get_contents($pipes[2], 65);
+            fclose($pipes[2]);
+            $status = proc_close($worker);
         }
-        if (fread($input, 1) !== '') throw new RuntimeException('Le chunk reçu est plus long que prévu.');
-        return hash_final($hash);
+        $size = 20 + $expectedLength + 28 * intdiv($expectedLength + 65535, 65536);
+        if ($status !== 0 || !is_string($digest) || !preg_match('/^[0-9a-f]{64}$/D', $digest)
+            || (fstat($output)['size'] ?? null) !== $size) {
+            throw new RuntimeException('Échec du chiffrement Go.');
+        }
+        return $digest;
     }
 
     /** Déchiffre un morceau temporaire CDTMP02 en flux et vérifie son SHA-256. */

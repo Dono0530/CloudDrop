@@ -28,13 +28,13 @@ if ($isShare) {
     if (SiteControl::settings()['block_elevated_share_links'] === '1') render_error_page(404);
     $share = $fm->getShareByToken($shareToken);
     if (!$share || !ShareAccess::allowed($share)) {
-        header('Location: /php/share.php?token=' . rawurlencode($shareToken), true, 303);
+        header('Location: /partage?token=' . rawurlencode($shareToken), true, 303);
         exit;
     }
     $file = $fm->getFileById((int)$share['file_id']);
     $kind = 'share';
     $resource = $shareToken;
-    $target = '/php/actions.php?' . http_build_query(['share' => $shareToken]);
+    $target = '/actions?' . http_build_query(['share' => $shareToken]);
     if (Auth::isLoggedIn() && $file && (int)$file['user_id'] === (int)$_SESSION['user_id']) {
         header('Location: ' . $target, true, 303);
         exit;
@@ -44,12 +44,12 @@ if ($isShare) {
     $file = $fm->getFileById((int)$fileId);
     if (!$file || !$fm->canAccessFile($file, (int)$_SESSION['user_id'])) render_error_page(404);
     if ((int)$file['user_id'] === (int)$_SESSION['user_id']) {
-        header('Location: /php/download_file.php?id=' . (int)$fileId, true, 303);
+        header('Location: /telecharger?id=' . (int)$fileId, true, 303);
         exit;
     }
     $kind = 'file';
     $resource = (string)(int)$fileId;
-    $target = '/php/download_file.php?id=' . (int)$fileId;
+    $target = '/telecharger?id=' . (int)$fileId;
 }
 
 if (!$file || ($file['risk_level'] ?? 'normal') !== 'elevated') {
@@ -65,8 +65,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     exit;
 }
 $formAction = $isShare
-    ? '/php/confirm_download.php?share=' . rawurlencode($shareToken)
-    : '/php/confirm_download.php?id=' . (int)$fileId;
+    ? '/confirmer-telechargement?share=' . rawurlencode($shareToken)
+    : '/confirmer-telechargement?id=' . (int)$fileId;
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -91,7 +91,7 @@ $formAction = $isShare
             <form method="POST" action="<?= Ui::escape($formAction) ?>">
                 <?= Auth::csrfField() ?>
                 <button class="btn-modern btn-primary-modern" type="submit"><i class="bi bi-download" aria-hidden="true"></i> J’ai compris, télécharger</button>
-                <a class="btn-modern btn-outline-modern" href="<?= $isShare ? '/php/share.php?token=' . rawurlencode($shareToken) : '/php/download.php' ?>">Annuler</a>
+                <a class="btn-modern btn-outline-modern" href="<?= $isShare ? '/partage?token=' . rawurlencode($shareToken) : '/fichiers' ?>">Annuler</a>
             </form>
         </div>
     </section>

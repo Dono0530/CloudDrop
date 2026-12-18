@@ -11,7 +11,7 @@ $adminNavigation = [
 ?>
 <nav class="admin-section-nav" aria-label="Sections d’administration">
     <div class="admin-breadcrumb" aria-label="Fil d’Ariane">
-        <a href="/admin/index.php?tab=overview"><i class="bi bi-shield-lock" aria-hidden="true"></i> Administration</a>
+        <a href="/admin?tab=overview"><i class="bi bi-shield-lock" aria-hidden="true"></i> Administration</a>
         <span aria-hidden="true">/</span>
         <span aria-current="page"><?= Ui::escape($adminNavigation[$tab][1] ?? 'Vue d’ensemble') ?></span>
     </div>
@@ -22,7 +22,7 @@ $adminNavigation = [
         <div id="adminSectionLinks" class="admin-section-links">
             <?php foreach ($adminNavigation as $key => [$icon, $label]): ?>
                 <?php if ($key === 'admins' && !Auth::isSuperAdmin()) continue; ?>
-                <a href="/admin/index.php?tab=<?= rawurlencode($key) ?>"
+                <a href="/admin?tab=<?= rawurlencode($key) ?>"
                    class="admin-section-link<?= $tab === $key ? ' active' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>>
                     <i class="bi <?= Ui::escape($icon) ?>" aria-hidden="true"></i>
                     <span><?= Ui::escape($label) ?></span>

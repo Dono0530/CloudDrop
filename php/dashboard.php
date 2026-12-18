@@ -41,7 +41,7 @@ if ($search) {
             <span>Tableau de bord</span>
             <h1><?= Avatar::render($siteHeaderUser['avatar_filename'] ?? null, (int)$userId, (string)$_SESSION['username'], 'avatar desk-avatar') ?> Bonjour, <?= Ui::escape($_SESSION['username']) ?></h1>
         </div>
-        <a class="btn-modern btn-primary-modern" href="/php/upload.php"><i class="bi bi-cloud-arrow-up"></i> Importer</a>
+        <a class="btn-modern btn-primary-modern" href="/upload"><i class="bi bi-cloud-arrow-up"></i> Importer</a>
     </header>
     <div class="desk-layout">
         <section class="desk-files">
@@ -56,7 +56,7 @@ if ($search) {
                                        placeholder="Rechercher un fichier…" value="<?= Ui::escape($search) ?>">
                             </div>
                         </form>
-                        <a href="/php/download.php" class="btn-modern btn-outline-modern btn-sm">Tout voir</a>
+                        <a href="/fichiers" class="btn-modern btn-outline-modern btn-sm">Tout voir</a>
                     </div>
                 </div>
                 <div class="card-body-modern p-0">
@@ -65,7 +65,7 @@ if ($search) {
                             <i class="bi bi-inbox empty-icon" style="font-size:3.5rem;color:var(--text-muted);"></i>
                             <h3>Aucun fichier</h3>
                             <p><?= $search ? 'Essayez un autre nom.' : 'Importez votre premier fichier.' ?></p>
-                            <a href="/php/upload.php" class="btn-modern btn-primary-modern mt-3"><i class="bi bi-cloud-arrow-up"></i> Importer un fichier</a>
+                            <a href="/upload" class="btn-modern btn-primary-modern mt-3"><i class="bi bi-cloud-arrow-up"></i> Importer un fichier</a>
                         </div>
                     <?php else: ?>
                         <div style="overflow-x:auto;">
@@ -93,13 +93,13 @@ if ($search) {
                                         <td>
                                             <div class="d-flex gap-1">
                                                 <?php if (!empty($file['storage_available']) && $fm->isPreviewable($file['file_extension'], $file['mime_type'] ?? null)): ?>
-                                                <a href="/php/preview.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
+                                                <a href="/apercu?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Aperçu"><i class="bi bi-eye"></i></a>
                                                 <?php endif; ?>
                                                 <?php if (!empty($file['storage_available'])): ?>
-                                                    <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
+                                                    <a href="/telecharger?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
                                                     <button type="button" class="btn-modern btn-outline-modern btn-sm" title="Partager" data-share-file data-file-id="<?= (int)$file['id'] ?>" data-file-name="<?= Ui::escape($file['original_name']) ?>" data-file-risk="<?= ($file['risk_level'] ?? 'normal') === 'elevated' ? 'elevated' : 'normal' ?>"><i class="bi bi-share"></i></button>
                                                 <?php endif; ?>
-                                                <form method="POST" action="/php/actions.php" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer" style="display:inline;">
+                                                <form method="POST" action="/actions" data-confirm="Supprimer ce fichier ?" data-confirm-title="Supprimer le fichier" data-confirm-tone="danger" data-confirm-button="Supprimer" style="display:inline;">
                                                     <?= Auth::csrfField() ?>
                                                     <input type="hidden" name="action" value="delete_file">
                                                     <input type="hidden" name="file_id" value="<?= $file['id'] ?>">
@@ -122,9 +122,9 @@ if ($search) {
                 <strong><?= FileManager::formatBytes($storageUsed) ?></strong> sur <?= FileManager::formatBytes($storageQuota) ?>
                 <progress aria-label="Stockage utilisé" max="<?= $storageQuota ?>" value="<?= min($storageUsed, $storageQuota) ?>"></progress>
                 <p><?= (int)$userStats['total_uploads'] ?> fichier<?= (int)$userStats['total_uploads'] === 1 ? '' : 's' ?> · <?= FileManager::formatBytes(max(0, $storageQuota - $storageUsed)) ?> disponibles</p>
-                <a href="/php/profile.php#storageTitle">Détails du stockage <i class="bi bi-arrow-right"></i></a>
+                <a href="/profil#storageTitle">Détails du stockage <i class="bi bi-arrow-right"></i></a>
             </section>
-            <a class="card-modern desk-shares" href="/php/shares.php"><i class="bi bi-link-45deg"></i> Gérer mes partages <i class="bi bi-chevron-right"></i></a>
+            <a class="card-modern desk-shares" href="/partages"><i class="bi bi-link-45deg"></i> Gérer mes partages <i class="bi bi-chevron-right"></i></a>
             <div class="card-modern">
                 <div class="card-header-modern"><i class="bi bi-lightning-charge"></i> Activité récente</div>
                 <div class="card-body-modern">

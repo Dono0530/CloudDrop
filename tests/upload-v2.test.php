@@ -63,7 +63,7 @@ try {
     $key = random_bytes(32);
     $source = random_bytes(65537);
     $input = fopen('php://memory','w+b');
-    $encrypted = fopen('php://memory','w+b');
+    $encrypted = tmpfile();
     $output = fopen('php://memory','w+b');
     fwrite($input,$source);
     rewind($input);

@@ -45,19 +45,19 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
             </p>
             <?php if ($loggedIn): ?>
                 <div class="d-flex gap-3 justify-content-center flex-wrap">
-                    <a href="/php/upload.php" class="btn-modern btn-primary-modern btn-lg">
+                    <a href="/upload" class="btn-modern btn-primary-modern btn-lg">
                         <i class="bi bi-cloud-arrow-up"></i> Importer un fichier
                     </a>
-                    <a href="/php/download.php" class="btn-modern btn-outline-modern btn-lg">
+                    <a href="/fichiers" class="btn-modern btn-outline-modern btn-lg">
                         <i class="bi bi-folder2-open"></i> Parcourir les fichiers
                     </a>
                 </div>
             <?php else: ?>
                 <div class="d-flex gap-3 justify-content-center flex-wrap">
-                    <a href="/auth/register.php" class="btn-modern btn-primary-modern btn-lg">
+                    <a href="/inscription" class="btn-modern btn-primary-modern btn-lg">
                         <i class="bi bi-rocket-takeoff"></i> Créer un compte
                     </a>
-                    <a href="/auth/login.php" class="btn-modern btn-outline-modern btn-lg">
+                    <a href="/connexion" class="btn-modern btn-outline-modern btn-lg">
                         <i class="bi bi-key"></i> Se connecter
                     </a>
                 </div>
@@ -102,7 +102,7 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
             <div class="card-modern">
                 <div class="card-header-modern">
                     <i class="bi bi-clock-history"></i> Fichiers récents
-                    <a href="/php/download.php" class="btn-modern btn-ghost btn-sm ms-auto">Voir tout <i class="bi bi-arrow-right"></i></a>
+                    <a href="/fichiers" class="btn-modern btn-ghost btn-sm ms-auto">Voir tout <i class="bi bi-arrow-right"></i></a>
                 </div>
                 <div class="card-body-modern p-0">
                     <?php foreach ($recentFiles as $file): ?>
@@ -122,7 +122,7 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                         </div>
                         <div class="file-actions">
                             <?php if (!empty($file['storage_available'])): ?>
-                            <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
+                            <a href="/telecharger?id=<?= $file['id'] ?>" class="btn-modern btn-outline-modern btn-sm" title="Télécharger"><i class="bi bi-download"></i></a>
                             <?php endif; ?>
                         </div>
                     </div>

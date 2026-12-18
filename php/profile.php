@@ -12,7 +12,7 @@ require_once __DIR__ . '/../includes/FileManager.php';
 function profile_redirect(string $type, string $message): never
 {
     Ui::setFlash($type, $message);
-    header('Location: /php/profile.php');
+    header('Location: /profil');
     exit;
 }
 
@@ -37,7 +37,7 @@ $mailAccount = Mailer::enabled() ? $db->fetchOne('SELECT email, email_verified_a
 $pendingMail = Mailer::enabled() ? $db->fetchOne("SELECT email FROM email_tokens WHERE user_id = ? AND purpose = 'verify' AND expires_at > NOW() AND session_version = ?", [$userId, (int)$_SESSION['session_version']]) : null;
 if ($user === null) {
     Auth::logout();
-    header('Location: /auth/login.php');
+    header('Location: /connexion');
     exit;
 }
 
@@ -75,7 +75,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $db->execute('UPDATE users SET ui_style = ? WHERE id = ?', [$style, $userId]);
         Ui::setFlash('success', 'Apparence enregistrée.');
-        header('Location: /php/profile.php#appearance');
+        header('Location: /profil#appearance');
         exit;
     }
     if ($action === 'delete_account') {
@@ -118,7 +118,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
         Auth::logoutAfterAccountDeletion();
         Ui::setFlash('success', 'Votre compte CloudDrop et les données associées ont été supprimés.');
-        header('Location: /auth/login.php');
+        header('Location: /connexion');
         exit;
     }
 
@@ -336,7 +336,7 @@ $roleLabel = match ((string)$user['role']) {
             <h1>Mon profil</h1>
             <p>Gérez votre identité, votre stockage et la sécurité de votre compte.</p>
         </div>
-        <a href="/php/shares.php" class="btn-modern btn-outline-modern"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens</a>
+        <a href="/partages" class="btn-modern btn-outline-modern"><i class="bi bi-link-45deg" aria-hidden="true"></i> Mes liens</a>
     </div>
 
     <nav class="jump-links" aria-label="Réglages du profil">
@@ -520,7 +520,7 @@ $roleLabel = match ((string)$user['role']) {
                                 <span><i class="bi bi-google" aria-hidden="true"></i> Lier mon compte Google</span>
                                 <span><i class="bi bi-x-lg" aria-hidden="true"></i> Annuler</span>
                             </summary>
-                            <form method="POST" action="/auth/google_start.php" class="profile-form mt-3" target="_self" data-oauth-submit data-submit-label="Ouverture de Google…">
+                            <form method="POST" action="/connexion/google" class="profile-form mt-3" target="_self" data-oauth-submit data-submit-label="Ouverture de Google…">
                                 <?= Auth::csrfField() ?>
                                 <input type="hidden" name="mode" value="link">
                                 <div class="form-group-modern">
@@ -605,7 +605,7 @@ $roleLabel = match ((string)$user['role']) {
                         <div class="progress-bar-modern" style="width:<?= $storagePercent ?>%"></div>
                     </div>
                     <p><?= FileManager::formatBytes(max(0, $storageQuota - $storageUsed)) ?> disponibles</p>
-                    <a href="/php/upload.php" class="btn-modern btn-outline-modern w-100"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Ajouter des fichiers</a>
+                    <a href="/upload" class="btn-modern btn-outline-modern w-100"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Ajouter des fichiers</a>
                 </div>
             </section>
 
@@ -620,7 +620,7 @@ $roleLabel = match ((string)$user['role']) {
                                 <li><span><?= FileManager::getFileIcon((string)$extension['file_extension']) ?> .<?= Ui::escape($extension['file_extension']) ?></span><strong><?= (int)$extension['count'] ?></strong></li>
                             <?php endforeach; ?>
                         </ul>
-                        <a href="/php/download.php" class="profile-subtle-link">Voir tous mes fichiers <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                        <a href="/fichiers" class="profile-subtle-link">Voir tous mes fichiers <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                     <?php endif; ?>
                 </div>
             </section>

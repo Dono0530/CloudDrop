@@ -40,11 +40,11 @@ function render_error_page(int $statusCode): void {
                     <p><?= Ui::escape($page['message']) ?></p>
                     <div class="error-actions">
                         <?php if ($siteHeaderLoggedIn): ?>
-                            <a class="btn-modern btn-primary-modern" href="/php/download.php"><i class="bi bi-folder2-open"></i> Mes fichiers</a>
+                            <a class="btn-modern btn-primary-modern" href="/fichiers"><i class="bi bi-folder2-open"></i> Mes fichiers</a>
                         <?php elseif ($showLogin): ?>
-                            <a class="btn-modern btn-primary-modern" href="/auth/login.php"><i class="bi bi-box-arrow-in-right"></i> Se connecter</a>
+                            <a class="btn-modern btn-primary-modern" href="/connexion"><i class="bi bi-box-arrow-in-right"></i> Se connecter</a>
                         <?php endif; ?>
-                        <a class="btn-modern <?= $siteHeaderLoggedIn || $showLogin ? 'btn-outline-modern' : 'btn-primary-modern' ?>" href="/index.php"><i class="bi bi-house"></i> Retour à l’accueil</a>
+                        <a class="btn-modern <?= $siteHeaderLoggedIn || $showLogin ? 'btn-outline-modern' : 'btn-primary-modern' ?>" href="/"><i class="bi bi-house"></i> Retour à l’accueil</a>
                     </div>
                 </div>
             </section>

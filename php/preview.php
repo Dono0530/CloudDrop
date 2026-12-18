@@ -24,7 +24,7 @@ if (!$file || !$fm->canAccessFile(
 $ext = strtolower($file['file_extension']);
 $type = FileManager::getPreviewType($ext, (string)($file['mime_type'] ?? ''));
 
-if ($type === 'none') { header('Location: /php/download_file.php?id=' . $fileId); exit; }
+if ($type === 'none') { header('Location: /telecharger?id=' . $fileId); exit; }
 
 try {
     FileStream::plainSize($file, FileStream::resolvePath($file));
@@ -33,7 +33,7 @@ try {
 }
 
 // Servir le fichier via PHP (pas d'accès direct /uploads/)
-$fileUrl = '/php/preview_serve.php?id=' . $fileId;
+$fileUrl = '/contenu?id=' . $fileId;
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-theme="light">
@@ -60,7 +60,7 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
 <?php require __DIR__ . '/../includes/SiteHeader.php'; ?>
 
 <main class="container-fluid px-4 py-4 reader-page">
-    <a class="reader-back" href="/php/download.php"><i class="bi bi-arrow-left"></i> Mes fichiers</a>
+    <a class="reader-back" href="/fichiers"><i class="bi bi-arrow-left"></i> Mes fichiers</a>
     <div class="page-header fade-in d-flex justify-content-between align-items-start">
         <div>
             <h1 style="font-size:1.3rem;"><?= FileManager::getFileIcon($ext) ?> <?= Ui::escape($file['original_name']) ?></h1>
@@ -69,7 +69,7 @@ $fileUrl = '/php/preview_serve.php?id=' . $fileId;
             <p class="file-not-analyzed"><i class="bi bi-info-circle" aria-hidden="true"></i> Ce fichier n’a pas été analysé par un antivirus. Vérifiez-le avant de l’ouvrir.</p>
             <?php if (preg_match('/^[a-f0-9]{64}$/D', (string)($file['sha256'] ?? ''))): ?><p class="file-hash"><strong>SHA-256</strong> <code><?= Ui::escape((string)$file['sha256']) ?></code></p><?php endif; ?>
         </div>
-        <a href="/php/download_file.php?id=<?= $file['id'] ?>" class="btn-modern btn-primary-modern"><i class="bi bi-download"></i> Télécharger</a>
+        <a href="/telecharger?id=<?= $file['id'] ?>" class="btn-modern btn-primary-modern"><i class="bi bi-download"></i> Télécharger</a>
     </div>
 
     <div class="card-modern fade-in fade-in-delay-1">

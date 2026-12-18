@@ -3,7 +3,7 @@ require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 
 if (Auth::isLoggedIn()) {
-    header('Location: /index.php');
+    header('Location: /');
     exit;
 }
 
@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($result['success']) {
             if (Mailer::enabled()) $result['message'] .= ' Confirmez votre adresse e-mail pour accéder à CloudDrop. Connectez-vous pour demander un nouveau lien.';
-            $success = $result['message'] . ' <a href="/auth/login.php">Connectez-vous</a>';
+            $success = $result['message'] . ' <a href="/connexion">Connectez-vous</a>';
         } else {
             if (($result['field'] ?? '') === 'username') {
                 $usernameError = $result['error'];
@@ -71,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </div>
             <?php endif; ?>
 
-            <p class="collection-notice">CloudDrop utilise vos identifiants pour gérer votre accès et Cloudflare Turnstile pour prévenir les abus. La connexion Google est facultative. Consultez les <a href="/legal.php?page=cgu">CGU</a> et la <a href="/legal.php?page=confidentialite">politique de confidentialité</a> avant de continuer.</p>
+            <p class="collection-notice">CloudDrop utilise vos identifiants pour gérer votre accès et Cloudflare Turnstile pour prévenir les abus. La connexion Google est facultative. Consultez les <a href="/informations?page=cgu">CGU</a> et la <a href="/informations?page=confidentialite">politique de confidentialité</a> avant de continuer.</p>
             <form method="POST" autocomplete="off">
                 <?= Auth::csrfField() ?>
 
@@ -128,14 +128,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <?php if (GoogleOAuth::isConfigured()): ?>
                 <div class="auth-provider-separator"><span>ou</span></div>
-                <a class="btn-modern btn-outline-modern google-auth-button" href="/auth/google_start.php">
+                <a class="btn-modern btn-outline-modern google-auth-button" href="/connexion/google">
                     <i class="bi bi-google" aria-hidden="true"></i> Continuer avec Google
                 </a>
             <?php endif; ?>
 
             <p style="text-align:center; margin-top:1.25rem; font-size:0.9rem; color:var(--text-muted);">
                 Déjà un compte ?
-                <a href="/auth/login.php">Se connecter</a>
+                <a href="/connexion">Se connecter</a>
             </p>
         </div>
     </div>

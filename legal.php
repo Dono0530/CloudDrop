@@ -16,7 +16,7 @@ $supportEmail = Ui::escape(Mailer::enabled() ? MAIL_ADDRESS : 'contact@dono0530.
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <?= Ui::themeBootstrap() ?>
     <?php if (!isset($_GET['page'])): ?>
-    <script<?= Ui::cspNonceAttribute() ?>>if (location.hash === '#credits') location.replace('/legal.php?page=credits');</script>
+    <script<?= Ui::cspNonceAttribute() ?>>if (location.hash === '#credits') location.replace('/informations?page=credits');</script>
     <?php endif; ?>
     <meta name="description" content="<?= Ui::escape($summary) ?>">
     <title><?= Ui::escape($title) ?> · CloudDrop</title>
@@ -99,7 +99,7 @@ $supportEmail = Ui::escape(Mailer::enabled() ? MAIL_ADDRESS : 'contact@dono0530.
             <h2>Disponibilité et suspension</h2>
             <p>Le service est fourni en l’état. Des interruptions ou des pertes de données peuvent survenir. L’éditeur ne réalise aucune sauvegarde des fichiers ni de la base de données. Conservez une copie indépendante de vos fichiers importants. Ces précisions ne limitent pas les responsabilités prévues par les dispositions impératives du droit applicable.</p>
             <p>L’éditeur peut suspendre un compte ou restreindre l’accès à un contenu en cas d’abus, de risque pour la sécurité ou d’obligation légale. L’éditeur examine les signalements au cas par cas. Il peut retirer un fichier ou révoquer un lien. Sauf interdiction légale, il indique à la personne concernée les motifs, la portée et la durée de la mesure lorsque ses coordonnées sont disponibles. Pour demander un réexamen, <a href="mailto:<?= $supportEmail ?>">contactez l’éditeur</a>.</p>
-            <p><a href="/legal.php#signalement">Signaler un contenu illicite</a>. Les conditions sont soumises au droit français, sous réserve des protections impératives applicables. Vous conservez le droit de saisir les juridictions compétentes.</p>
+            <p><a href="/informations#signalement">Signaler un contenu illicite</a>. Les conditions sont soumises au droit français, sous réserve des protections impératives applicables. Vous conservez le droit de saisir les juridictions compétentes.</p>
         </section>
         <?php elseif ($document === 'confidentialite'): ?>
         <section>

@@ -35,7 +35,7 @@ if (($file['risk_level'] ?? 'normal') === 'elevated' && (int)$file['user_id'] !=
     $confirmation = is_string($_GET['confirm'] ?? null) ? $_GET['confirm'] : '';
     $scope = (string)(int)$file['id'];
     if (!DownloadConfirmation::valid($confirmation, 'file', $scope)) {
-        header('Location: /php/confirm_download.php?id=' . (int)$file['id'], true, 303);
+        header('Location: /confirmer-telechargement?id=' . (int)$file['id'], true, 303);
         exit;
     }
 }

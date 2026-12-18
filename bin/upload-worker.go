@@ -1,4 +1,4 @@
-// Local benchmark only. stdin contains a single ephemeral key and chunk.
+// CloudDrop private worker. stdin contains a single ephemeral key and chunk.
 // stdout receives CDTMP02. stderr receives the hexadecimal digest on success.
 package main
 

@@ -115,7 +115,7 @@ final class AccountMail
         } finally {
             DatabaseAdvisoryLock::release($locks);
         }
-        $link = rtrim(MAIL_SITE_URL, '/') . '/auth/mail.php?action=' . $purpose . '#' . $token;
+        $link = rtrim(MAIL_SITE_URL, '/') . '/email?action=' . $purpose . '#' . $token;
         try {
             if ($purpose === 'verify') {
                 Mailer::send($email, 'Confirmez votre adresse e-mail', 'Confirmez cette adresse pour votre compte CloudDrop. Le lien est valable 24 heures. Si vous n’êtes pas à l’origine de cette demande, ignorez ce message.', $link);
