@@ -6,9 +6,9 @@ require __DIR__ . '/../config/init.php';
 if (!Mailer::enabled()) throw new RuntimeException('Mail configuration required');
 $db = Database::getInstance();
 $db->execute("CREATE TEMPORARY TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, pseudo VARCHAR(32) UNIQUE,
-    mdp VARCHAR(255), role VARCHAR(24), email VARCHAR(254) UNIQUE, email_verified_at DATETIME,
+    mdp VARCHAR(255), role VARCHAR(24), password_auth_enabled TINYINT DEFAULT 1, avatar_filename VARCHAR(255), email VARCHAR(254) UNIQUE, email_verified_at DATETIME,
     session_version INT DEFAULT 0, created_at DATETIME)");
-$db->execute("CREATE TEMPORARY TABLE oauth_accounts (user_id INT, provider VARCHAR(20), provider_subject VARCHAR(64),
+$db->execute("CREATE TEMPORARY TABLE oauth_accounts (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, provider VARCHAR(20), provider_subject VARCHAR(64),
     email VARCHAR(254), email_verified TINYINT, created_at DATETIME)");
 $db->execute("CREATE TEMPORARY TABLE email_tokens (token_hash CHAR(64), user_id INT, purpose VARCHAR(12),
     email VARCHAR(254), session_version INT, expires_at DATETIME)");
@@ -40,3 +40,32 @@ foreach (['FIRST', 'google', 'pending'] as $name) {
 }
 if ((int)$db->fetchOne('SELECT COUNT(*) AS n FROM users')['n'] !== 1) throw new RuntimeException('Extra user');
 echo "Email uniqueness OK\n";
+
+$db->execute("CREATE TEMPORARY TABLE activity_log (user_id INT, action VARCHAR(64), details VARCHAR(255),
+    ip_address VARCHAR(64), created_at DATETIME)");
+$claims = ['sub' => 'test-sub', 'email' => 'Sample@example.invalid', 'email_verified' => true, 'name' => 'Sample'];
+$googleId = (int)GoogleOAuth::findOrCreateUser($claims)['id'];
+$assertAddress = static function (string $expected) use ($db, $googleId): void {
+    $row = $db->fetchOne('SELECT email, email_verified_at FROM users WHERE id = ?', [$googleId]);
+    if ($row['email'] !== $expected || !$row['email_verified_at']) throw new RuntimeException('Unexpected security email');
+};
+$assertAddress('sample@example.invalid');
+$db->execute('UPDATE users SET email=NULL, email_verified_at=NULL WHERE id=?', [$googleId]);
+GoogleOAuth::findOrCreateUser($claims);
+$assertAddress('sample@example.invalid');
+GoogleOAuth::enablePasswordAuth($googleId, $claims, password_hash($password, PASSWORD_DEFAULT));
+GoogleOAuth::unlinkAccount($googleId);
+$assertAddress('sample@example.invalid');
+$db->execute("UPDATE users SET email='other@example.invalid' WHERE id=?", [$googleId]);
+GoogleOAuth::linkAccount($googleId, $claims);
+$assertAddress('other@example.invalid');
+$db->execute('UPDATE users SET email=NULL, email_verified_at=NULL WHERE id=?', [$googleId]);
+$db->execute('UPDATE oauth_accounts SET email_verified=0 WHERE user_id=?', [$googleId]);
+try {
+    GoogleOAuth::unlinkAccount($googleId);
+    throw new RuntimeException('Unverified Google email accepted');
+} catch (DomainException $expected) {}
+$db->execute('UPDATE oauth_accounts SET email_verified=1 WHERE user_id=?', [$googleId]);
+GoogleOAuth::unlinkAccount($googleId);
+$assertAddress('sample@example.invalid');
+echo "Google email, login, linking and unlinking OK\n";

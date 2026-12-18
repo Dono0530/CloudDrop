@@ -302,6 +302,7 @@ final class GoogleOAuth
                     'UPDATE oauth_accounts SET email = ?, email_verified = 1 WHERE provider = ? AND provider_subject = ?',
                     [$email, self::PROVIDER, $subject]
                 );
+                AccountMail::syncVerifiedGoogleEmail((int)$user['id']);
                 $pdo->commit();
                 return self::syncGoogleProfile($user, $claims);
             }
@@ -321,6 +322,7 @@ final class GoogleOAuth
                 'INSERT INTO oauth_accounts (user_id, provider, provider_subject, email, email_verified, created_at) VALUES (?, ?, ?, ?, 1, NOW())',
                 [$userId, self::PROVIDER, $subject, $email]
             );
+            AccountMail::syncVerifiedGoogleEmail($userId);
             $user = self::userById($db, $userId);
             if ($user === null) throw new RuntimeException('La création du compte Google a échoué.');
             $pdo->commit();
@@ -381,6 +383,7 @@ final class GoogleOAuth
                     [$email, self::PROVIDER, $subject]
                 );
             }
+            AccountMail::syncVerifiedGoogleEmail($userId);
             $db->execute('UPDATE users SET session_version = session_version + 1 WHERE id = ?', [$userId]);
             $db->execute(
                 "INSERT INTO activity_log (user_id, action, details, ip_address, created_at) VALUES (?, 'account_linked', 'Google', ?, NOW())",
@@ -463,6 +466,9 @@ final class GoogleOAuth
                 [self::PROVIDER, $userId]
             );
             if ($linked === null) throw new RuntimeException('Aucun compte Google n’est lié.');
+            if (Mailer::enabled() && !AccountMail::syncVerifiedGoogleEmail($userId)) {
+                throw new DomainException('Confirmez une adresse de sécurité avant de dissocier Google.');
+            }
             if ($db->execute('DELETE FROM oauth_accounts WHERE provider = ? AND user_id = ?', [self::PROVIDER, $userId]) !== 1) {
                 throw new RuntimeException('La dissociation du compte Google n’a pas abouti.');
             }

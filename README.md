@@ -16,7 +16,7 @@ Les fichiers ne sont pas publiés sur l’accueil et ne sont pas accessibles san
 
 ## Messagerie transactionnelle
 
-CloudDrop peut utiliser un compte Stalwart dédié via JMAP sur HTTPS (extension PHP cURL). Les utilisateurs peuvent confirmer leur adresse depuis l’inscription ou leur profil, récupérer leur mot de passe local via une adresse vérifiée et recevoir les notifications de sécurité. Le superadministrateur principal conserve sa procédure de récupération administrative.
+CloudDrop peut utiliser un compte Stalwart dédié via JMAP sur HTTPS (extension PHP cURL). Les utilisateurs peuvent confirmer leur adresse depuis l’inscription ou leur profil, récupérer leur mot de passe local via une adresse vérifiée et recevoir les notifications de sécurité. Une adresse vérifiée par Google devient automatiquement l’adresse de sécurité si aucune autre adresse n’est déjà vérifiée. Elle reste valide après dissociation de Google. Le superadministrateur principal conserve sa procédure de récupération administrative.
 
 Sur une installation existante, appliquez `config/migrations/20261217_transactional_email.sql`. Configurez `MAIL_JMAP_URL`, `MAIL_ADDRESS`, `MAIL_SITE_URL` et `MAIL_PASSWORD_FILE` dans `config/config.php`, puis activez `MAIL_ENABLED`. Placez le mot de passe du compte Stalwart dans le fichier indiqué, hors webroot et lisible uniquement par le processus PHP et l’administrateur, puis testez l’envoi. Les enregistrements MX et les règles de réception doivent acheminer les réponses à l’adresse de support.
 

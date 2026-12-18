@@ -30,6 +30,26 @@ final class AccountMail
         ) !== null;
     }
 
+    /** Dans une transaction, reprendre uniquement l’adresse attestée par le compte Google lié. */
+    public static function syncVerifiedGoogleEmail(int $userId): bool
+    {
+        if (!Mailer::enabled()) return false;
+        $db = Database::getInstance();
+        $user = $db->fetchOne('SELECT email, email_verified_at FROM users WHERE id = ? FOR UPDATE', [$userId]);
+        if ($user === null) return false;
+        if ($user['email_verified_at'] !== null && $user['email'] !== null) return true;
+
+        $google = $db->fetchOne(
+            "SELECT email FROM oauth_accounts WHERE user_id = ? AND provider = 'google' AND email_verified = 1 FOR UPDATE",
+            [$userId]
+        );
+        $email = self::normalize($google['email'] ?? null);
+        if ($email === null || self::isTaken($email, $userId, false)) return false;
+        $db->execute('UPDATE users SET email = ?, email_verified_at = NOW() WHERE id = ?', [$email, $userId]);
+        $db->execute("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'verify' AND email = ?", [$userId, $email]);
+        return true;
+    }
+
     /** Rate limits persist across sessions. A lookup never reveals whether a user exists. */
     private static function allow(string $scope, string $address): bool
     {

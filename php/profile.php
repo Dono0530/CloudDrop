@@ -190,6 +190,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             GoogleOAuth::unlinkAccount($userId);
             $_SESSION['session_version'] = (int)($_SESSION['session_version'] ?? 0) + 1;
             Auth::refreshSession();
+        } catch (DomainException $exception) {
+            profile_redirect('error', $exception->getMessage());
         } catch (Throwable $exception) {
             error_log('CloudDrop Google unlink failed: ' . $exception->getMessage());
             profile_redirect('error', 'Impossible de dissocier Google. Votre mot de passe CloudDrop reste actif; réessayez.');
@@ -438,6 +440,8 @@ $roleLabel = match ((string)$user['role']) {
                         <?php
                         $hasVerifiedEmail = !empty($mailAccount['email_verified_at']);
                         $canEditEmail = !empty($user['password_auth_enabled']);
+                        $verifiedByGoogle = $hasVerifiedEmail && !empty($googleAccount['email_verified'])
+                            && AccountMail::normalize($googleAccount['email']) === AccountMail::normalize($mailAccount['email']);
                         ?>
                         <h3 class="h6">Adresse e-mail de sécurité</h3>
                         <p class="profile-form-hint">CloudDrop utilise cette adresse pour les alertes de sécurité et la récupération du compte.</p>
@@ -445,7 +449,7 @@ $roleLabel = match ((string)$user['role']) {
                             <div class="profile-google-status profile-email-status">
                                 <i class="bi bi-envelope-check" aria-hidden="true"></i>
                                 <strong><?= Ui::escape($mailAccount['email']) ?></strong>
-                                <span><i class="bi bi-check-circle-fill" aria-hidden="true"></i> Vérifiée</span>
+                                <span><i class="bi bi-check-circle-fill" aria-hidden="true"></i> <?= $verifiedByGoogle ? 'Vérifiée par Google' : 'Vérifiée' ?></span>
                             </div>
                         <?php endif; ?>
                         <?php if ($pendingMail !== null): ?>
@@ -480,8 +484,6 @@ $roleLabel = match ((string)$user['role']) {
                                     <button type="submit" class="btn-modern btn-primary-modern"><i class="bi bi-envelope-paper" aria-hidden="true"></i> Envoyer le lien de confirmation</button>
                                 </form>
                             </details>
-                        <?php else: ?>
-                            <p class="profile-form-hint">Pour changer d’adresse e-mail, créez d’abord un mot de passe CloudDrop.</p>
                         <?php endif; ?>
                         <hr>
                     <?php endif; ?>
@@ -508,7 +510,7 @@ $roleLabel = match ((string)$user['role']) {
                                 </form>
                             </details>
                         <?php else: ?>
-                            <p class="profile-google-status">Créez un mot de passe CloudDrop ci-dessous si vous souhaitez pouvoir dissocier Google.</p>
+                            <p class="profile-google-status">Vous vous connectez avec Google. Pour changer d’adresse ou dissocier Google, créez d’abord un mot de passe CloudDrop.</p>
                         <?php endif; ?>
                     <?php elseif (empty($user['password_auth_enabled'])): ?>
                         <p class="profile-google-status" role="status"><i class="bi bi-google" aria-hidden="true"></i> Ce compte utilise Google pour se connecter.</p>
