@@ -334,3 +334,25 @@ Ne commitez jamais `config/config.php`, des mots de passe, des clés Cloudflare,
 ## Vérification des fichiers
 
 CloudDrop ne réalise pas d’analyse antivirus. Les pages de partage avertissent les destinataires et demandent confirmation avant un téléchargement. Les fichiers à risque demandent aussi confirmation. Les vérifications antivirus et les droits de diffusion relèvent des utilisateurs.
+## API personnelle v1
+
+Appliquer config/migrations/20261223_api_keys.sql sur les installations existantes.
+Dans Profil → Clés API, créer une clé par application. Utiliser uniquement HTTPS
+et l’en-tête Authorization: Bearer avec la clé. Ne pas enregistrer de clé dans Git.
+La révocation, l’expiration et le changement de session_version invalident la clé.
+
+Client Python 3.9+ avec curl et CLOUDDROP_KEY dans l’environnement :
+
+    python3 bin/clouddrop.py upload rapport.pdf
+    python3 bin/clouddrop.py list --offset 0
+    python3 bin/clouddrop.py download 42 copie.pdf
+    python3 bin/clouddrop.py status IDENTIFIANT_DE_TRANSFERT
+
+GET /api/v1/files liste les fichiers du propriétaire par pages de 100.
+GET /api/v1/files?id=42 télécharge un fichier. POST /api/v1/files accepte
+le corps binaire avec X-Transfer-Id (32 à 64 chiffres hexadécimaux minuscules
+aléatoires par fichier), X-File-Name (encodage URL), X-File-Size (octets),
+X-Chunk-Index (base zéro) et X-Chunk-Sha256 (optionnel). Blocs de 8 Mio,
+sauf le dernier. Suivre GET /api/v1/files?transfer=IDENTIFIANT avec la même
+clé jusqu’à complete=true (response.fileId), failed ou cancelled.
+Une réponse positive au POST indique la réception du bloc, pas la fin du traitement.

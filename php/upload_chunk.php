@@ -18,13 +18,15 @@ function upload_chunk_response(int $status, array $payload): void
     JsonResponse::send($payload, $status);
 }
 
-if (!Auth::isLoggedIn()) upload_chunk_response(401, ['success' => false, 'error' => 'Connexion requise']);
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-    header('Allow: POST');
-    upload_chunk_response(405, ['success' => false, 'error' => 'Méthode non autorisée']);
-}
-if (!Auth::validateCsrf((string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
-    upload_chunk_response(403, ['success' => false, 'error' => 'Jeton de sécurité invalide. Rechargez la page.']);
+if (!defined('API_UPLOAD_USER')) {
+    if (!Auth::isLoggedIn()) upload_chunk_response(401, ['success' => false, 'error' => 'Connexion requise']);
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        header('Allow: POST');
+        upload_chunk_response(405, ['success' => false, 'error' => 'Méthode non autorisée']);
+    }
+    if (!Auth::validateCsrf((string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) {
+        upload_chunk_response(403, ['success' => false, 'error' => 'Jeton de sécurité invalide. Rechargez la page.']);
+    }
 }
 if (!CryptoManager::isRequired()) {
     upload_chunk_response(503, ['success' => false, 'error' => 'Le chiffrement des fichiers doit être activé avant les nouveaux envois.']);
@@ -57,7 +59,7 @@ if ($contentLength !== false && $contentLength !== null && $contentLength !== $e
     upload_chunk_response(400, ['success' => false, 'error' => 'Taille de morceau invalide']);
 }
 
-$userId = (int)$_SESSION['user_id'];
+$userId = defined('API_UPLOAD_USER') ? API_UPLOAD_USER : (int)$_SESSION['user_id'];
 if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 try {
     $fm = new FileManager();

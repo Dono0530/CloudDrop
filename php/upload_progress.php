@@ -9,21 +9,25 @@ require_once __DIR__ . '/../includes/Auth.php';
 require_once __DIR__ . '/../includes/UploadStorage.php';
 require_once __DIR__ . '/../includes/UploadFinalizer.php';
 
-if (!Auth::isLoggedIn()) JsonResponse::error('Connexion requise', 401);
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-    header('Allow: POST');
-    JsonResponse::error('Méthode non autorisée', 405);
+if (!defined('API_UPLOAD_USER')) {
+    if (!Auth::isLoggedIn()) JsonResponse::error('Connexion requise', 401);
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        header('Allow: POST');
+        JsonResponse::error('Méthode non autorisée', 405);
+    }
+    if (!Auth::validateCsrf((string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) JsonResponse::error('Jeton de sécurité invalide', 403);
+    try {
+        $input = json_decode((string)file_get_contents('php://input', false, null, 0, 2048), true, 16, JSON_THROW_ON_ERROR);
+    } catch (JsonException) {
+        JsonResponse::error('Identifiant de transfert invalide', 400);
+    }
+    $fileId = strtolower((string)(is_array($input) ? ($input['file_id'] ?? '') : ''));
+} else {
+    $fileId = $apiTransfer;
 }
-if (!Auth::validateCsrf((string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) JsonResponse::error('Jeton de sécurité invalide', 403);
-try {
-    $input = json_decode((string)file_get_contents('php://input', false, null, 0, 2048), true, 16, JSON_THROW_ON_ERROR);
-} catch (JsonException) {
-    JsonResponse::error('Identifiant de transfert invalide', 400);
-}
-$fileId = strtolower((string)(is_array($input) ? ($input['file_id'] ?? '') : ''));
 if (!preg_match('/^[a-f0-9]{32,64}$/D', $fileId)) JsonResponse::error('Identifiant de transfert invalide', 400);
 
-$userId = (int)$_SESSION['user_id'];
+$userId = defined('API_UPLOAD_USER') ? API_UPLOAD_USER : (int)$_SESSION['user_id'];
 if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 try {
     $paths = UploadStorage::paths($userId, $fileId);

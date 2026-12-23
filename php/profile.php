@@ -340,6 +340,7 @@ $roleLabel = match ((string)$user['role']) {
     </div>
 
     <nav class="jump-links" aria-label="Réglages du profil">
+        <a href="/profil/api"><i class="bi bi-key"></i> Clés API</a>
         <a href="#appearance">Apparence</a><a href="#accountSettingsTitle">Compte</a><a href="#securitySettingsTitle">Sécurité</a><a href="#storageTitle">Stockage</a><a href="#fileTypesTitle">Types de fichiers</a>
     </nav>
     <section class="card-modern profile-hero fade-in fade-in-delay-1" aria-labelledby="profileIdentityTitle">
