@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/../config/init.php';
 Auth::requireLogin();
+$fm = new FileManager();
 header('Cache-Control: private, no-store');
 $uid = (int)$_SESSION['user_id'];
 $version = (int)$_SESSION['session_version'];
