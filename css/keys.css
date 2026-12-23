@@ -1,0 +1,29 @@
+.api-page { overflow-wrap:anywhere }
+.api-page h2 { font-size:1rem; margin:0; font-weight:650 }
+.api-page h3 { font-size:1rem; font-weight:650; margin:.3rem 0 }
+.api-page p, .api-page small { color:var(--text-muted); font-size:.875rem; line-height:1.55 }
+.api-page small { display:block; font-size:.8125rem; font-weight:400 }
+.api-page legend, .api-page summary, .api-option { font-size:.9rem; font-weight:600 }
+.api-page .btn-modern { white-space:nowrap; justify-content:center }
+.api-page .api-option { display:flex; gap:.75rem; align-items:start; border:1px solid var(--border); padding:.75rem; border-radius:var(--radius-sm); margin-bottom:.5rem; cursor:pointer }
+.api-option input { margin-top:.26rem; accent-color:var(--primary) }
+.api-page .api-option:has(:checked) { border-color:var(--primary); background:var(--primary-bg) }
+.api-page .api-count, .api-symbol { display:inline-grid; place-items:center; background:var(--primary-bg); color:var(--primary); border-radius:50%; width:1.65rem; height:1.65rem; font-size:.82rem }
+.api-symbol { width:3rem; height:3rem; font-size:1.45rem; margin-bottom:.5rem }
+.api-row, .api-page summary { display:flex; align-items:center; justify-content:space-between; gap:1rem }
+.api-row { flex-wrap:wrap }
+.api-row button { color:var(--danger) }
+.api-page details + details, .api-row + .api-row { border-top:1px solid var(--border) }
+.api-page summary { padding:1rem 1.35rem; cursor:pointer; list-style:none }
+.api-page summary::-webkit-details-marker { display:none }
+.api-page details[open] summary, .api-page summary:hover { color:var(--primary) }
+.api-page details[open] summary i { transform:rotate(180deg) }
+.api-page details > div { padding:0 1.35rem 1.25rem; font-size:.875rem }
+.api-page pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#172334; color:#e4edff; padding:1rem; border-radius:var(--radius-sm); font-size:.82rem; line-height:1.65; margin-bottom:.65rem }
+.api-page details button { padding:.4rem .8rem; font-size:.8rem }
+.api-secret { border-color:var(--success); padding:1.35rem }
+.api-secret p { margin:.6rem 0 }
+.api-secret .profile-field-row { display:flex; flex-wrap:wrap; gap:.6rem }
+.api-secret input { flex:1 1 18rem; min-width:0 }
+.api-page select { appearance:auto }
+.api-page option { color:CanvasText; background:Canvas }
