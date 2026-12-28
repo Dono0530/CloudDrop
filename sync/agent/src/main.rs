@@ -1,0 +1,326 @@
+mod api;
+mod files;
+mod state;
+mod transfer;
+
+use anyhow::{bail, ensure, Context, Result};
+use api::Api;
+use clap::{Parser, Subcommand};
+use commun::Group;
+use files::{ignored, relative, scan};
+use fs2::FileExt;
+use notify::{Event, EventKind, RecursiveMode, Watcher};
+use serde::Deserialize;
+use state::State;
+use std::{
+    collections::BTreeSet,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+use tokio::{fs, sync::mpsc, time::sleep};
+use transfer::Folder;
+
+#[derive(Parser)]
+#[command(version, about = "CloudDrop Sync")]
+struct Args {
+    #[arg(long)]
+    config: PathBuf,
+    #[command(subcommand)]
+    command: Command,
+}
+#[derive(Subcommand)]
+enum Command {
+    /// Lister les groupes accessibles à ce PC
+    Groups,
+    /// Réconcilier une fois puis quitter
+    Once,
+    /// Surveiller les dossiers et relever la file distante
+    Run,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    server: String,
+    token_file: PathBuf,
+    state_dir: PathBuf,
+    folders: Vec<Mapping>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mapping {
+    group_id: i64,
+    root: PathBuf,
+}
+
+async fn reconcile(
+    folder: &Folder,
+    group: &Group,
+    full: bool,
+    changes: &BTreeSet<PathBuf>,
+) -> Result<()> {
+    // Drain queued revisions first. receive() compares them with the SQLite baseline
+    // and current local bytes before touching the destination.
+    let mut failed = false;
+    loop {
+        let page = folder.api.pending(folder.id).await?;
+        if page.is_empty() {
+            break;
+        }
+        for entry in page {
+            ensure!(
+                group.file_name.as_ref().is_none_or(|s| s == &entry.path),
+                "fichier hors sélection"
+            );
+            if let Err(e) = folder.receive(&entry).await {
+                failed = true;
+                eprintln!("Réception {} : {e:#}", entry.path);
+            }
+        }
+        if failed {
+            break;
+        }
+    }
+    let mut names = BTreeSet::new();
+    let mut all = full;
+    for path in changes {
+        let Ok(rel) = path.strip_prefix(&folder.root) else {
+            continue;
+        };
+        if ignored(rel) {
+            continue;
+        }
+        if rel.as_os_str().is_empty() {
+            all = true;
+            continue;
+        }
+        if let Some(file) = &group.file_name {
+            if rel == std::path::Path::new(file) {
+                names.insert(file.clone());
+            }
+            continue;
+        }
+        let Ok(name) = relative(&folder.root, path) else {
+            continue;
+        };
+        match fs::symlink_metadata(path).await {
+            Ok(m) if m.is_dir() => all = true,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::NotFound
+                    && folder.state.get(&name).await?.is_none() =>
+            {
+                all = true
+            }
+            _ => {
+                names.insert(name);
+            }
+        }
+    }
+    if all {
+        if let Some(name) = &group.file_name {
+            names.insert(name.clone());
+        } else {
+            names = scan(folder.root.clone()).await?;
+            names.extend(folder.state.paths().await?);
+        }
+    }
+    for name in names {
+        if let Err(e) = folder
+            .local(&name, changes.contains(&folder.root.join(&name)))
+            .await
+        {
+            eprintln!("Envoi {name} : {e:#}");
+            failed = true;
+        }
+    }
+    ensure!(!failed, "synchronisation incomplète");
+    Ok(())
+}
+
+async fn cycle(
+    api: &Api,
+    folders: &[Folder],
+    full: bool,
+    changes: &BTreeSet<PathBuf>,
+) -> Result<()> {
+    let groups = api.groups().await?;
+    let mut failed = false;
+    for (index, folder) in folders.iter().enumerate() {
+        for other in &folders[..index] {
+            if other.root != folder.root {
+                continue;
+            }
+            let filename = |id| {
+                groups
+                    .iter()
+                    .find(|g| g.id == id)
+                    .and_then(|g| g.file_name.as_ref())
+                    .map(|s| s.to_lowercase())
+            };
+            if let (Some(a), Some(b)) = (filename(folder.id), filename(other.id)) {
+                ensure!(a != b, "fichier configuré dans deux groupes");
+            } else {
+                bail!("un même dossier requiert des groupes de fichiers uniques et distincts");
+            }
+        }
+    }
+    for folder in folders {
+        let Some(group) = groups.iter().find(|g| g.id == folder.id) else {
+            failed = true;
+            eprintln!("Groupe {} non autorisé", folder.id);
+            continue;
+        };
+        let outcome = reconcile(folder, group, full, changes).await;
+        api.status(group.id, outcome.is_ok()).await?;
+        if let Err(e) = outcome {
+            failed = true;
+            eprintln!("Groupe {} : {e:#}", folder.id);
+        }
+    }
+    ensure!(!failed, "un ou plusieurs groupes en erreur");
+    Ok(())
+}
+
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    let args = Args::parse();
+    let config_file = fs::canonicalize(args.config).await?;
+    let text = fs::read_to_string(&config_file).await?;
+    let config: Config = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+    ensure!(
+        config.token_file.is_absolute() && config.state_dir.is_absolute(),
+        "chemins absolus requis"
+    );
+    let token_file = fs::canonicalize(&config.token_file).await?;
+    let secret = fs::read_to_string(&token_file).await?;
+    let token = secret.trim().trim_start_matches('\u{feff}');
+    let api = Api::new(&config.server, token)?;
+    if matches!(args.command, Command::Groups) {
+        for group in api.groups().await? {
+            println!(
+                "{}\t{}\t{}",
+                group.id,
+                group.name,
+                group.file_name.as_deref().unwrap_or("Dossier")
+            );
+        }
+        return Ok(());
+    }
+    ensure!(!config.folders.is_empty(), "aucune racine configurée");
+    fs::create_dir_all(&config.state_dir).await?;
+    let dir = fs::canonicalize(&config.state_dir).await?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("agent.lock"))?;
+    lock.try_lock_exclusive().context("agent déjà actif")?;
+    let mut folders: Vec<Folder> = vec![];
+    for mapping in config.folders {
+        ensure!(mapping.root.is_absolute(), "racine absolue requise");
+        let root = fs::canonicalize(&mapping.root).await?;
+        ensure!(
+            root.parent().is_some() && fs::metadata(&root).await?.is_dir(),
+            "dossier dédié requis"
+        );
+        ensure!(
+            !dir.starts_with(&root)
+                && !root.starts_with(&dir)
+                && !token_file.starts_with(&root)
+                && !config_file.starts_with(&root),
+            "la configuration, la clé et SQLite doivent rester hors des dossiers synchronisés"
+        );
+        let id = mapping.group_id;
+        ensure!(
+            id > 0
+                && folders.iter().all(|f| f.id != id
+                    && (root == f.root
+                        || (!root.starts_with(&f.root) && !f.root.starts_with(&root)))),
+            "groupes ou dossiers en doublon ou imbriqués"
+        );
+        let identity = format!(
+            "{}:{}:{}:{}",
+            config.server,
+            commun::hash(token.as_bytes()),
+            id,
+            root.display()
+        );
+        let state = State::open(dir.join(format!("{id}.sqlite")), identity).await?;
+        folders.push(Folder {
+            id,
+            root,
+            state,
+            api: api.clone(),
+            cache: dir.join(format!("cache-{id}")),
+        });
+    }
+    if matches!(args.command, Command::Once) {
+        return cycle(&api, &folders, true, &BTreeSet::new()).await;
+    }
+    let (tx, mut rx) = mpsc::channel::<Event>(1024);
+    let overflow = Arc::new(AtomicBool::new(false));
+    let lost = overflow.clone();
+    let mut watcher =
+        notify::recommended_watcher(move |result: notify::Result<Event>| match result {
+            Ok(event) if event.need_rescan() => lost.store(true, Ordering::Release),
+            Ok(event) if !matches!(event.kind, EventKind::Access(_)) => {
+                if tx.try_send(event).is_err() {
+                    lost.store(true, Ordering::Release)
+                }
+            }
+            Err(e) => {
+                eprintln!("Surveillance : {e}");
+                lost.store(true, Ordering::Release)
+            }
+            _ => {}
+        })?;
+    for root in folders.iter().map(|f| &f.root).collect::<BTreeSet<_>>() {
+        watcher.watch(root, RecursiveMode::Recursive)?;
+    }
+    let mut full = true;
+    let mut changes = BTreeSet::new();
+    let mut backoff = 2;
+    loop {
+        full |= overflow.swap(false, Ordering::AcqRel);
+        match cycle(&api, &folders, full, &changes).await {
+            Err(e) => {
+                eprintln!("{e:#} · nouvel essai dans {backoff} s");
+                tokio::select! {
+                    _=tokio::signal::ctrl_c()=>return Ok(()),
+                    _=sleep(Duration::from_secs(backoff))=>{}
+                }
+                while let Ok(event) = rx.try_recv() {
+                    if changes.len() < 4096 {
+                        changes.extend(event.paths);
+                    } else {
+                        full = true;
+                    }
+                }
+                backoff = (backoff * 2).min(120);
+                continue;
+            }
+            Ok(()) => {
+                backoff = 2;
+                full = false;
+                changes.clear();
+            }
+        }
+        tokio::select! {
+            _=tokio::signal::ctrl_c()=>return Ok(()),
+            _=sleep(Duration::from_secs(30))=>{},
+            event=rx.recv()=>{
+                let Some(event)=event else {bail!("surveillance interrompue")};
+                changes.extend(event.paths);
+                sleep(Duration::from_millis(650)).await;
+            }
+        }
+        while let Ok(event) = rx.try_recv() {
+            changes.extend(event.paths)
+        }
+    }
+}

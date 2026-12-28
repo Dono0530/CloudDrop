@@ -1,0 +1,7 @@
+# /etc/conf.d/clouddrop-sync (root:root, 0600). Fichier source par OpenRC.
+# Remplacer le mot de passe par sa representation encodee pour une URL.
+export DATABASE_URL='mysql://cdsync:CHANGE_ME@127.0.0.1:3306/clouddrop'
+export SYNC_KEY_FILE='/etc/clouddrop-sync/blocks.key'
+export SYNC_LISTEN='127.0.0.1:8787'
+export SYNC_REQUIRE_EMAIL='1'
+export SYNC_QUOTA_BYTES='10737418240'

@@ -1,0 +1,3 @@
+*.initd text eol=lf
+*.confd text eol=lf
+*.conf text eol=lf

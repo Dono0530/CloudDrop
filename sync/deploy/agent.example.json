@@ -1,0 +1,8 @@
+{
+  "server": "https://clouddrop.dono0530.online",
+  "token_file": "C:\\Users\\Alice\\AppData\\Local\\CloudDropSync\\device.key",
+  "state_dir": "C:\\Users\\Alice\\AppData\\Local\\CloudDropSync\\state",
+  "folders": [
+    { "group_id": 1, "root": "D:\\Partage" }
+  ]
+}

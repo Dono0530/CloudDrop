@@ -2,6 +2,10 @@
 
 CloudDrop est une application auto-hébergée de dépôt, d’organisation et de partage de fichiers. Elle utilise PHP, MySQL, Bootstrap et Apache, avec un thème clair/sombre et une interface adaptée aux téléphones.
 
+## Synchronisation multi-PC
+
+L’écran `/synchronisation` gère les agents natifs, les groupes et leurs files de réception. Avant de mettre cette version en ligne, appliquer la [migration dédiée](config/migrations/20261229_sync.sql) après le schéma principal et suivre le [guide de déploiement](sync/deploy/README.md). La [prise en main](sync/README.md) décrit les premiers transferts et la récupération des copies en conflit.
+
 ## Fonctionnalités
 
 - Comptes avec inscription ouverte, profil complet (photo privée, stockage, statistiques et sécurité) et connexion protégée contre les tentatives répétées.

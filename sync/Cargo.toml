@@ -1,0 +1,25 @@
+[workspace]
+members = ["commun", "serveur", "agent"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+commun = { path = "commun" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+blake3 = "1"
+zstd = "0.13"
+hex = "0.4"
+futures = "0.3"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true

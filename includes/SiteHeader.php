@@ -13,6 +13,7 @@ $siteHeaderActive = static function (string $key) use ($siteHeaderPath): string 
         'dashboard' => ['/tableau-de-bord'],
         'upload' => ['/upload'],
         'p2p' => ['/p2p'],
+        'sync' => ['/synchronisation'],
         'files' => ['/fichiers','/apercu','/confirmer-telechargement'],
         'shares' => ['/partages'],
         'profile' => ['/profil','/profil/api'],
@@ -42,6 +43,7 @@ $siteHeaderUser = $siteHeaderLoggedIn ? Auth::getUser() : null;
                     <a href="/partages" class="nav-link<?= $siteHeaderActive('shares') ?>"><i class="bi bi-link-45deg" aria-hidden="true"></i> Partages</a>
                     <a href="/upload" class="nav-link<?= $siteHeaderActive('upload') ?>"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Importer</a>
                     <a href="/p2p" class="nav-link<?= $siteHeaderActive('p2p') ?>"><i class="bi bi-broadcast" aria-hidden="true"></i> P2P</a>
+                    <a href="/synchronisation" class="nav-link<?= $siteHeaderActive('sync') ?>"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Synchronisation</a>
                     <?php if (isset($fm) && $fm instanceof FileManager):
                         $navUsed = $storageUsed ?? $fm->getUserStorageUsage((int)$_SESSION['user_id']);
                         $navQuota = $storageQuota ?? $fm->getUserStorageQuota((int)$_SESSION['user_id']);

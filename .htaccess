@@ -24,6 +24,7 @@ RewriteRule (^|/)\.git(/|$) - [F,NC,L]
 # contrats de test. Ils ne doivent jamais être exécutés ou lus par HTTP, même
 # si une règle .htaccess locale est omise lors d'un déploiement.
 RewriteRule ^(?:config|includes|bin|tests|uploads)(?:/|$) - [F,NC,L]
+RewriteRule ^sync(?:/|$) - [F,NC,L]
 RewriteRule ^(?:php/maintenance|admin/views)(?:/|$) - [F,NC,L]
 
 # Empêcher l'accès aux fichiers cachés sur Apache 2.4 et anciens.
@@ -108,6 +109,7 @@ RewriteRule ^email/?$ auth/mail.php [END]
 RewriteRule ^connexion/google/?$ auth/google_start.php [END]
 RewriteRule ^tableau-de-bord/?$ php/dashboard.php [END]
 RewriteRule ^p2p/?$ php/p2p.php [END]
+RewriteRule ^synchronisation/?$ php/sync.php [END]
 RewriteRule ^upload/?$ php/upload.php [END]
 RewriteRule ^fichiers/?$ php/download.php [END]
 RewriteRule ^profil/api/?$ php/keys.php [END]

@@ -1,0 +1,22 @@
+[package]
+name = "agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+commun.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+futures.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+notify = "8"
+rusqlite = { version = "0.33", features = ["bundled"] }
+clap = { version = "4", features = ["derive"] }
+fs2 = "0.4"
+walkdir = "2"
+
+tempfile = "3"
