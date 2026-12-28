@@ -1,0 +1,98 @@
+.direct-page {
+    width: min(100% - 32px, 740px);
+    margin-inline: auto;
+    padding-block: clamp(24px, 5vh, 60px);
+    color: var(--text);
+    --tone: color-mix(in srgb, var(--text) 20%, var(--text-muted));
+    --line: color-mix(in srgb, var(--text) 15%, transparent);
+}
+.direct-heading h1 { font-size:clamp(1.8rem,4vw,2.4rem); letter-spacing:-.04em; font-weight:750; margin:0 0 6px }
+.direct-page p { margin:0; line-height:1.55 }
+.direct-heading p { color:var(--tone); font-size:.96rem; margin-bottom:24px }
+#transfer [hidden], #status:empty, .direct-actions:not(:has(> :not([hidden]))) { display:none!important }
+#transfer { font-size:.94rem; overflow-wrap:anywhere }
+#transfer i { line-height:1; flex:none }
+#transfer a:not(.btn-modern), #browse b { color:var(--primary); text-underline-offset:3px; font-weight:600 }
+.direct-panel {
+    padding:clamp(18px,4vw,30px);
+    border-radius:var(--radius-lg);
+    background:var(--glass,var(--light));
+    border:1px solid var(--line);
+    box-shadow:var(--shadow-lg);
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:22px;
+}
+.direct-summary, .direct-label, .direct-options, .direct-actions, .direct-copy,
+.direct-summary > *, .direct-options span, #document, .direct-help, .direct-peer, #stop {
+    display:flex; align-items:center; gap:9px;
+}
+.direct-summary, .direct-label, .direct-peer { justify-content:space-between }
+.direct-summary strong { font-size:1.06rem }
+.direct-summary strong i { color:var(--primary); font-size:1.3rem }
+.direct-summary > span { color:light-dark(#11684e,#8be5c2); font-size:.83rem; font-weight:600; gap:6px }
+#drop {
+    display:flex; flex-direction:column; align-items:center; text-align:center;
+    position:relative; padding:34px 16px 27px; border-radius:var(--radius);
+    background:linear-gradient(130deg,var(--primary-bg),transparent),color-mix(in srgb,var(--light) 44%,transparent);
+    border:1.5px dashed color-mix(in srgb,var(--primary) 55%,transparent);
+    cursor:pointer; transition:var(--transition);
+}
+#drop:hover, #drop.dragging, #drop:focus-within { border-color:var(--primary); background-color:var(--primary-bg) }
+#drop:focus-within { outline:2px solid var(--primary); outline-offset:3px }
+#file { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; z-index:1 }
+#drop > strong { max-width:100%; font-size:1.15rem; letter-spacing:-.015em }
+#browse { color:var(--tone); margin:3px 0 10px }
+#browse b { text-decoration:underline }
+.direct-art { position:relative; width:112px; height:76px; margin-bottom:14px }
+.direct-art i {
+    position:absolute; display:grid; place-items:center; width:50px; height:60px;
+    background:var(--light-2); color:var(--primary); border:1px solid var(--line);
+    border-radius:12px; font-size:1.5rem; box-shadow:0 5px 13px #0001;
+}
+.direct-art i:first-child { left:3px; top:10px; transform:rotate(-17deg) }
+.direct-art i:nth-child(2) { right:3px; top:10px; transform:rotate(17deg) }
+.direct-art i:last-child { left:28px; width:56px; height:66px; font-size:2rem; background:var(--primary); color:var(--action-ink) }
+.direct-options { margin-top:22px; gap:20px; flex-wrap:wrap }
+.direct-options span, .direct-label span, #document small, #waiting, #drop small { color:var(--tone); font-size:.87rem }
+.direct-options i { font-size:1.05rem }
+#create { margin-left:auto }
+#transfer .btn-modern { min-height:44px; justify-content:center; font-size:.94rem; gap:8px }
+#transfer button:disabled { opacity:.62; cursor:not-allowed; transform:none }
+#transfer .direct-note { font-size:.84rem; margin-top:12px; color:var(--tone) }
+#document { gap:14px; padding:14px; border:1px solid var(--line); background:var(--primary-bg); border-radius:var(--radius) }
+#document i { font-size:1.6rem; color:var(--primary) }
+#document small { display:block }
+.direct-label { margin-bottom:10px; font-weight:650 }
+.direct-label span { font-weight:500; font-variant-numeric:tabular-nums }
+#url {
+    width:0; flex:1; min-width:0; height:46px; border:1px solid var(--line); border-radius:var(--radius);
+    padding:0 14px; background:var(--light); color:var(--text); text-overflow:ellipsis; font-size:.91rem;
+}
+#url:focus { outline:2px solid var(--primary) }
+#copy { min-width:112px }
+#recipients { padding-top:18px; border-top:1px solid var(--line) }
+.direct-peer { flex-wrap:wrap; padding-block:6px; font-size:.9rem; gap:6px }
+.direct-peer span { color:var(--tone) }
+.direct-peer.done span { color:light-dark(#11684e,#8be5c2); font-weight:600 }
+.direct-peer.done span::before { content:"✓ "; }
+#transfer progress { width:100%; height:6px; accent-color:var(--primary); display:block }
+.direct-actions { flex-wrap:wrap; gap:14px }
+#stop { background:transparent; color:light-dark(#ac2938,#ffa9ae); border:1px solid color-mix(in srgb,currentColor 35%,transparent); border-radius:var(--radius); padding:8px 16px; font-weight:600; margin-left:auto }
+#stop:hover { background:color-mix(in srgb,currentColor 10%,transparent) }
+.direct-help { margin:22px 4px; align-items:flex-start; gap:12px; font-size:.88rem }
+.direct-help i { margin-top:4px; color:var(--primary); font-size:1.05rem }
+#transfer .direct-help p { margin-top:3px; color:var(--tone) }
+.direct-fallback { font-size:.88rem; color:var(--tone); text-align:center; border-top:1px solid var(--line); padding-top:18px }
+@media(max-width:540px) {
+    .direct-page { width:calc(100% - 24px) }
+    .direct-summary { flex-wrap:wrap; gap:6px }
+    .direct-summary strong { font-size:.96rem }
+    .direct-summary > span { font-size:.77rem }
+    .direct-options { gap:14px; justify-content:center }
+    #create, .direct-actions > * { width:100%; justify-content:center; text-align:center }
+    #copy { padding-inline:12px; min-width:0 }
+    .direct-label { flex-wrap:wrap }
+    #drop { padding:24px 12px }
+    #drop > strong { font-size:1.04rem }
+}

@@ -42,50 +42,84 @@ if ($stun === false) $stun = 'stun:stun.cloudflare.com:3478';
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Transfert direct · CloudDrop</title>
     <?= Ui::themeBootstrap() ?>
-    <?php foreach (['/assets/vendor/bootstrap/bootstrap.min.css','/assets/vendor/bootstrap-icons/bootstrap-icons.min.css','/css/modern.css'] as $css): ?>
+    <?php foreach (['/assets/vendor/bootstrap/bootstrap.min.css','/assets/vendor/bootstrap-icons/bootstrap-icons.min.css','/css/modern.css','/css/p2p.css'] as $css): ?>
         <link rel="stylesheet" href="<?= Ui::asset($css) ?>">
     <?php endforeach ?>
 </head>
 <body>
 <?php require __DIR__.'/../includes/SiteHeader.php'; ?>
-<main class="container py-4" style="max-width:760px">
-    <div class="page-header">
+<main class="direct-page">
+    <header class="direct-heading">
         <h1>Transfert direct</h1>
-        <p>Le fichier passe d’un navigateur à l’autre par une connexion WebRTC chiffrée. CloudDrop ne le stocke pas.</p>
-    </div>
+        <p>Envoyez un fichier de navigateur à navigateur, sans le stocker sur CloudDrop.</p>
+    </header>
     <?php if (!$enabled): ?>
         <p role="alert">Les transferts sont temporairement désactivés.</p>
     <?php else: ?>
-    <section class="border rounded-4 p-4" id="transfer" data-csrf="<?= Ui::escape($_SESSION[CSRF_TOKEN_NAME]) ?>"
+    <section id="transfer" data-csrf="<?= Ui::escape($_SESSION[CSRF_TOKEN_NAME]) ?>"
              data-stun="<?= Ui::escape($stun) ?>" data-member="<?= (int)($uid > 0) ?>">
-        <p>Gardez cet onglet ouvert. Chaque participant peut voir l’adresse IP de l’autre.
-            <?php if ($stun): ?>Le serveur de découverte <?= Ui::escape($stun) ?> reçoit aussi votre IP.<?php endif ?>
-            Certains réseaux bloquent les connexions directes.</p>
-        <div id="send" hidden>
-            <label for="file" class="fw-bold">Choisir un fichier de 256 Mio maximum</label>
-            <input id="file" type="file" class="form-control my-3">
-            <p>Toute personne ayant le lien peut recevoir le fichier. Le lien accepte quatre demandes pendant 15 minutes.</p>
-            <button id="create" class="btn-modern btn-primary-modern">Créer un lien temporaire</button>
-        </div>
-        <div id="invite" hidden>
-            <label for="url">Lien à communiquer aux destinataires</label>
-            <div class="input-group my-2">
-                <input id="url" readonly class="form-control">
-                <button id="copy" class="btn btn-outline-primary">Copier</button>
+        <div class="direct-panel">
+            <div class="direct-summary">
+                <strong><i class="bi bi-broadcast"></i> <span id="heading">Envoi de fichier</span></strong>
+                <span><i class="bi bi-shield-lock"></i> WebRTC chiffré</span>
             </div>
+            <div id="send" hidden>
+                <label id="drop" for="file">
+                    <input id="file" type="file" aria-label="Choisir un fichier">
+                    <span class="direct-art" aria-hidden="true">
+                        <i class="bi bi-image"></i><i class="bi bi-file-earmark-zip"></i><i class="bi bi-cloud-arrow-up"></i>
+                    </span>
+                    <strong id="pick">Déposez un fichier ici</strong>
+                    <span id="browse">ou <b>parcourez vos fichiers</b></span>
+                    <small>256 Mio maximum</small>
+                </label>
+                <div class="direct-options">
+                    <span><i class="bi bi-clock"></i> 15 min</span>
+                    <span><i class="bi bi-people"></i> 4 demandes max.</span>
+                    <button id="create" class="btn-modern btn-primary-modern" disabled><i class="bi bi-link-45deg"></i> Créer le lien</button>
+                </div>
+                <p class="direct-note">Toute personne disposant du lien pourra recevoir le fichier.</p>
+            </div>
+            <div id="document" hidden>
+                <i class="bi bi-file-earmark"></i>
+                <div><strong id="filename"></strong><small id="filesize"></small></div>
+            </div>
+            <div id="invite" hidden>
+                <div class="direct-label">
+                    <label for="url">Lien de partage</label>
+                    <span><i class="bi bi-clock"></i> <span id="remaining"></span></span>
+                </div>
+                <div class="direct-copy">
+                    <input id="url" readonly>
+                    <button id="copy" class="btn-modern btn-primary-modern"><i class="bi bi-copy"></i> <span>Copier</span></button>
+                </div>
+            </div>
+            <div id="recipients" hidden>
+                <div class="direct-label"><strong>Destinataires</strong><span id="count">0 / 4</span></div>
+                <p id="waiting">En attente d’une première connexion…</p>
+                <div id="peers"></div>
+            </div>
+            <p id="status" role="status"></p>
+            <progress id="progress" hidden aria-label="Réception"></progress>
+            <div class="direct-actions">
+                <button id="join" hidden class="btn-modern btn-primary-modern">Rejoindre le transfert</button>
+                <button id="accept" hidden class="btn-modern btn-primary-modern"><i class="bi bi-download"></i> Recevoir le fichier</button>
+                <a id="save" hidden class="btn-modern btn-primary-modern">Enregistrer le fichier</a>
+                <button id="relay" hidden class="btn-modern btn-outline-modern">Repartager</button>
+                <button id="stop" hidden><i class="bi bi-stop-circle"></i> Arrêter</button>
+                <a id="again" href="/p2p" hidden>Nouveau transfert</a>
+                <a id="login" href="/connexion" hidden class="btn-modern btn-primary-modern">Se connecter pour envoyer</a>
+            </div>
+            <noscript>Activez JavaScript pour le transfert direct.</noscript>
         </div>
-        <div id="peers"></div>
-        <button id="join" hidden class="btn-modern btn-primary-modern">Rejoindre le transfert</button>
-        <p id="status" role="status" class="mt-3 text-break"></p>
-        <button id="accept" hidden class="btn-modern btn-primary-modern">Recevoir le fichier</button>
-        <progress id="progress" hidden class="w-100" aria-label="Réception"></progress>
-        <a id="save" hidden class="btn-modern btn-primary-modern">Enregistrer le fichier</a>
-        <button id="relay" hidden class="btn-modern btn-outline-modern">Repartager</button>
-        <button id="stop" hidden class="btn-modern btn-outline-modern">Arrêter</button>
-        <a id="again" href="/p2p" hidden>Nouveau transfert</a>
-        <a id="login" href="/connexion" hidden>Se connecter pour envoyer un fichier</a>
-        <?php if ($uid): ?><p class="mt-4 mb-0">Connexion impossible ou fichier trop volumineux ? <a href="/upload">Importer sur CloudDrop</a></p><?php endif ?>
-        <noscript>Activez JavaScript pour le transfert direct.</noscript>
+        <aside class="direct-help">
+            <i class="bi bi-info-circle"></i>
+            <div>
+                <strong>Gardez cet onglet ouvert pendant le transfert.</strong>
+                <p>Les participants peuvent voir leurs adresses IP respectives.<?php if ($stun): ?> Le serveur de découverte <?= Ui::escape($stun) ?> reçoit aussi votre IP.<?php endif ?></p>
+            </div>
+        </aside>
+        <?php if ($uid): ?><p class="direct-fallback">Réseau bloqué ou fichier trop volumineux ? <a href="/upload">Importer sur CloudDrop <i class="bi bi-arrow-up-right"></i></a></p><?php endif ?>
     </section>
     <script defer src="<?= Ui::asset('/js/p2p.js') ?>"></script>
     <?php endif ?>

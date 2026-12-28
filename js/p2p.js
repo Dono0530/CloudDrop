@@ -7,9 +7,30 @@
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const show = (id, visible = true) => { el(id).hidden = !visible; };
     const status = text => { el('status').textContent = text; };
-    const size = n => (n / 1048576).toLocaleString('fr', { maximumFractionDigits: 2 }) + ' Mio';
+    const size = n => n < 1024 ? n + ' o' : n < 1048576
+        ? (n / 1024).toLocaleString('fr', { maximumFractionDigits: 1 }) + ' Kio'
+        : (n / 1048576).toLocaleString('fr', { maximumFractionDigits: 2 }) + ' Mio';
     const room = location.hash.slice(1);
     let owner, stopped = false, received;
+    let countdown;
+
+    function displayFile(file) {
+        el('filename').textContent = file.name;
+        el('filesize').textContent = size(file.size);
+        show('document');
+    }
+
+    function startClock() {
+        const deadline = Date.now() + 900000;
+        function tick() {
+            const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            const clock = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+            el('remaining').textContent = seconds ? 'Expire dans ' + clock : 'Lien expiré';
+            el('copy').disabled = seconds === 0;
+        }
+        tick();
+        countdown = setInterval(tick, 1000);
+    }
 
     async function signal(op, data = {}) {
         const response = await fetch('/p2p', {
@@ -30,6 +51,7 @@
     }
 
     function closeRoom() {
+        clearInterval(countdown);
         if (owner) signal('close', owner).catch(() => {});
         owner = null;
         show('invite', false);
@@ -39,6 +61,9 @@
         stopped = true;
         el('accept').onclick = null;
         el('peers').replaceChildren();
+        show('recipients', false);
+        show('document', false);
+        el('heading').textContent = 'Transfert direct';
         closeRoom();
         for (const pc of connections) pc.close();
         connections.clear();
@@ -81,7 +106,14 @@
     }
 
     async function serve(file, peer, offer, row) {
-        const report = text => { row.textContent = text; };
+        const bar = row.parentElement.querySelector('progress');
+        const report = (text, percent) => {
+            if (row.textContent === text) return;
+            row.textContent = text;
+            row.parentElement.classList.toggle('done', text === 'Fichier reçu');
+            bar.hidden = percent === undefined;
+            if (!bar.hidden) bar.value = percent;
+        };
         const { pc, finish, touch, abort } = connect(report);
         let channel;
         try {
@@ -111,7 +143,8 @@
                             const block = await file.slice(offset, offset + 16384).arrayBuffer();
                             dc.send(block);
                             touch();
-                            report('Envoi · ' + Math.floor(100 * (offset + block.byteLength) / file.size) + ' %');
+                            const percent = Math.floor(100 * (offset + block.byteLength) / file.size);
+                            report('Envoi · ' + percent + ' %', percent);
                         }
                         state = 'sent';
                         dc.send('end');
@@ -129,6 +162,8 @@
         show('relay', false);
         show('again', false);
         show('stop');
+        displayFile(file);
+        el('heading').textContent = 'Partage en cours';
         status('Création du lien…');
         const seen = new Set();
         try {
@@ -136,7 +171,9 @@
             if (stopped) return closeRoom();
             el('url').value = location.origin + '/p2p#' + owner.room;
             show('invite');
-            status(file.name + ' · ' + size(file.size) + ' · Lien valable 15 minutes');
+            status('');
+            startClock();
+            show('recipients');
             while (!stopped) {
                 const { offers } = await signal('listen', owner);
                 if (stopped) return;
@@ -144,8 +181,15 @@
                     if (seen.has(peer)) continue;
                     seen.add(peer);
                     const row = document.createElement('span');
-                    const line = document.createElement('p');
-                    line.append('Destinataire ' + seen.size + ' · ', row);
+                    show('waiting', false);
+                    el('count').textContent = seen.size + ' / 4';
+                    const line = document.createElement('div');
+                    line.className = 'direct-peer';
+                    const bar = document.createElement('progress');
+                    bar.max = 100;
+                    bar.hidden = true;
+                    bar.setAttribute('aria-label', 'Envoi au destinataire ' + seen.size);
+                    line.append('Destinataire ' + seen.size, row, bar);
                     row.textContent = 'Connexion…';
                     el('peers').append(line);
                     serve(file, peer, offer, row).catch(() => { row.textContent = 'WebRTC indisponible.'; });
@@ -154,8 +198,10 @@
             }
         } catch (error) {
             if (stopped) return;
-            owner = null;
-            show('invite', false);
+            closeRoom();
+            show('waiting', false);
+            show('recipients', seen.size > 0);
+            el('heading').textContent = 'Lien indisponible';
             show('again');
             status(error.message + (connections.size ? ' Les transferts connectés continuent.' : ''));
         }
@@ -181,7 +227,8 @@
                     if (typeof meta.name !== 'string' || !Number.isSafeInteger(meta.size)
                         || meta.size <= 0 || meta.size > limit) return abort('Fichier non valide.');
                     meta.name = meta.name.replace(/[\\/\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 255) || 'fichier';
-                    status(meta.name + ' · ' + size(meta.size) + ' · Acceptez uniquement un fichier attendu.');
+                    displayFile(meta);
+                    status('Acceptez uniquement un fichier attendu.');
                     show('accept');
                     el('accept').onclick = () => {
                         show('accept', false);
@@ -211,7 +258,8 @@
                     connections.delete(pc);
                     setTimeout(finish, 2000);
                     el('accept').onclick = null;
-                    status(received.name + ' · Transfert terminé');
+                    el('heading').textContent = 'Fichier reçu';
+                    status('Le fichier est prêt à être enregistré.');
                     show('progress', false);
                     show('stop', false);
                     show('save');
@@ -232,7 +280,19 @@
         } catch (error) { abort(error.message); }
     }
 
-    el('create').onclick = () => publish(el('file').files[0]);
+    const picker = el('file');
+    picker.onchange = () => {
+        const file = picker.files[0];
+        const valid = file && file.size > 0 && file.size <= limit;
+        el('create').disabled = !valid;
+        el('pick').textContent = file ? file.name : 'Déposez un fichier ici';
+        el('browse').firstChild.textContent = file ? size(file.size) + ' · ' : 'ou ';
+        el('browse').querySelector('b').textContent = file ? 'Changer de fichier' : 'parcourez vos fichiers';
+        status(file && !valid ? 'Choisissez un fichier non vide de 256 Mio maximum.' : '');
+    };
+    picker.ondragover = () => el('drop').classList.add('dragging');
+    picker.ondragleave = picker.ondrop = () => el('drop').classList.remove('dragging');
+    el('create').onclick = () => publish(picker.files[0]);
     el('relay').onclick = () => {
         history.replaceState(null, '', '/p2p');
         publish(received);
@@ -242,13 +302,19 @@
     el('copy').onclick = async () => {
         try {
             await navigator.clipboard.writeText(el('url').value);
-            el('copy').textContent = 'Copié';
-        } catch { el('url').select(); }
+            el('copy').querySelector('span').textContent = 'Copié';
+            setTimeout(() => { el('copy').querySelector('span').textContent = 'Copier'; }, 2200);
+        } catch {
+            el('url').select();
+            status('Copiez le lien sélectionné pour le partager.');
+        }
     };
     addEventListener('pagehide', () => stop('Transfert fermé.'));
     if (!isSecureContext || !window.RTCPeerConnection || !AbortSignal.timeout) {
         status('Utilisez un navigateur récent compatible WebRTC en HTTPS.');
     } else if (/^[a-f0-9]{64}$/.test(room)) {
+        el('heading').textContent = 'Réception de fichier';
+        status('Rejoignez le transfert pour voir le nom et la taille du fichier avant de l’accepter.');
         show('join');
     } else if (room) {
         status('Lien incomplet ou invalide.');

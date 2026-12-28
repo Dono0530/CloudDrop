@@ -18,7 +18,7 @@ const { randomBytes } = require('node:crypto');
         page.on('pageerror', console.error);
         await page.route('http://localhost/p2p*', route => {
             if (route.request().method() === 'GET') {
-                return route.fulfill({ contentType: 'text/html', body: '<section' +
+                return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<section' +
                     html.replace(/<\?[^]*?\?>/g, '').replace('data-member=""', 'data-member="' + user + '"') + '</section>' });
             }
             const result = JSON.parse(execFileSync(process.env.PHP || 'php', ['-r',
@@ -34,10 +34,13 @@ const { randomBytes } = require('node:crypto');
     };
     try {
         const sender = await (await pageFor(1))('http://localhost/p2p');
+        assert.ok(await sender.isDisabled('#create'));
         const buffer = randomBytes(2097155);
         await sender.setInputFiles('#file', { name: 'essai.bin', mimeType: 'application/octet-stream', buffer });
         await sender.click('#create');
         await sender.waitForSelector('#url');
+        assert.equal(await sender.textContent('#filename'), 'essai.bin');
+        assert.match(await sender.textContent('#remaining'), /^Expire dans \d+:\d\d$/);
         const url = await sender.inputValue('#url');
         const receive = async (link, user) => {
             const peer = await (await pageFor(user))(link);
@@ -51,6 +54,8 @@ const { randomBytes } = require('node:crypto');
             return peer;
         };
         const [relay] = await Promise.all([receive(url, 1), receive(url, 0)]);
+        await sender.waitForSelector('#peers .done:nth-child(2)');
+        assert.equal(await sender.textContent('#count'), '2 / 4');
         await sender.click('#stop');
         await relay.click('#relay');
         await relay.waitForSelector('#url');
