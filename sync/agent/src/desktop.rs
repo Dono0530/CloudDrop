@@ -12,6 +12,9 @@ use std::{
     time::Duration,
 };
 use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
+mod cloud;
+mod direct;
+mod windows;
 const SITE: &str = "https://clouddrop.dono0530.online";
 const SKY: C = C::from_rgb(128, 221, 255);
 const NAVY: C = C::from_rgb(13, 23, 41);
@@ -23,6 +26,8 @@ struct Profile {
     secret: String,
     folders: BTreeMap<i64, PathBuf>,
     paused: bool,
+    #[serde(default)]
+    manual_start: bool,
 }
 fn protect(mut bytes: Vec<u8>, encode: bool) -> Result<Vec<u8>> {
     let input = CRYPT_INTEGER_BLOB {
@@ -59,6 +64,11 @@ fn protect(mut bytes: Vec<u8>, encode: bool) -> Result<Vec<u8>> {
     }
 }
 enum Event {
+    Picture(egui::ColorImage),
+    Direct(u64, direct::Update),
+    Pause,
+    Quit,
+    Progress(String),
     Response(String, Result<Value>),
     Log(u64, String),
 }
@@ -66,9 +76,14 @@ struct Desktop {
     home: PathBuf,
     profile: Profile,
     account: String,
-    email: String,
-    nonce: String,
-    code: String,
+    tray: Option<tray_icon::TrayIcon>,
+    watcher: Option<notify::RecommendedWatcher>,
+    hidden_start: u8,
+    reconnect: Option<std::time::Instant>,
+    quitting: bool,
+    cloud: cloud::Cloud,
+    direct: direct::Direct,
+    login: Option<tokio::task::JoinHandle<()>>,
     groups: Vec<Value>,
     device: i64,
     choice: Option<(i64, PathBuf)>,
@@ -184,7 +199,10 @@ impl Desktop {
                     403 => "Accès refusé.",
                     _ => "Service indisponible. Réessayez.",
                 };
-                ensure!(r.status().is_success(), "{msg}");
+                if !r.status().is_success() {
+                    let data = r.json::<Value>().await.unwrap_or_default();
+                    anyhow::bail!("{}", data["error"].as_str().unwrap_or(msg));
+                }
                 Ok(r.json::<Value>().await?)
             }
             .await;
@@ -193,26 +211,32 @@ impl Desktop {
     }
     fn receive(&mut self, op: String, v: Value) -> Result<()> {
         match op.as_str() {
-            "request" => {
-                self.nonce = v["nonce"].as_str().unwrap_or_default().into();
-                self.notice = "Si cette adresse est vérifiée, consultez vos e-mails.".into();
-            }
-            "verify" => {
+            "exchange" => {
                 self.profile = Profile::default();
-                self.profile.secret = v["secret"].as_str().unwrap().into();
+                self.profile.secret = v["secret"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("Session invalide"))?
+                    .into();
                 self.save()?;
-                self.code.clear();
-                self.nonce.clear();
                 self.request("list", json!({}));
             }
             "list" => {
+                if self.account.is_empty() && !self.profile.manual_start {
+                    if let Err(e) = windows::startup(true) {
+                        self.notice = e.to_string();
+                    }
+                }
+                self.reconnect = None;
                 self.device = v["device"].as_i64().unwrap();
                 self.account = v["account"].as_str().unwrap().into();
                 self.groups = v["groups"].as_array().unwrap().clone();
-                self.profile
-                    .folders
-                    .retain(|id, _| self.groups.iter().any(|g| g["id"] == *id));
-                if self.child.is_none() {
+                let count = self.profile.folders.len();
+                self.profile.folders.retain(|id, _| {
+                    self.groups
+                        .iter()
+                        .any(|g| g["id"] == *id && g["linked"] != 0)
+                });
+                if self.child.is_none() || count != self.profile.folders.len() {
                     self.start()?;
                 }
             }
@@ -222,15 +246,26 @@ impl Desktop {
                 self.start()?;
                 self.request("list", json!({}));
             }
+            "detach" => {
+                self.profile
+                    .folders
+                    .remove(&v["id"].as_i64().unwrap_or_default());
+                self.start()?;
+                self.request("list", json!({}));
+            }
             "logout" => {
+                self.reconnect = None;
                 self.stop();
                 self.account.clear();
+                self.cloud = cloud::Cloud::default();
+                self.direct = Default::default();
+                let _ = windows::startup(false);
                 self.groups.clear();
                 self.profile = Profile::default();
                 self.choice = None;
                 self.save()?;
             }
-            _ => {}
+            _ => self.cloud_response(&op, v),
         }
         Ok(())
     }
@@ -273,9 +308,66 @@ fn card() -> egui::Frame {
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        use egui::ViewportCommand as V;
+        if self.tray.is_some() && !self.quitting {
+            if ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(V::CancelClose);
+                ctx.send_viewport_cmd(V::Visible(false));
+            }
+            if self.hidden_start > 0 && !self.notice.is_empty() {
+                self.hidden_start = 0;
+            }
+            if self.hidden_start > 0 && !self.busy && self.notice.is_empty() {
+                self.hidden_start -= 1;
+                if self.hidden_start == 0 {
+                    ctx.send_viewport_cmd(V::Visible(false));
+                }
+                ctx.request_repaint();
+            }
+        }
+        if self
+            .reconnect
+            .is_some_and(|t| std::time::Instant::now() >= t)
+            && self.login.is_none()
+            && !self.busy
+            && self.account.is_empty()
+        {
+            self.reconnect = None;
+            self.request("list", json!({}));
+        }
         while let Ok(event) = self.rx.try_recv() {
             match event {
+                Event::Quit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(V::Close);
+                }
+                Event::Pause if !self.account.is_empty() => {
+                    self.profile.paused = !self.profile.paused;
+                    if let Err(e) = self.start() {
+                        self.notice = e.to_string();
+                    }
+                }
+                Event::Picture(image) => {
+                    self.busy = false;
+                    self.notice.clear();
+                    self.cloud.picture =
+                        Some(ctx.load_texture("Aperçu", image, Default::default()));
+                }
+                Event::Direct(g, v) => self.direct.receive(g, v),
+                Event::Progress(s) => self.notice = s,
                 Event::Response(op, res) => {
+                    if op == "list"
+                        && self.account.is_empty()
+                        && res.as_ref().is_err_and(|e| {
+                            !e.to_string().contains("expirée") && !e.to_string().contains("refusé")
+                        })
+                    {
+                        self.reconnect = Some(std::time::Instant::now() + Duration::from_secs(30));
+                    }
+                    if op == "exchange" {
+                        self.login = None;
+                        windows::show(ctx);
+                    }
                     self.busy = false;
                     if let Err(e) = res.and_then(|v| self.receive(op, v)) {
                         self.notice = e.to_string();
@@ -298,7 +390,7 @@ impl eframe::App for Desktop {
       }
       ui.label(R::new("CloudDrop").size(23.).strong().color(C::WHITE));
       ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-       if !self.account.is_empty() && button(ui,"Déconnexion",false){self.request("logout",json!({}));}
+       if !self.busy && !self.account.is_empty() && button(ui,"Déconnexion",false){self.request("logout",json!({}));}
        ui.label(R::new(&self.account).color(MUTED));
       });
     });
@@ -308,28 +400,31 @@ impl eframe::App for Desktop {
        ui.add_space(36.);
        ui.vertical_centered(|ui|{
         ui.set_max_width(448.);
-        ui.label(R::new("Vos dossiers, sur tous vos PC").size(28.).strong().color(C::WHITE));
+        ui.label(R::new("Vos fichiers, sur tous vos PC").size(28.).strong().color(C::WHITE));
         ui.add_space(15.);
         card().show(ui,|ui|{
          ui.set_width(390.);
-         if self.nonce.is_empty(){
-          ui.label(R::new("Connexion à CloudDrop").size(20.).strong());
-          ui.label(R::new("Utilisez l’adresse vérifiée de votre compte.").color(MUTED));
-          ui.add_space(8.);
-          ui.add(egui::TextEdit::singleline(&mut self.email).hint_text("Adresse e-mail").desired_width(360.).margin(12.));
-          ui.add_space(8.);
-          if button(ui,"Recevoir mon code",true){self.request("request",json!({"email":self.email.trim()}));}
-          if !self.profile.secret.is_empty()&&button(ui,"Réessayer ma session",false){self.request("list",json!({}));}
-         }else{
-          ui.label(R::new("Vérifiez votre boîte mail").size(20.).strong());
-          ui.label("Code à 8 chiffres • valable 10 minutes");
-          ui.add(egui::TextEdit::singleline(&mut self.code).char_limit(8).margin(12.));
-          if button(ui,"Connecter ce PC",true){self.request("verify",json!({"code":self.code.trim(),"nonce":self.nonce,"pc":std::env::var("COMPUTERNAME").unwrap_or("PC".into())}));}
-          if ui.link("Changer d’adresse").clicked(){self.nonce.clear();self.notice.clear();}
+         ui.label(R::new("Connectez votre compte").size(21.).strong());
+         ui.label(R::new("Votre navigateur habituel s’ouvre pour vous identifier ou créer un compte.").color(MUTED));
+         if self.login.is_none() && button(ui,"Continuer avec CloudDrop",true){
+            let client=self.client.clone();let tx=self.tx.clone();let context=ctx.clone();
+            self.notice.clear();self.reconnect=None;
+            self.login=Some(self.rt.spawn(async move{
+                let result=windows::login(client).await;
+                let _=tx.send(Event::Response("exchange".into(),result));windows::show(&context);
+            }));
          }
+         if self.login.is_some(){
+            ui.spinner();ui.label("En attente de votre autorisation…");
+            if ui.link("Annuler").clicked(){if let Some(task)=self.login.take(){task.abort();}}
+         }
+         if self.profile.secret.starts_with("win_")&&self.login.is_none()&&button(ui,"Réessayer ma session",false){self.request("list",json!({}));}
         });
        });
      } else {
+       self.navigation(ui);
+       if self.cloud.tab==4 {self.direct_ui(ui);return;}
+       if self.cloud.tab!=0 {self.cloud_ui(ui);return;}
        ui.label(R::new("Synchronisation").size(30.).strong().color(C::WHITE));
        ui.label(R::new(&self.status).color(SKY));
        ui.add_space(12.);
@@ -366,7 +461,7 @@ impl eframe::App for Desktop {
            ui.horizontal(|ui|{
             if button(ui,"Ouvrir",false){let _=Command::new("explorer.exe").arg(path).spawn();}
             if button(ui,"Arrêter sur ce PC",false){
-              self.profile.folders.remove(&id);if let Err(e)=self.start(){self.notice=e.to_string();}
+              self.request("detach",json!({"id":id}));
             }
            });
           }else if button(ui,"Synchroniser sur ce PC",true){self.pick(id);}
@@ -388,7 +483,12 @@ pub fn open() -> Result<()> {
         .write(true)
         .truncate(false)
         .open(home.join("app.lock"))?;
-    fs2::FileExt::try_lock_exclusive(&lock)?;
+    if fs2::FileExt::try_lock_exclusive(&lock).is_err() {
+        if std::env::args_os().len() == 1 {
+            std::fs::write(home.join("show"), b"1")?;
+        }
+        return Ok(());
+    }
     let profile = if home.join("session.dat").exists() {
         serde_json::from_slice(&protect(std::fs::read(home.join("session.dat"))?, false)?)?
     } else {
@@ -406,9 +506,14 @@ pub fn open() -> Result<()> {
             .build()?,
         rt: tokio::runtime::Handle::current(),
         account: String::new(),
-        nonce: String::new(),
-        email: String::new(),
-        code: String::new(),
+        tray: None,
+        watcher: None,
+        quitting: false,
+        login: None,
+        cloud: cloud::Cloud::default(),
+        direct: Default::default(),
+        reconnect: None,
+        hidden_start: if std::env::args_os().len() > 1 { 2 } else { 0 },
         notice: String::new(),
         status: String::new(),
         groups: vec![],
@@ -418,17 +523,18 @@ pub fn open() -> Result<()> {
         choice: None,
         busy: false,
     };
-    if !app.profile.secret.is_empty() {
+    if app.profile.secret.starts_with("win_") {
         app.request("list", json!({}));
     }
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([900., 640.])
+            .with_icon(windows::icon())
+            .with_inner_size([1080., 730.])
             .with_min_inner_size([720., 540.]),
         ..Default::default()
     };
     eframe::run_native(
-        "CloudDrop Sync",
+        "CloudDrop",
         opts,
         Box::new(move |cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
@@ -437,6 +543,11 @@ pub fn open() -> Result<()> {
                 s.spacing.button_padding = egui::vec2(16., 8.);
                 s.override_font_id = Some(egui::FontId::proportional(16.));
             });
+            app.watcher = Some(windows::init(cc, &app.home)?);
+            match windows::tray(cc.egui_ctx.clone(), app.tx.clone()) {
+                Ok(tray) => app.tray = Some(tray),
+                Err(e) => app.notice = format!("Icône indisponible • {e}"),
+            }
             Ok(Box::new(app))
         }),
     )

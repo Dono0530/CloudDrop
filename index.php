@@ -6,6 +6,10 @@ require_once __DIR__ . '/config/init.php';
 require_once __DIR__ . '/includes/Auth.php';
 
 $loggedIn = Auth::isLoggedIn();
+if ($loggedIn && ($_SESSION['desktop_link'][2] ?? 0) > time()) {
+    header('Location: /php/desktop_login.php');
+    exit;
+}
 
 require_once __DIR__ . '/includes/FileManager.php';
 require_once __DIR__ . '/includes/Avatar.php';
@@ -139,4 +143,3 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
 <?php require __DIR__ . '/includes/SiteFooter.php'; ?>
 </body>
 </html>
-

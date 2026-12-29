@@ -192,7 +192,11 @@ async fn cycle(
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     #[cfg(all(windows, feature = "native"))]
-    if std::env::args_os().len() == 1 {
+    if std::env::args_os().len() == 1
+        || std::env::args_os()
+            .nth(1)
+            .is_some_and(|s| s == "--background")
+    {
         return desktop::open();
     }
     let args = Args::parse();

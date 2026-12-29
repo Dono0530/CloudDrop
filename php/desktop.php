@@ -14,13 +14,35 @@ function reply(array $result = [], int $status = 200): never {
     exit;
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') reply([],405);
-$input = json_decode(file_get_contents('php://input',false,null,0,4097),true,4);
+$upload=$_SERVER['HTTP_X_DESKTOP_TOKEN']??'';
+$input = $upload!=='' ? ['op'=>isset($_SERVER['HTTP_X_DESKTOP_AVATAR'])?'avatar':'upload','secret'=>$upload] : json_decode(file_get_contents('php://input',false,null,0,12289),true,4);
 if (!is_array($input)) reply([],400);
 $op = $input['op'] ?? '';
 $db = Database::getInstance();
 $settings = SiteControl::settings();
 if ($settings['maintenance_mode']==='1' || $settings['uploads_disabled']==='1' || $settings['downloads_disabled']==='1') reply([],503);
 $dir = rtrim(TEMP_DIR,'/').'/desktop-auth';
+$verified="(u.email_verified_at IS NOT NULL OR EXISTS (SELECT 1 FROM oauth_accounts a WHERE a.user_id=u.id AND a.provider='google' AND a.email_verified=1 AND a.email<>''))";
+if ($op==='exchange') {
+    $code=$input['code']??'';
+    $proof=$input['proof']??'';
+    if (!is_string($code)||!is_string($proof)||!preg_match('/^[a-f0-9]{64}$/D',$code)) reply([],400);
+    $file=$dir.'/'.hash('sha256',$code).'.grant';
+    $f=@fopen($file,'r+');
+    if (!$f || !flock($f,LOCK_EX)) reply([],401);
+    $grant=json_decode(stream_get_contents($f),true);
+    if (!$grant || $grant[3]<time() || !hash_equals($grant[2],hash('sha256',$proof))) reply([],401);
+    if (!ftruncate($f,0)) reply([],503);
+    fclose($f);
+    @unlink($file);
+    $user=$db->fetchOne("SELECT id FROM users u WHERE id=? AND session_version=? AND $verified",[$grant[0],$grant[1]]);
+    if (!$user || SiteControl::isUserBanned((int)$grant[0])) reply([],403);
+    $secret='win_'.bin2hex(random_bytes(32));
+    $name=substr(preg_replace('/[^a-zA-Z0-9_-]/','',(string)($input['pc']??'PC')),0,48);
+    $db->execute('INSERT INTO sync_devices(user_id,name,token_hash,session_version) VALUES(?,?,?,?)',
+        [$grant[0],$name.' · '.bin2hex(random_bytes(3)),hash('sha256','cds_'.hash('sha256',$secret)),$grant[1]]);
+    reply(['secret'=>$secret]);
+}
 if ($op === 'request') {
     $email = AccountMail::normalize($input['email'] ?? '');
     if (!$email || !Mailer::enabled()) reply([],400);
@@ -67,9 +89,9 @@ if ($op === 'verify') {
     reply(['secret'=>$secret]);
 }
 $secret=$input['secret']??'';
-if (!is_string($secret)||!preg_match('/^[a-f0-9]{64}$/D',$secret)) reply([],401);
-$d=$db->fetchOne('SELECT d.id,d.user_id,u.pseudo FROM sync_devices d JOIN users u ON u.id=d.user_id
-    WHERE d.token_hash=? AND d.session_version=u.session_version AND u.email_verified_at IS NOT NULL',
+if (!is_string($secret)||!preg_match('/^(?:win_)?[a-f0-9]{64}$/D',$secret)) reply([],401);
+$d=$db->fetchOne('SELECT d.id,d.user_id,u.pseudo,d.session_version FROM sync_devices d JOIN users u ON u.id=d.user_id
+    WHERE d.token_hash=? AND d.session_version=u.session_version AND '.$verified,
     [hash('sha256','cds_'.hash('sha256',$secret))]);
 if (!$d || SiteControl::isUserBanned((int)$d['user_id'])) reply([],401);
 $uid=(int)$d['user_id'];
@@ -77,6 +99,11 @@ $device=(int)$d['id'];
 if ($op==='logout') {
     $db->execute('DELETE FROM sync_devices WHERE id=? AND user_id=?',[$device,$uid]);
     reply(['ok'=>true]);
+}
+if ($op==='detach') {
+    $id=(int)($input['id']??0);
+    $db->execute('DELETE FROM sync_members WHERE user_id=? AND device_id=? AND group_id=?',[$uid,$device,$id]);
+    reply(['id'=>$id]);
 }
 if ($op==='create' || $op==='join') {
     $pdo=$db->getPdo();
@@ -95,9 +122,11 @@ if ($op==='create' || $op==='join') {
     $pdo->commit();
     reply(['id'=>$id]);
 }
-if ($op!=='list') reply([],400);
+if ($op!=='list') {
+    if (!str_starts_with($secret,'win_')) reply([],403);
+    require __DIR__.'/../includes/DesktopCloud.php';
+}
 reply(['account'=>$d['pseudo'],'device'=>$device,'groups'=>$db->fetchAll(
-    'SELECT g.id,g.name,(SELECT COUNT(*) FROM sync_members m WHERE m.group_id=g.id) AS pcs,
+    'SELECT g.id,g.name,EXISTS(SELECT 1 FROM sync_members m WHERE m.device_id=? AND m.group_id=g.id) AS linked,(SELECT COUNT(*) FROM sync_members m WHERE m.group_id=g.id) AS pcs,
     (SELECT COUNT(*) FROM pending_sync p WHERE p.group_id=g.id AND p.device_id=?) AS pending
-    FROM sync_groups g WHERE g.user_id=? AND g.file_name IS NULL ORDER BY g.name',[$device,$uid])]);
-
+    FROM sync_groups g WHERE g.user_id=? AND g.file_name IS NULL ORDER BY g.name',[$device,$device,$uid])]);
