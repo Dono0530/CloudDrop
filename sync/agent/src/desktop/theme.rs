@@ -108,6 +108,12 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
         w.bg_stroke = rim;
         w.weak_bg_fill = fill;
     }
+    v.extreme_bg_color = rgb(glass);
+
+    v.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, rgb(action));
+    v.widgets.active.bg_stroke = Stroke::new(2_f32, rgb(action));
+    v.widgets.inactive.bg_fill = rgb(glass);
+    v.window_shadow.color = C::from_black_alpha(32);
     ctx.set_visuals(v);
     let rect = ctx.screen_rect();
     let mut mesh = egui::Mesh::default();
@@ -146,7 +152,7 @@ pub fn brand(ui: &mut egui::Ui) {
 impl Desktop {
     pub fn sidebar(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("workspace")
-            .exact_width(222.)
+            .exact_width(236.)
             .resizable(false)
             .frame(
                 egui::Frame::new()
@@ -155,46 +161,136 @@ impl Desktop {
                     .stroke(ctx.style().visuals.window_stroke),
             )
             .show(ctx, |ui| {
-                ui.add_space(6.);
-                brand(ui);
-                ui.add_space(21.);
-                ui.add_enabled_ui(!self.busy, |ui| self.navigation(ui));
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.label(R::new(&self.release).size(12.).color(muted(ui)));
-                    ui.horizontal(|ui| {
-                        if ui
-                            .button(if self.profile.light {
-                                "\u{f496}  Sombre"
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(6.);
+                    brand(ui);
+                    ui.add_space(21.);
+                    ui.add_enabled_ui(!self.busy, |ui| self.navigation(ui));
+                    ui.add_space(16.);
+                    ui.vertical(|ui| {
+                        ui.label(R::new(&self.release).size(12.).color(muted(ui)));
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(if self.profile.light {
+                                    "\u{f496}  Sombre"
+                                } else {
+                                    "\u{f5a2}  Clair"
+                                })
+                                .clicked()
+                            {
+                                self.profile.light = !self.profile.light;
+                                let _ = self.save();
+                            }
+                            if !self.busy
+                                && ui.button("\u{f1c3}").on_hover_text("Déconnexion").clicked()
+                            {
+                                self.request("logout", json!({}));
+                            }
+                        });
+                        ui.label(title(&self.account, 16.));
+                        ui.separator();
+                        ui.label(
+                            R::new(format!("{} dossiers locaux", self.profile.folders.len()))
+                                .size(13.)
+                                .color(muted(ui)),
+                        );
+                        ui.label(
+                            R::new(if self.profile.paused {
+                                "\u{f4c3}  En pause"
                             } else {
-                                "\u{f5a2}  Clair"
+                                "\u{f299}  CloudDrop Sync"
                             })
-                            .clicked()
-                        {
-                            self.profile.light = !self.profile.light;
-                            let _ = self.save();
-                        }
-                        if !self.busy
-                            && ui.button("\u{f1c3}").on_hover_text("Déconnexion").clicked()
-                        {
-                            self.request("logout", json!({}));
-                        }
+                            .color(primary(ui)),
+                        );
                     });
-                    ui.label(title(&self.account, 16.));
-                    ui.separator();
-                    ui.label(
-                        R::new(format!("{} dossiers locaux", self.profile.folders.len()))
-                            .size(13.)
-                            .color(muted(ui)),
-                    );
-                    ui.label(
-                        R::new(if self.profile.paused {
-                            "\u{f4c3}  En pause"
-                        } else {
-                            "\u{f299}  CloudDrop Sync"
-                        })
-                        .color(primary(ui)),
-                    );
                 });
             });
+    }
+}
+
+pub fn action(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let destructive = matches!(
+        label,
+        "Supprimer" | "Révoquer" | "Retirer l’accès" | "Retirer la photo" | "Quitter le dossier"
+    );
+    let tint = if destructive {
+        if ui.visuals().dark_mode {
+            rgb(0xffa5aa)
+        } else {
+            rgb(0x9f1735)
+        }
+    } else {
+        primary(ui)
+    };
+    let icon = match label {
+        "Partager" | "Copier le lien" => "\u{f470}  ",
+        "Renommer" => "\u{f4cb}  ",
+        "Déplacer" | "Mes fichiers" => "\u{f3d8}  ",
+        "Aperçu" => "\u{f341}  ",
+        "Actualiser" => "\u{f116}  ",
+        "Supprimer" => "\u{f5de}  ",
+        "Copier SHA-256" => "\u{f290}  ",
+        _ => "",
+    };
+    let response = ui.add(
+        egui::Button::new(R::new(format!("{icon}{label}")).size(14.).color(tint))
+            .fill(tint.gamma_multiply(0.10))
+            .corner_radius(10.)
+            .min_size(egui::vec2(0., 34.)),
+    );
+    if response.has_focus() || response.hovered() {
+        ui.painter().rect_stroke(
+            response.rect,
+            10.,
+            Stroke::new(1.5_f32, tint),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn narrow_scaled_actions_fit() {
+        for scale in [1.25, 1.5] {
+            let ctx = egui::Context::default();
+            fonts(&ctx);
+            
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(720., 530.),
+                )),
+                ..Default::default()
+            };
+            input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point=Some(scale);
+let _ = ctx.run(input, |ctx| {
+                setup(ctx, "liquid", true);
+                egui::SidePanel::left("test")
+                    .exact_width(236.)
+                    .show(ctx, |ui| {
+                        let left = ui.min_rect().left();
+                        brand(ui);
+                        assert!(left >= 0. && ui.min_rect().right() <= 236.);
+                    });
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for label in [
+                            "Partager",
+                            "Renommer",
+                            "Déplacer",
+                            "Supprimer",
+                            "Copier SHA-256",
+                            "Aperçu",
+                        ] {
+                            let response = action(ui, label);
+                            assert!(response.rect.right() <= ctx.screen_rect().right()+0.5,"{label} {:?}",response.rect);
+                        }
+                    });
+                });
+            });
+        }
     }
 }

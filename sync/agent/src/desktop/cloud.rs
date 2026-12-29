@@ -300,7 +300,7 @@ impl Desktop {
             let body = json!({"scope":c.scope,"days":c.days,"name":c.name,"id":c.target,"hours":c.hours,"password":c.password,"remove":c.remove,"limit":c.limit,"write":c.write,
  "folder":if op=="move"{c.dest}else{self.folder()}});
             self.request(&op, body);
-        } else if ui.link("Annuler").clicked() {
+        } else if theme::action(ui, "Annuler").clicked() {
             c.action.clear();
             c.password.clear();
         }
@@ -334,7 +334,7 @@ impl Desktop {
                             ui.ctx().copy_text(self.cloud.link.clone());
                             self.notice = "Lien copié".into();
                         }
-                        if ui.link("Fermer").clicked() {
+                        if theme::action(ui, "Fermer").clicked() {
                             self.cloud.link.clear();
                         }
                     });
@@ -373,21 +373,39 @@ impl Desktop {
             if button(ui, "Nouveau dossier", false) {
                 self.action("folder", 0, "");
             }
-            let search = ui.add(
-                egui::TextEdit::singleline(&mut self.cloud.search).hint_text("Rechercher partout"),
-            );
-            if ui.button("Rechercher").clicked()
-                || search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
-            {
+        });
+        let submit = egui::Frame::new()
+            .fill(ui.visuals().extreme_bg_color)
+            .stroke(ui.visuals().window_stroke)
+            .corner_radius(14.)
+            .inner_margin(6)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(R::new("\u{f52a}").color(theme::primary(ui)));
+                    let width = (ui.available_width() - 140.).max(80.);
+                    let search = ui.add(
+                        egui::TextEdit::singleline(&mut self.cloud.search)
+                            .desired_width(width)
+                            .margin(8.)
+                            .hint_text("Rechercher partout"),
+                    );
+                    theme::action(ui, "Rechercher").clicked()
+                        || search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                })
+                .inner
+            })
+            .inner;
+        ui.horizontal_wrapped(|ui| {
+            if submit {
                 self.cloud.offset = 0;
                 self.refresh();
             }
-            if ui.link("Actualiser").clicked() {
+            if theme::action(ui, "Actualiser").clicked() {
                 self.refresh();
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.link("Mes fichiers").clicked() {
+            if theme::action(ui, "Mes fichiers").clicked() {
                 self.cloud.path.clear();
                 self.cloud.search.clear();
                 self.cloud.offset = 0;
@@ -395,7 +413,7 @@ impl Desktop {
             }
             for (idx, (_, name)) in self.cloud.path.clone().iter().enumerate() {
                 ui.label("/");
-                if ui.link(name).clicked() {
+                if theme::action(ui, name).clicked() {
                     self.cloud.path.truncate(idx + 1);
                     self.cloud.search.clear();
                     self.cloud.offset = 0;
@@ -418,10 +436,10 @@ impl Desktop {
                         self.cloud.offset = 0;
                         self.refresh();
                     }
-                    if ui.link("Inviter").clicked() {
+                    if theme::action(ui, "Inviter").clicked() {
                         self.action("shareFolder", id, name);
                     }
-                    if ui.link("Supprimer").clicked() {
+                    if theme::action(ui, "Supprimer").clicked() {
                         self.action("deleteFolder", id, name);
                     }
                 });
@@ -451,7 +469,7 @@ impl Desktop {
                 }
                 if num(f, "file_size") <= 8388608
                     && f["risk_level"] != "elevated"
-                    && ui.link("Aperçu").clicked()
+                    && theme::action(ui, "Aperçu").clicked()
                 {
                     self.download(f, true);
                 }
@@ -461,12 +479,12 @@ impl Desktop {
                     ("move", "Déplacer"),
                     ("delete", "Supprimer"),
                 ] {
-                    if ui.link(label).clicked() {
+                    if theme::action(ui, label).clicked() {
                         self.action(op, id, name);
                     }
                 }
                 if let Some(hash) = f["sha256"].as_str() {
-                    if ui.link("Copier SHA-256").clicked() {
+                    if theme::action(ui, "Copier SHA-256").clicked() {
                         ui.ctx().copy_text(hash.into());
                     }
                 }
@@ -511,7 +529,7 @@ impl Desktop {
                     ui.ctx().copy_text(link(text(&l, "token")));
                     self.notice = "Lien copié".into();
                 }
-                if ui.link("Historique").clicked() {
+                if theme::action(ui, "Historique").clicked() {
                     self.request("logs", json!({"id":id}));
                 }
                 for (op, label) in [
@@ -519,7 +537,7 @@ impl Desktop {
                     ("expiry", "Durée"),
                     ("revoke", "Révoquer"),
                 ] {
-                    if ui.link(label).clicked() {
+                    if theme::action(ui, label).clicked() {
                         self.action(op, id, name);
                         self.cloud.limit = num(&l, "download_limit") as i32;
                     }
@@ -543,14 +561,14 @@ impl Desktop {
                 }
             ));
             if f["owner_name"] == self.account {
-                if ui.link("Modifier les droits").clicked() {
+                if theme::action(ui, "Modifier les droits").clicked() {
                     self.action("permission", id, name);
                     self.cloud.write = f["permission"] == "write";
                 }
-                if ui.link("Retirer l’accès").clicked() {
+                if theme::action(ui, "Retirer l’accès").clicked() {
                     self.action("unshare", id, name);
                 }
-            } else if ui.link("Quitter le dossier").clicked() {
+            } else if theme::action(ui, "Quitter le dossier").clicked() {
                 self.action("leave", id, name);
             }
         }
@@ -586,11 +604,11 @@ impl Desktop {
                     });
                 }
             }
-            if ui.link("Retirer la photo").clicked() {
+            if theme::action(ui, "Retirer la photo").clicked() {
                 self.action("removeAvatar", 0, "");
             }
             if ui
-                .link("Sécurité et connexion dans le navigateur")
+                .button("Sécurité et connexion dans le navigateur")
                 .clicked()
             {
                 let _ = webbrowser::open(&format!("{SITE}/profil"));
@@ -664,7 +682,7 @@ impl Desktop {
                     }
                     if key == "devices" && self.device == id {
                         ui.label("Ce PC");
-                    } else if ui.link("Révoquer").clicked() {
+                    } else if theme::action(ui, "Révoquer").clicked() {
                         self.action(op, id, name);
                     }
                 });
@@ -678,10 +696,10 @@ impl Desktop {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(name);
                 ui.label(format!("{} fichiers", num(&group, "files")));
-                if ui.link("Relancer").clicked() {
+                if theme::action(ui, "Relancer").clicked() {
                     self.action("refreshGroup", id, name);
                 }
-                if ui.link("Supprimer").clicked() {
+                if theme::action(ui, "Supprimer").clicked() {
                     self.action("deleteGroup", id, name);
                 }
             });
@@ -746,6 +764,7 @@ impl Desktop {
                             Err(_) => req.send().await?,
                         };
                         checked(r).await?;
+                        let _ = tx.send(Event::UploadProgress((i + 1) as f32 / count as f32));
                     }
                     let _ = tx.send(Event::Progress(format!("Finalisation de {name}…")));
                     for n in 0..300 {

@@ -69,6 +69,7 @@ enum Event {
     Pause,
     Quit,
     Progress(String),
+    UploadProgress(f32),
     Response(String, Result<Value>),
     Log(u64, String),
 }
@@ -91,6 +92,7 @@ struct Desktop {
     device: i64,
     choice: Option<(i64, PathBuf)>,
     busy: bool,
+    progress: Option<f32>,
     notice: String,
     status: String,
     tx: mpsc::Sender<Event>,
@@ -388,8 +390,10 @@ impl eframe::App for Desktop {
                         Some(ctx.load_texture("Aperçu", image, Default::default()));
                 }
                 Event::Direct(g, v) => self.direct.receive(g, v),
+                Event::UploadProgress(v) => self.progress = Some(v),
                 Event::Progress(s) => self.notice = s,
                 Event::Response(op, res) => {
+                    self.progress = None;
                     if res.is_err() {
                         self.import_after_list = false;
                     }
@@ -435,7 +439,7 @@ impl eframe::App for Desktop {
         let accent=theme::primary(ui);let muted=theme::muted(ui);
         ui.add_enabled_ui(!self.busy,|ui|{
         if !connected{
-          ui.horizontal(|ui|{
+          ui.horizontal_wrapped(|ui|{
             theme::brand(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                 if ui.button(if self.profile.light{"\u{f496}  Sombre"}else{"\u{f5a2}  Clair"}).clicked(){self.profile.light=!self.profile.light;let _=Desktop::save(self);}
@@ -462,7 +466,7 @@ impl eframe::App for Desktop {
          }
          if self.login.is_some(){
             ui.spinner();ui.label("En attente de votre autorisation…");
-            if ui.link("Annuler").clicked(){if let Some(task)=self.login.take(){task.abort();}}
+            if theme::action(ui,"Annuler").clicked(){if let Some(task)=self.login.take(){task.abort();}}
          }
          if self.profile.secret.starts_with("win_")&&self.login.is_none()&&button(ui,"Réessayer ma session",false){self.request("list",json!({}));}
         });
@@ -478,9 +482,9 @@ impl eframe::App for Desktop {
        if self.cloud.tab==4 {self.direct_ui(ui);return;}
 
        ui.label(theme::title("Synchronisation",31.));
-       ui.label(R::new(&self.status).color(accent));
+       egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(7).corner_radius(14.).show(ui,|ui|{ui.label(R::new(&self.status).color(accent));});
        ui.add_space(12.);
-       ui.horizontal(|ui|{
+       ui.horizontal_wrapped(|ui|{
         if button(ui,"\u{f64d}  Ajouter un dossier",true){self.pick(0);}
         if button(ui,"\u{f116}  Actualiser",false){self.request("list",json!({}));}
         if button(ui,if self.profile.paused{"Reprendre"}else{"Pause"},false){
@@ -492,7 +496,7 @@ impl eframe::App for Desktop {
         card(ui).show(ui,|ui|{
          ui.strong(path.display().to_string());
          ui.label("Les changements et suppressions seront synchronisés dans les deux sens.");
-         ui.horizontal(|ui|{
+         ui.horizontal_wrapped(|ui|{
           if button(ui,"Confirmer",true){self.request(if id==0{"create"}else{"join"},json!({"id":id,"name":path.file_name().unwrap().to_string_lossy()}));}
           if button(ui,"Annuler",false){self.choice=None;}
          });
@@ -512,13 +516,13 @@ impl eframe::App for Desktop {
          let id=g["id"].as_i64().unwrap();
          card(ui).show(ui,|ui|{
           ui.set_width(ui.available_width());
-          ui.horizontal(|ui|{
+          ui.horizontal_wrapped(|ui|{
            ui.label(R::new(g["name"].as_str().unwrap()).strong().size(19.));
            ui.label(R::new(format!("{} PC  •  {} en attente",g["pcs"],g["pending"])).color(muted));
           });
           if let Some(path)=self.profile.folders.get(&id).cloned(){
            ui.label(path.display().to_string());
-           ui.horizontal(|ui|{
+           ui.horizontal_wrapped(|ui|{
             if button(ui,"Ouvrir",false){let _=Command::new("explorer.exe").arg(path).spawn();}
             if button(ui,"Arrêter sur ce PC",false){
               self.request("detach",json!({"id":id}));
@@ -530,8 +534,8 @@ impl eframe::App for Desktop {
        });
      }
     });
-    if self.busy{ui.spinner();}
-    ui.label(R::new(&self.notice).color(accent));
+    if let Some(value)=self.progress{ui.add(egui::ProgressBar::new(value).fill(accent).show_percentage());}else if self.busy{ui.spinner();}
+    if !self.notice.is_empty(){egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(8).corner_radius(10.).show(ui,|ui|{ui.label(R::new(&self.notice).color(accent));});}
    });
     }
 }
@@ -589,6 +593,7 @@ pub fn open() -> Result<()> {
         gen: 0,
         choice: None,
         busy: false,
+        progress: None,
     };
     if installed {
         update::monitor(&app);
@@ -600,7 +605,7 @@ pub fn open() -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_icon(windows::icon())
             .with_inner_size([1080., 730.])
-            .with_min_inner_size([875., 610.]),
+            .with_min_inner_size([720., 530.]),
         ..Default::default()
     };
     eframe::run_native(
