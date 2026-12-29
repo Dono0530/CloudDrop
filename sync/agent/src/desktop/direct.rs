@@ -65,7 +65,7 @@ impl Desktop {
         let mut receive = false;
         let d = &mut self.direct;
         if d.stop.is_none() {
-            card().show(ui, |ui| {
+            card(ui).show(ui, |ui| {
                 ui.strong("Envoyer sans stockage sur le serveur");
                 if button(ui, "Choisir un fichier à envoyer", true) {
                     send = rfd::FileDialog::new().pick_file();
@@ -106,7 +106,7 @@ impl Desktop {
                 d.status = "Transfert arrêté".into();
             }
         }
-        ui.label(R::new(&d.status).color(SKY));
+        ui.label(R::new(&d.status).color(theme::primary(ui)));
         if send.is_some() || receive {
             d.gen += 1;
             let gen = d.gen;

@@ -16,13 +16,12 @@ mod cloud;
 mod direct;
 mod windows;
 const SITE: &str = "https://clouddrop.dono0530.online";
-const SKY: C = C::from_rgb(128, 221, 255);
-const NAVY: C = C::from_rgb(13, 23, 41);
-const PANEL: C = C::from_rgb(27, 42, 66);
-const MUTED: C = C::from_rgb(175, 193, 216);
-
+mod theme;
+mod update;
 #[derive(Default, Serialize, Deserialize)]
 struct Profile {
+    #[serde(default)]
+    light: bool,
     secret: String,
     folders: BTreeMap<i64, PathBuf>,
     paused: bool,
@@ -64,6 +63,7 @@ fn protect(mut bytes: Vec<u8>, encode: bool) -> Result<Vec<u8>> {
     }
 }
 enum Event {
+    Update(String),
     Picture(egui::ColorImage),
     Direct(u64, direct::Update),
     Pause,
@@ -73,6 +73,9 @@ enum Event {
     Log(u64, String),
 }
 struct Desktop {
+    appearance: String,
+    release: String,
+    import_after_list: bool,
     home: PathBuf,
     profile: Profile,
     account: String,
@@ -212,7 +215,10 @@ impl Desktop {
     fn receive(&mut self, op: String, v: Value) -> Result<()> {
         match op.as_str() {
             "exchange" => {
-                self.profile = Profile::default();
+                self.profile = Profile {
+                    light: self.profile.light,
+                    ..Profile::default()
+                };
                 self.profile.secret = v["secret"]
                     .as_str()
                     .ok_or_else(|| anyhow::anyhow!("Session invalide"))?
@@ -227,6 +233,7 @@ impl Desktop {
                     }
                 }
                 self.reconnect = None;
+                self.appearance = v["style"].as_str().unwrap_or("graphite").into();
                 self.device = v["device"].as_i64().unwrap();
                 self.account = v["account"].as_str().unwrap().into();
                 self.groups = v["groups"].as_array().unwrap().clone();
@@ -288,23 +295,49 @@ impl Desktop {
     }
 }
 fn button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
-    ui.add(
-        egui::Button::new(R::new(label).size(15.).strong().color(if main {
-            NAVY
+    let v = ui.visuals();
+    let dark = v.dark_mode;
+    let ink = if main {
+        if dark {
+            C::from_rgb(17, 21, 32)
         } else {
             C::WHITE
-        }))
-        .min_size(egui::vec2(0., 39.))
-        .fill(if main { SKY } else { C::from_rgb(46, 66, 95) })
-        .corner_radius(10.),
+        }
+    } else {
+        v.text_color()
+    };
+    let accent = theme::primary(ui);
+    let fill = if main {
+        accent
+    } else {
+        v.widgets.inactive.weak_bg_fill
+    };
+    let radius = if v.window_corner_radius.nw >= 20 {
+        22.
+    } else {
+        10.
+    };
+    let stroke = if main {
+        egui::Stroke::NONE
+    } else {
+        v.window_stroke
+    };
+    ui.add(
+        egui::Button::new(theme::title(label, 15.).color(ink))
+            .min_size(egui::vec2(0., 42.))
+            .fill(fill)
+            .stroke(stroke)
+            .corner_radius(radius),
     )
     .clicked()
 }
-fn card() -> egui::Frame {
+fn card(ui: &egui::Ui) -> egui::Frame {
+    let v = ui.visuals();
     egui::Frame::new()
-        .fill(PANEL)
-        .inner_margin(22)
-        .corner_radius(16.)
+        .fill(v.panel_fill)
+        .stroke(v.window_stroke)
+        .inner_margin(24)
+        .corner_radius(v.window_corner_radius)
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -337,6 +370,7 @@ impl eframe::App for Desktop {
         }
         while let Ok(event) = self.rx.try_recv() {
             match event {
+                Event::Update(s) => self.release = s,
                 Event::Quit => {
                     self.quitting = true;
                     ctx.send_viewport_cmd(V::Close);
@@ -356,6 +390,9 @@ impl eframe::App for Desktop {
                 Event::Direct(g, v) => self.direct.receive(g, v),
                 Event::Progress(s) => self.notice = s,
                 Event::Response(op, res) => {
+                    if res.is_err() {
+                        self.import_after_list = false;
+                    }
                     if op == "list"
                         && self.account.is_empty()
                         && res.as_ref().is_err_and(|e| {
@@ -381,32 +418,41 @@ impl eframe::App for Desktop {
             }
         }
         ctx.request_repaint_after(Duration::from_millis(if self.busy { 160 } else { 900 }));
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(NAVY).inner_margin(32)).show(ctx,|ui|{
-    ui.horizontal(|ui|{
-      let (rect,_)=ui.allocate_exact_size(egui::vec2(38.,38.),egui::Sense::hover());
-      for (y,color) in [(25.,C::from_rgb(85,104,224)),(18.,SKY),(11.,C::from_rgb(70,226,194))]{
-       let points=[(1.,y),(19.,y-9.),(37.,y),(19.,y+9.)].map(|(x,y)|rect.min+egui::vec2(x,y));
-       ui.painter().add(egui::Shape::convex_polygon(points.to_vec(),color,egui::Stroke::NONE));
-      }
-      ui.label(R::new("CloudDrop").size(23.).strong().color(C::WHITE));
-      ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-       if !self.busy && !self.account.is_empty() && button(ui,"Déconnexion",false){self.request("logout",json!({}));}
-       ui.label(R::new(&self.account).color(MUTED));
-      });
-    });
-    ui.add_space(20.);ui.separator();ui.add_space(15.);
-    ui.add_enabled_ui(!self.busy,|ui|{
-     if self.account.is_empty(){
-       ui.add_space(36.);
-       ui.vertical_centered(|ui|{
-        ui.set_max_width(448.);
-        ui.label(R::new("Vos fichiers, sur tous vos PC").size(28.).strong().color(C::WHITE));
-        ui.add_space(15.);
-        card().show(ui,|ui|{
-         ui.set_width(390.);
-         ui.label(R::new("Connectez votre compte").size(21.).strong());
-         ui.label(R::new("Votre navigateur habituel s’ouvre pour vous identifier ou créer un compte.").color(MUTED));
-         if self.login.is_none() && button(ui,"Continuer avec CloudDrop",true){
+        let connected = !self.account.is_empty();
+        theme::setup(
+            ctx,
+            if connected {
+                &self.appearance
+            } else {
+                "liquid"
+            },
+            !self.profile.light,
+        );
+        if connected {
+            self.sidebar(ctx);
+        }
+        egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(32)).show(ctx,|ui|{
+        let accent=theme::primary(ui);let muted=theme::muted(ui);
+        ui.add_enabled_ui(!self.busy,|ui|{
+        if !connected{
+          ui.horizontal(|ui|{
+            theme::brand(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                if ui.button(if self.profile.light{"\u{f496}  Sombre"}else{"\u{f5a2}  Clair"}).clicked(){self.profile.light=!self.profile.light;let _=Desktop::save(self);}
+            });
+          });
+          ui.add_space(((ui.available_height()-425.)*0.42).max(5.));
+          ui.vertical_centered(|ui|{
+             ui.label(theme::title("Vos fichiers, sur tous vos PC",34.));
+             ui.label(R::new("Partagez vos fichiers et synchronisez vos dossiers en toute simplicité.").size(17.).color(muted));
+             ui.add_space(21.);
+             card(ui).show(ui,|ui|{
+                ui.set_width(410.);
+                ui.label(R::new("\u{f299}").size(49.).color(accent));
+                ui.label(theme::title("Connexion à CloudDrop",23.));
+                ui.label(R::new("Utilisez votre compte ou créez-en un dans votre navigateur habituel.").size(16.).color(muted));
+                ui.add_space(8.);
+         if self.login.is_none() && button(ui,"Continuer avec CloudDrop    \u{f1c5}",true){
             let client=self.client.clone();let tx=self.tx.clone();let context=ctx.clone();
             self.notice.clear();self.reconnect=None;
             self.login=Some(self.rt.spawn(async move{
@@ -420,24 +466,30 @@ impl eframe::App for Desktop {
          }
          if self.profile.secret.starts_with("win_")&&self.login.is_none()&&button(ui,"Réessayer ma session",false){self.request("list",json!({}));}
         });
+        ui.add_space(12.);
+        ui.label(R::new(format!("\u{f65e}    CloudDrop pour Windows    •    {}",self.release)).size(13.).color(muted));
        });
      } else {
-       self.navigation(ui);
+       if (1..=3).contains(&self.cloud.tab){
+           let title=["","Mes fichiers","Partages","Mon compte"][self.cloud.tab];
+           ui.label(theme::title(title,31.));ui.add_space(8.);
+           card(ui).show(ui,|ui|{ui.set_width(ui.available_width());self.cloud_ui(ui);});return;
+       }
        if self.cloud.tab==4 {self.direct_ui(ui);return;}
-       if self.cloud.tab!=0 {self.cloud_ui(ui);return;}
-       ui.label(R::new("Synchronisation").size(30.).strong().color(C::WHITE));
-       ui.label(R::new(&self.status).color(SKY));
+
+       ui.label(theme::title("Synchronisation",31.));
+       ui.label(R::new(&self.status).color(accent));
        ui.add_space(12.);
        ui.horizontal(|ui|{
-        if button(ui,"+  Ajouter un dossier",true){self.pick(0);}
-        if button(ui,"Actualiser",false){self.request("list",json!({}));}
+        if button(ui,"\u{f64d}  Ajouter un dossier",true){self.pick(0);}
+        if button(ui,"\u{f116}  Actualiser",false){self.request("list",json!({}));}
         if button(ui,if self.profile.paused{"Reprendre"}else{"Pause"},false){
          self.profile.paused=!self.profile.paused;if let Err(e)=self.start(){self.notice=e.to_string();}
         }
        });
        ui.add_space(12.);
        if let Some((id,path))=self.choice.clone(){
-        card().show(ui,|ui|{
+        card(ui).show(ui,|ui|{
          ui.strong(path.display().to_string());
          ui.label("Les changements et suppressions seront synchronisés dans les deux sens.");
          ui.horizontal(|ui|{
@@ -446,15 +498,23 @@ impl eframe::App for Desktop {
          });
         });
        }
-       if self.groups.is_empty(){ui.label("Ajoutez un dossier sur ce PC. Sur le deuxième, sélectionnez ce même groupe.");}
+       if self.groups.is_empty() && self.choice.is_none(){
+ card(ui).show(ui,|ui|{
+ ui.set_width(ui.available_width());ui.vertical_centered(|ui|{
+ ui.add_space(28.);ui.label(R::new("\u{f3d3}").size(49.).color(accent));
+ ui.label(theme::title("Votre premier dossier partagé",22.));
+ ui.label(R::new("Ajoutez un dossier ici, puis choisissez-le sur votre deuxième PC.").color(muted));
+ ui.add_space(28.);
+ });});
+}
        egui::ScrollArea::vertical().max_height((ui.available_height()-70.).max(80.)).show(ui,|ui|{
         for g in self.groups.clone(){
          let id=g["id"].as_i64().unwrap();
-         card().show(ui,|ui|{
+         card(ui).show(ui,|ui|{
           ui.set_width(ui.available_width());
           ui.horizontal(|ui|{
            ui.label(R::new(g["name"].as_str().unwrap()).strong().size(19.));
-           ui.label(R::new(format!("{} PC  •  {} en attente",g["pcs"],g["pending"])).color(MUTED));
+           ui.label(R::new(format!("{} PC  •  {} en attente",g["pcs"],g["pending"])).color(muted));
           });
           if let Some(path)=self.profile.folders.get(&id).cloned(){
            ui.label(path.display().to_string());
@@ -471,7 +531,7 @@ impl eframe::App for Desktop {
      }
     });
     if self.busy{ui.spinner();}
-    ui.label(R::new(&self.notice).color(SKY));
+    ui.label(R::new(&self.notice).color(accent));
    });
     }
 }
@@ -489,6 +549,10 @@ pub fn open() -> Result<()> {
         }
         return Ok(());
     }
+    let installed = update::installed();
+    if installed && update::apply(&home).unwrap_or(false) {
+        return Ok(());
+    }
     let profile = if home.join("session.dat").exists() {
         serde_json::from_slice(&protect(std::fs::read(home.join("session.dat"))?, false)?)?
     } else {
@@ -496,6 +560,9 @@ pub fn open() -> Result<()> {
     };
     let (tx, rx) = mpsc::channel();
     let mut app = Desktop {
+        release: format!("Version {}", update::VERSION),
+        appearance: "graphite".into(),
+        import_after_list: false,
         profile,
         home,
         tx,
@@ -523,6 +590,9 @@ pub fn open() -> Result<()> {
         choice: None,
         busy: false,
     };
+    if installed {
+        update::monitor(&app);
+    }
     if app.profile.secret.starts_with("win_") {
         app.request("list", json!({}));
     }
@@ -530,19 +600,14 @@ pub fn open() -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_icon(windows::icon())
             .with_inner_size([1080., 730.])
-            .with_min_inner_size([720., 540.]),
+            .with_min_inner_size([875., 610.]),
         ..Default::default()
     };
     eframe::run_native(
         "CloudDrop",
         opts,
         Box::new(move |cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
-            cc.egui_ctx.style_mut(|s| {
-                s.spacing.item_spacing = egui::vec2(10., 10.);
-                s.spacing.button_padding = egui::vec2(16., 8.);
-                s.override_font_id = Some(egui::FontId::proportional(16.));
-            });
+            theme::fonts(&cc.egui_ctx);
             app.watcher = Some(windows::init(cc, &app.home)?);
             match windows::tray(cc.egui_ctx.clone(), app.tx.clone()) {
                 Ok(tray) => app.tray = Some(tray),

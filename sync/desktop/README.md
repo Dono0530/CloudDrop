@@ -1,6 +1,6 @@
 # CloudDrop pour Windows
 
-Depuis sync, exécuter `cargo build --locked --release -p agent --features native` avec la chaîne Rust Windows et son éditeur de liens. Copier target/release/agent.exe sous le nom CloudDrop.exe dans un emplacement stable. Le binaire contient la fenêtre egui, l’agent Rust et le client WebRTC.
+Installer CloudDrop-Setup.exe depuis /php/windows.php. Quitter une éventuelle version portable depuis le menu de la zone de notification avant l’installation. Le binaire contient la fenêtre egui, l’agent Rust et le client WebRTC.
 
 ## Connexion et arrière-plan
 
@@ -18,3 +18,12 @@ Déployer php/desktop.php, php/desktop_login.php, includes/DesktopCloud.php et i
 Les transferts directs utilisent les salles PHP et WebRTC. Les pairs voient leurs IP et le client utilise stun:stun.cloudflare.com:3478. Un lien permet quatre demandes pendant 15 minutes. Limite de 256 Mio. L’aperçu local accepte les images jusqu’à 8 Mio et le texte UTF-8 jusqu’à 1 Mio.
 
 Les tests Rust standard s’exécutent avec `cargo test --release -p agent --features native`. Le test ignoré local_webrtc_transfer nécessite un serveur PHP de test sur 127.0.0.1:19835 et une session temporaire de test CLOUDDROP_TEST_SESSION. Ne jamais utiliser de session réelle pour ce test.
+
+## Diffuser une mise à jour Windows
+
+1. Sur le PC de signature, utiliser PowerShell 7, Rust x64 Windows avec windres (GNU) ou rc.exe (MSVC), et Inno Setup 6.7.3. Incrémenter version.txt au format majeur.mineur.correctif. Une version publiée est immuable.
+2. Depuis sync, exécuter `./desktop/package.ps1 -ISCC "chemin/ISCC.exe" -OutputDirectory "chemin/sortie"`. La signature RSA SHA-256 utilise la clé CNG utilisateur non exportable CloudDrop.Windows.Update.v1. Le client contient uniquement la clé publique update-public.der. La perte du profil de signature impose une nouvelle installation manuelle avec la nouvelle clé. Ne pas initialiser une autre clé pour signer une mise à jour existante.
+3. Déposer CloudDrop-Setup.exe sous /mnt/clouddrop_data/windows/CloudDrop-X.Y.Z.exe et windows.json sous windows.json.new avec accès en lecture pour Apache. Vérifier les SHA-256 et renommer le manifeste en windows.json sur le même disque pour activer la version. Vérifier /php/windows.php et /php/windows.php?manifest=1 en HTTPS.
+4. La version installée vérifie au lancement puis toutes les six heures. Un échec entraîne un nouvel essai après 30 minutes. Le client vérifie la signature et la taille, télécharge en arrière-plan et vérifie le SHA-256. Au prochain lancement complet, il vérifie à nouveau le fichier puis démarre l’installation silencieuse. Fermer la fenêtre masque le client. Pour appliquer immédiatement une mise à jour déjà téléchargée, quitter depuis le menu du nuage puis relancer.
+
+La signature du manifeste ne remplace pas Authenticode. Les ressources embarquées utilisent la police Bootstrap Icons du site, convertie de WOFF2 en TTF, sous la licence incluse dans l’installation. icon.ps1 produit les ressources de la barre des tâches depuis le glyphe cloud-fill.

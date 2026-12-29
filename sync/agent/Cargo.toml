@@ -33,5 +33,7 @@ rand = {version="0.8",optional=true}
 webrtc = {version='0.14',optional=true}
 raw-window-handle={version="0.6",optional=true}
 image={version="0.25",default-features=false,features=["jpeg","png","webp","gif"],optional=true}
+ring={version="0.17",optional=true}
+hex={workspace=true,optional=true}
 [features]
-native = ["dep:eframe","dep:rfd","dep:windows-sys","dep:sha2","dep:tray-icon","dep:winreg","dep:webbrowser","dep:rand","dep:webrtc","dep:image","dep:raw-window-handle"]
+native = ["dep:ring","dep:hex","dep:eframe","dep:rfd","dep:windows-sys","dep:sha2","dep:tray-icon","dep:winreg","dep:webbrowser","dep:rand","dep:webrtc","dep:image","dep:raw-window-handle"]

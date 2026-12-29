@@ -19,26 +19,13 @@ pub fn startup(enabled: bool) -> Result<()> {
     Ok(())
 }
 pub fn icon() -> egui::IconData {
-    let mut rgba = vec![];
-    for y in 0i32..64 {
-        for x in 0i32..64 {
-            let mut pixel = [0u8; 4];
-            for (mid, color) in [
-                (43, [95, 116, 237, 255]),
-                (32, [128, 221, 255, 255]),
-                (21, [70, 226, 194, 255]),
-            ] {
-                if (x - 32).abs() + 2 * (y - mid).abs() <= 30 {
-                    pixel = color;
-                }
-            }
-            rgba.extend(pixel);
-        }
-    }
+    let image = image::load_from_memory(include_bytes!("../../../desktop/cloud.png"))
+        .unwrap()
+        .to_rgba8();
     egui::IconData {
-        rgba,
         width: 64,
         height: 64,
+        rgba: image.into_raw(),
     }
 }
 use std::sync::atomic::{AtomicIsize, Ordering};

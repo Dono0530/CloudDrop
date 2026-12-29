@@ -90,7 +90,7 @@ if ($op === 'verify') {
 }
 $secret=$input['secret']??'';
 if (!is_string($secret)||!preg_match('/^(?:win_)?[a-f0-9]{64}$/D',$secret)) reply([],401);
-$d=$db->fetchOne('SELECT d.id,d.user_id,u.pseudo,d.session_version FROM sync_devices d JOIN users u ON u.id=d.user_id
+$d=$db->fetchOne('SELECT d.id,d.user_id,u.pseudo,u.ui_style,d.session_version FROM sync_devices d JOIN users u ON u.id=d.user_id
     WHERE d.token_hash=? AND d.session_version=u.session_version AND '.$verified,
     [hash('sha256','cds_'.hash('sha256',$secret))]);
 if (!$d || SiteControl::isUserBanned((int)$d['user_id'])) reply([],401);
@@ -126,7 +126,7 @@ if ($op!=='list') {
     if (!str_starts_with($secret,'win_')) reply([],403);
     require __DIR__.'/../includes/DesktopCloud.php';
 }
-reply(['account'=>$d['pseudo'],'device'=>$device,'groups'=>$db->fetchAll(
+reply(['style'=>$d['ui_style'],'account'=>$d['pseudo'],'device'=>$device,'groups'=>$db->fetchAll(
     'SELECT g.id,g.name,EXISTS(SELECT 1 FROM sync_members m WHERE m.device_id=? AND m.group_id=g.id) AS linked,(SELECT COUNT(*) FROM sync_members m WHERE m.group_id=g.id) AS pcs,
     (SELECT COUNT(*) FROM pending_sync p WHERE p.group_id=g.id AND p.device_id=?) AS pending
     FROM sync_groups g WHERE g.user_id=? AND g.file_name IS NULL ORDER BY g.name',[$device,$device,$uid])]);

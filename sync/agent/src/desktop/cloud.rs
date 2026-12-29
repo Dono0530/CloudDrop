@@ -87,7 +87,15 @@ impl Desktop {
         self.cloud.action.clear();
         self.cloud.password.clear();
         match op {
-            "cloud" | "shares" | "account" => self.cloud.data = v,
+            "cloud" | "shares" | "account" => {
+                if op == "account" {
+                    self.appearance = text(&v["profile"], "ui_style").to_owned();
+                }
+                self.cloud.data = v;
+                if op == "cloud" && std::mem::take(&mut self.import_after_list) {
+                    self.upload();
+                }
+            }
             "logs" => self.cloud.logs = v,
             "preview" => {
                 self.notice.clear();
@@ -111,27 +119,51 @@ impl Desktop {
         }
     }
     pub(super) fn navigation(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            for (i, name) in [
-                "Synchronisation",
-                "Fichiers",
-                "Partages",
-                "Compte",
-                "Transfert direct",
-            ]
-            .iter()
-            .enumerate()
+        for (i, name) in [
+            (1, "\u{f3d8}    Mes fichiers"),
+            (2, "\u{f470}    Partages"),
+            (4, "\u{f1d6}    Transfert direct"),
+            (0, "\u{f130}    Synchronisation"),
+            (3, "\u{f4d7}    Mon compte"),
+        ] {
+            let active = self.cloud.tab == i;
+            let color = theme::primary(ui);
+            let label = R::new(name).size(15.).color(if active {
+                color
+            } else {
+                ui.visuals().text_color()
+            });
+            if ui
+                .add(
+                    egui::Button::new(label)
+                        .wrap_mode(egui::TextWrapMode::Extend)
+                        .min_size(egui::vec2(188., 44.))
+                        .fill(if active {
+                            color.gamma_multiply(0.14)
+                        } else {
+                            C::TRANSPARENT
+                        })
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(11.),
+                )
+                .clicked()
             {
-                if button(ui, name, self.cloud.tab == i) {
-                    self.cloud = Cloud {
-                        tab: i,
-                        ..Default::default()
-                    };
-                    self.refresh();
-                }
+                self.cloud = Cloud {
+                    tab: i,
+                    ..Default::default()
+                };
+                self.refresh();
             }
-        });
-        ui.add_space(8.);
+        }
+        ui.separator();
+        if button(ui, "\u{f297}  Importer", true) {
+            self.cloud = Cloud {
+                tab: 1,
+                ..Default::default()
+            };
+            self.import_after_list = true;
+            self.refresh();
+        }
     }
     fn action(&mut self, op: &str, id: i64, name: &str) {
         self.cloud.action = op.into();
@@ -278,7 +310,7 @@ impl Desktop {
             .max_height((ui.available_height() - 76.).max(120.))
             .show(ui, |ui| {
                 if !self.cloud.action.is_empty() {
-                    card().show(ui, |ui| self.dialog(ui));
+                    card(ui).show(ui, |ui| self.dialog(ui));
                     return;
                 }
                 if let Some(texture) = self.cloud.picture.clone() {
@@ -332,7 +364,7 @@ impl Desktop {
                     n => size(n),
                 }
             ))
-            .color(MUTED),
+            .color(theme::muted(ui)),
         );
         ui.horizontal_wrapped(|ui| {
             if button(ui, "Importer", true) {
@@ -407,7 +439,7 @@ impl Desktop {
                     text(f, "uploader_name"),
                     text(f, "uploaded_at")
                 ))
-                .color(MUTED),
+                .color(theme::muted(ui)),
             );
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Télécharger").clicked() {
@@ -584,7 +616,7 @@ impl Desktop {
             }
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label("Apparence du site");
+            ui.label("Apparence de CloudDrop");
             for name in ["liquid", "graphite", "minimal"] {
                 if ui
                     .selectable_label(self.cloud.data["profile"]["ui_style"] == name, name)

@@ -1,0 +1,47 @@
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Drawing
+$font=[Drawing.Text.PrivateFontCollection]::new()
+$font.AddFontFile("$PSScriptRoot\icons.ttf")
+$glyph=[Drawing.Drawing2D.GraphicsPath]::new()
+$glyph.AddString([string][char]0xf29e,$font.Families[0],0,300,[Drawing.PointF]::Empty,[Drawing.StringFormat]::GenericTypographic)
+$b=$glyph.GetBounds()
+$map=[Drawing.Drawing2D.Matrix]::new()
+$map.Translate(128,128)
+$map.Scale((180/$b.Width),(180/$b.Width))
+$map.Translate(-($b.X+$b.Width/2),-($b.Y+$b.Height/2))
+$glyph.Transform($map)
+$tile=[Drawing.Drawing2D.GraphicsPath]::new()
+$tile.AddArc(4,4,108,108,180,90)
+$tile.AddArc(144,4,108,108,270,90)
+$tile.AddArc(144,144,108,108,0,90)
+$tile.AddArc(4,144,108,108,90,90)
+$tile.CloseFigure()
+$brush=[Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.Point]::new(0,0),[Drawing.Point]::new(210,240),[Drawing.ColorTranslator]::FromHtml('#168edb'),[Drawing.ColorTranslator]::FromHtml('#5145cd'))
+$sizes=16,20,24,32,40,48,64,128,256
+$stream=[IO.BinaryWriter]::new([IO.File]::Create("$PSScriptRoot\CloudDrop.ico"))
+$stream.Write([int32]65536)
+$stream.Write([uint16]$sizes.Count)
+$offset=6+16*$sizes.Count
+$payload=[IO.MemoryStream]::new()
+foreach($n in $sizes){
+ $img=[Drawing.Bitmap]::new($n,$n)
+ $g=[Drawing.Graphics]::FromImage($img)
+ $g.SmoothingMode='AntiAlias'
+ $g.ScaleTransform(($n/256),($n/256))
+ $g.FillPath($brush,$tile)
+ $g.FillPath([Drawing.Brushes]::White,$glyph)
+ $g.Dispose()
+ $buf=[IO.MemoryStream]::new()
+ $img.Save($buf,[Drawing.Imaging.ImageFormat]::Png)
+ if($n -eq 64){[IO.File]::WriteAllBytes("$PSScriptRoot\cloud.png",$buf.ToArray())}
+ $stream.Write([int32](($n%256)*257))
+ $stream.Write([uint16]1)
+ $stream.Write([uint16]32)
+ $stream.Write([int32]$buf.Length)
+ $stream.Write([int32]$offset)
+ $offset+=$buf.Length
+ $buf.WriteTo($payload)
+ $img.Dispose()
+}
+$stream.Write($payload.ToArray())
+$stream.Dispose()

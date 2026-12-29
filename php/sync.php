@@ -55,7 +55,12 @@ $choices = static function (array $selected = []) use ($available): void { ?>
             <h1>Synchronisation</h1>
             <p>Les PC hors ligne récupèrent leurs modifications à la prochaine connexion.</p>
         </div>
-        <a class="btn-modern btn-outline-modern" href="/synchronisation"><i class="bi bi-arrow-clockwise"></i> Actualiser</a>
+        <div class="d-flex gap-2 flex-wrap">
+            <a class="btn-modern btn-primary-modern" href="/php/windows.php" download="CloudDrop-Setup.exe">
+                <i class="bi bi-windows" aria-hidden="true"></i> Télécharger pour Windows
+            </a>
+            <a class="btn-modern btn-outline-modern" href="/synchronisation"><i class="bi bi-arrow-clockwise"></i> Actualiser</a>
+        </div>
     </div>
     <?php if ($error): ?><p role="alert" class="alert alert-danger"><?= Ui::escape($error) ?></p><?php endif ?>
     <?php if ($secret): ?>

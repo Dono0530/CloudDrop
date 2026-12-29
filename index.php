@@ -66,6 +66,12 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                     </a>
                 </div>
             <?php endif; ?>
+            <div class="mt-4 d-flex flex-column align-items-center gap-2">
+                <a class="btn-modern btn-outline-modern" href="/php/windows.php" download="CloudDrop-Setup.exe">
+                    <i class="bi bi-windows" aria-hidden="true"></i> Télécharger CloudDrop pour Windows
+                </a>
+                <small class="text-muted">Windows 10 et 11 · 64 bits · Synchronisation en arrière-plan</small>
+            </div>
         </div>
     </div>
 
