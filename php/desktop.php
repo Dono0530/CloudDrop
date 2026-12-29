@@ -93,7 +93,14 @@ if (!is_string($secret)||!preg_match('/^(?:win_)?[a-f0-9]{64}$/D',$secret)) repl
 $d=$db->fetchOne('SELECT d.id,d.user_id,u.pseudo,u.ui_style,d.session_version FROM sync_devices d JOIN users u ON u.id=d.user_id
     WHERE d.token_hash=? AND d.session_version=u.session_version AND '.$verified,
     [hash('sha256','cds_'.hash('sha256',$secret))]);
-if (!$d || SiteControl::isUserBanned((int)$d['user_id'])) reply([],401);
+if (!$d) {
+    $known=$db->fetchOne('SELECT d.id FROM sync_devices d JOIN users u ON d.user_id=u.id
+        WHERE d.token_hash=? AND d.session_version=u.session_version',
+        [hash('sha256','cds_'.hash('sha256',$secret))]);
+    if ($known) reply(['error'=>'Vérification du compte requise.'],403);
+    reply(['code'=>'device_revoked'],401);
+}
+if (SiteControl::isUserBanned((int)$d['user_id'])) reply([],403);
 $uid=(int)$d['user_id'];
 $device=(int)$d['id'];
 if ($op==='logout') {

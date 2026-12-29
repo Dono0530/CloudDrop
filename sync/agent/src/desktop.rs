@@ -62,6 +62,19 @@ fn protect(mut bytes: Vec<u8>, encode: bool) -> Result<Vec<u8>> {
         Ok(v)
     }
 }
+#[derive(Debug)]
+struct Revoked;
+impl std::fmt::Display for Revoked {
+ fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str("Accès de cet appareil révoqué. Reconnectez-vous.")}
+}
+impl std::error::Error for Revoked {}
+fn revoked(status:u16,data:&Value)->bool{status==401 && data["code"]=="device_revoked"}
+#[test]
+fn only_explicit_revocation_ends_session(){
+ assert!(!revoked(401,&json!({})));
+ assert!(!revoked(403,&json!({"code":"device_revoked"})));
+ assert!(revoked(401,&json!({"code":"device_revoked"})));
+}
 enum Event {
     Update(String),
     Picture(egui::ColorImage),
@@ -193,12 +206,20 @@ impl Desktop {
         let op = op.to_owned();
         self.rt.spawn(async move {
             let result = async {
-                let r = req
+                let retry=req.try_clone();
+                let mut r = req
                     .send()
                     .await
                     .map_err(|_| anyhow::anyhow!("Serveur inaccessible. Vérifiez la connexion."))?;
+                if r.status().as_u16()==401 {
+                    if let Some(retry)=retry{
+                        tokio::time::sleep(Duration::from_millis(750)).await;
+                        r=retry.send().await?;
+                    }
+                }
+                let status=r.status().as_u16();
                 let msg = match r.status().as_u16() {
-                    401 => "Code incorrect ou session expirée.",
+                    401 => "Session à vérifier. Nouvelle tentative automatique.",
                     409 => "Ce dossier existe déjà. Choisissez-le dans la liste.",
                     429 => "Trop de demandes. Réessayez plus tard.",
                     403 => "Accès refusé.",
@@ -206,6 +227,7 @@ impl Desktop {
                 };
                 if !r.status().is_success() {
                     let data = r.json::<Value>().await.unwrap_or_default();
+                    if revoked(status,&data){return Err(Revoked.into());}
                     anyhow::bail!("{}", data["error"].as_str().unwrap_or(msg));
                 }
                 Ok(r.json::<Value>().await?)
@@ -397,13 +419,10 @@ impl eframe::App for Desktop {
                     if res.is_err() {
                         self.import_after_list = false;
                     }
-                    if op == "list"
-                        && self.account.is_empty()
-                        && res.as_ref().is_err_and(|e| {
-                            !e.to_string().contains("expirée") && !e.to_string().contains("refusé")
-                        })
-                    {
-                        self.reconnect = Some(std::time::Instant::now() + Duration::from_secs(30));
+                    if res.as_ref().is_err_and(|e|e.is::<Revoked>()){
+                        self.receive("logout".into(),Value::Null).unwrap_or_else(|_|self.stop());
+                    } else if op=="list" && res.is_err() && self.account.is_empty(){
+                        self.reconnect=Some(std::time::Instant::now()+Duration::from_secs(30));
                     }
                     if op == "exchange" {
                         self.login = None;
@@ -456,7 +475,8 @@ impl eframe::App for Desktop {
                 ui.label(theme::title("Connexion à CloudDrop",23.));
                 ui.label(R::new("Utilisez votre compte ou créez-en un dans votre navigateur habituel.").size(16.).color(muted));
                 ui.add_space(8.);
-         if self.login.is_none() && button(ui,"Continuer avec CloudDrop    \u{f1c5}",true){
+         if self.reconnect.is_some(){ui.label("Reconnexion en cours…");}
+         if self.login.is_none() && self.reconnect.is_none() && button(ui,"Continuer avec CloudDrop    \u{f1c5}",true){
             let client=self.client.clone();let tx=self.tx.clone();let context=ctx.clone();
             self.notice.clear();self.reconnect=None;
             self.login=Some(self.rt.spawn(async move{
@@ -468,6 +488,7 @@ impl eframe::App for Desktop {
             ui.spinner();ui.label("En attente de votre autorisation…");
             if theme::action(ui,"Annuler").clicked(){if let Some(task)=self.login.take(){task.abort();}}
          }
+         if self.reconnect.is_some() && ui.button("Changer de compte").clicked(){self.reconnect=None;}
          if self.profile.secret.starts_with("win_")&&self.login.is_none()&&button(ui,"Réessayer ma session",false){self.request("list",json!({}));}
         });
         ui.add_space(12.);
