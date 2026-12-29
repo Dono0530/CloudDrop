@@ -47,6 +47,8 @@ pub async fn commit(
             // The previous response may have been lost. Only this device's own pending task is redundant.
             sqlx::query("DELETE FROM pending_sync WHERE device_id=? AND entry_id=? AND group_id=? AND revision=?")
                 .bind(d.id).bind(old.id).bind(g).bind(old.revision).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM pending_guest WHERE device_id=? AND entry_id=? AND group_id=? AND revision=?")
+                .bind(d.id).bind(old.id).bind(g).bind(old.revision).execute(&mut *tx).await?;
             tx.commit().await?;
             return Ok((StatusCode::OK, Json(old.clone())));
         }
@@ -104,6 +106,21 @@ pub async fn commit(
     .bind(d.id)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("DELETE FROM pending_guest WHERE group_id=? AND entry_id=?")
+        .bind(g)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO pending_guest(group_id,device_id,entry_id,revision)
+        SELECT group_id,device_id,?,? FROM sync_guests WHERE group_id=? AND device_id<>?",
+    )
+    .bind(id)
+    .bind(revision)
+    .bind(g)
+    .bind(d.id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok((
         StatusCode::OK,
@@ -125,11 +142,12 @@ pub async fn pending(
     member(&mut db, d, g, false).await?;
     let rows = sqlx::query_as::<_, Stored>(
         "SELECT e.id,e.relative_path,e.revision,e.manifest
-        FROM pending_sync p JOIN sync_entries e ON e.id=p.entry_id AND e.group_id=p.group_id
-        WHERE p.group_id=? AND p.device_id=? ORDER BY p.queued_at,p.entry_id LIMIT 8",
+        FROM (SELECT * FROM pending_sync WHERE group_id=? AND device_id=?
+        UNION ALL SELECT * FROM pending_guest WHERE group_id=? AND device_id=?) p JOIN sync_entries e ON e.id=p.entry_id AND e.group_id=p.group_id
+        ORDER BY p.queued_at,p.entry_id LIMIT 8",
     )
     .bind(g)
-    .bind(d.id)
+    .bind(d.id).bind(g).bind(d.id)
     .fetch_all(&mut *db)
     .await?;
     Ok(Json(rows.into_iter().map(decode).collect::<Result<_>>()?))
@@ -145,6 +163,15 @@ pub async fn ack(
     member(&mut db, d, g, false).await?;
     sqlx::query(
         "DELETE FROM pending_sync WHERE group_id=? AND device_id=? AND entry_id=? AND revision=?",
+    )
+    .bind(g)
+    .bind(d.id)
+    .bind(ack.id)
+    .bind(ack.revision)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        "DELETE FROM pending_guest WHERE group_id=? AND device_id=? AND entry_id=? AND revision=?",
     )
     .bind(g)
     .bind(d.id)

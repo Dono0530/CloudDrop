@@ -63,7 +63,11 @@ pub async fn upload(
     if !valid_hash(&hash) {
         return Err(INVALID);
     }
-    member(&mut *app.db.acquire().await?, d, g, false).await?;
+    member(&mut *app.db.acquire().await?, d, g, true).await?;
+    let owner: i32 = sqlx::query_scalar("SELECT user_id FROM sync_groups WHERE id=?")
+        .bind(g)
+        .fetch_one(&app.db)
+        .await?;
     let cipher = app.cipher.clone();
     let aad = format!("{g}/{hash}");
     let expected = hash.clone();
@@ -91,7 +95,7 @@ pub async fn upload(
     let mut tx = app.db.begin().await?;
     // Serialize the per-account staging budget across groups.
     sqlx::query("SELECT id FROM sync_groups WHERE user_id=? ORDER BY id LIMIT 1 FOR UPDATE")
-        .bind(d.user)
+        .bind(owner)
         .fetch_one(&mut *tx)
         .await?;
     member(&mut tx, d, g, true).await?;
@@ -108,7 +112,7 @@ pub async fn upload(
             "SELECT CAST(COALESCE(SUM(GREATEST(b.size_bytes,4096)),0) AS SIGNED)
             FROM sync_groups g JOIN sync_blocks b ON b.group_id=g.id WHERE g.user_id=?",
         )
-        .bind(d.user)
+        .bind(owner)
         .fetch_one(&mut *tx)
         .await?;
         if used.saturating_add(i64::from(size.max(4096))) > app.quota {

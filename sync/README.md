@@ -1,6 +1,6 @@
 # CloudDrop Sync
 
-CloudDrop Sync garde une copie locale d’un dossier ou d’un fichier sur plusieurs PC. Les PC n’ont pas besoin d’être en ligne au même moment. La configuration se fait sur le site. L’agent est un exécutable Rust avec une interface en ligne de commande.
+CloudDrop Sync garde une copie locale d’un dossier ou d’un fichier sur plusieurs PC. Les PC n’ont pas besoin d’être en ligne au même moment. La version Windows propose une [interface graphique](desktop/README.md). La procédure ci-dessous concerne le client en ligne de commande.
 
 - [Architecture, flux et règles de conflit](ARCHITECTURE.md)
 - [Migration MySQL](../config/migrations/20261229_sync.sql)
@@ -28,7 +28,7 @@ Chaque dossier complet a une racine dédiée. Plusieurs groupes limités à des 
 
 ## Vérification en développement
 
-Depuis `sync/`, exécuter `cargo test --locked --workspace` et `cargo build --locked --workspace`. Les tests d’intégration nécessitent une base jetable sur 127.0.0.1 dont le nom se termine par `_test`, le schéma principal et la migration. Définir `DATABASE_URL` vers cette base et utiliser une clé temporaire distincte de 32 octets en hexadécimal via `SYNC_KEY_FILE`. Démarrer `target/debug/serveur` avec `SYNC_REQUIRE_EMAIL=1`. Les tests créent des comptes aléatoires puis les suppriment. Le compte SQL de test doit pouvoir gérer ces données.
+Depuis `sync/`, exécuter `cargo test --locked --workspace` et `cargo build --locked --workspace`. Les tests d’intégration nécessitent une base jetable sur 127.0.0.1 dont le nom se termine par `_test`, le schéma principal et les migrations 20261229_sync.sql et 20261230_sync_guests.sql. Définir `DATABASE_URL` vers cette base et utiliser une clé temporaire distincte de 32 octets en hexadécimal via `SYNC_KEY_FILE`. Démarrer `target/debug/serveur` avec `SYNC_REQUIRE_EMAIL=1`. Les tests créent des comptes aléatoires puis les suppriment. Le compte SQL de test doit pouvoir gérer ces données.
 
 Dans le même environnement, avec Python 3, les paquets `blake3` et `zstandard`, le client MariaDB et PHP avec PDO MySQL, lancer les commandes suivantes. Définir `SYNC_AGENT` au chemin absolu de l’agent et `MARIADB` au chemin du client SQL si nécessaire. Pour un port personnalisé, utiliser le même numéro dans `SYNC_LISTEN` et `SYNC_TEST_PORT`.
 

@@ -75,6 +75,23 @@ try {
     check(count($owner->groups()[0]['members'])===1);
     $owner->change(['action'=>'delete','id'=>$group]);
     check(!$owner->groups());
+    require_once __DIR__.'/../../includes/SyncInvitations.php';
+    $owner->change(['action'=>'group','name'=>'Équipe','devices'=>[$a]]);
+    $id=$owner->groups()[0]['id'];
+    $sender=new SyncInvitations($db,$ids[0]);
+    $recipient=new SyncInvitations($db,$ids[1]);
+    $target=$db->fetchOne('SELECT pseudo FROM users WHERE id=?',[$ids[1]])['pseudo'];
+    $invite=['operation'=>'invite','id'=>$id,'target'=>$target];
+    $attach=['operation'=>'attach','id'=>$id,'device'=>$stranger];
+    $sender->change($invite);
+    $recipient->change(['operation'=>'decline','id'=>$id]);
+    try { $recipient->change($attach); check(false); } catch (InvalidArgumentException $expected) {}
+    $sender->change($invite);
+    $recipient->change(['operation'=>'accept','id'=>$id]);
+    $recipient->change($attach);
+    check($sender->visible()[0]['status']==='accepted');
+    $sender->change(['operation'=>'revoke','id'=>$id,'guest_id'=>$ids[1]]);
+    check(!$recipient->visible());
     echo "Web sync OK\n";
 } finally {
     foreach ($ids as $uid) $db->execute('DELETE FROM users WHERE id=?',[$uid]);

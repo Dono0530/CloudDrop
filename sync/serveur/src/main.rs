@@ -106,20 +106,39 @@ async fn member(
     g: i64,
     lock: bool,
 ) -> Result<Option<String>> {
-    let sql = "SELECT g.file_name FROM sync_groups g JOIN sync_members m ON m.group_id=g.id
-        WHERE g.id=? AND g.user_id=? AND m.device_id=?";
     let query = if lock {
-        format!("{sql} FOR UPDATE")
+        "SELECT user_id,file_name FROM sync_groups WHERE id=? FOR UPDATE"
     } else {
-        sql.to_owned()
+        "SELECT user_id,file_name FROM sync_groups WHERE id=?"
     };
-    sqlx::query_scalar(&query)
+    let (owner, file): (i32, Option<String>) = sqlx::query_as(query)
+        .bind(g)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    if owner == d.user {
+        sqlx::query("SELECT 1 FROM sync_members WHERE group_id=? AND device_id=?")
+            .bind(g)
+            .bind(d.id)
+            .fetch_optional(db)
+            .await?
+            .ok_or(DENIED)?;
+    } else {
+        let permission: String = sqlx::query_scalar(
+            "SELECT i.permission FROM sync_guests m JOIN sync_invitations i USING(group_id,user_id)
+            WHERE m.group_id=? AND m.user_id=? AND m.device_id=? AND i.status='accepted'",
+        )
         .bind(g)
         .bind(d.user)
         .bind(d.id)
         .fetch_optional(db)
         .await?
-        .ok_or(DENIED)
+        .ok_or(DENIED)?;
+        if lock && permission != "write" {
+            return Err(DENIED);
+        }
+    }
+    Ok(file)
 }
 
 async fn groups(
@@ -133,17 +152,21 @@ async fn groups(
     .bind(d.id)
     .execute(&app.db)
     .await?;
-    let rows: Vec<(i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT g.id,g.name,g.file_name FROM sync_groups g JOIN sync_members m ON m.group_id=g.id
-         WHERE m.device_id=? AND g.user_id=? ORDER BY g.id",
+    let rows: Vec<(i64, String, Option<String>,i32)> = sqlx::query_as(
+        "SELECT g.id,g.name,g.file_name,0 FROM sync_groups g JOIN sync_members m ON m.group_id=g.id
+         WHERE m.device_id=? AND g.user_id=?
+         UNION ALL SELECT g.id,g.name,g.file_name,IF(i.permission='read',1,0) FROM sync_groups g
+         JOIN sync_guests m ON m.group_id=g.id JOIN sync_invitations i ON i.group_id=g.id AND i.user_id=m.user_id
+         WHERE m.device_id=? AND i.status='accepted' ORDER BY id",
     )
     .bind(d.id)
-    .bind(d.user)
+    .bind(d.user).bind(d.id)
     .fetch_all(&app.db)
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, name, file_name)| Group {
+            .map(|(id, name, file_name, ro)| Group {
+                read_only: ro != 0,
                 id,
                 name,
                 file_name,
@@ -162,6 +185,16 @@ async fn status(
     member(&mut db, d, g, false).await?;
     sqlx::query(
         "UPDATE sync_members SET last_error=?,last_sync=IF(?,UTC_TIMESTAMP(),last_sync)
+        WHERE group_id=? AND device_id=?",
+    )
+    .bind((!status.ok).then_some("Échec du cycle local"))
+    .bind(status.ok)
+    .bind(g)
+    .bind(d.id)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        "UPDATE sync_guests SET last_error=?,last_sync=IF(?,UTC_TIMESTAMP(),last_sync)
         WHERE group_id=? AND device_id=?",
     )
     .bind((!status.ok).then_some("Échec du cycle local"))

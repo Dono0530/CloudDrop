@@ -134,7 +134,11 @@ async fn reconcile(
     }
     for name in names {
         if let Err(e) = folder
-            .local(&name, changes.contains(&folder.root.join(&name)))
+            .local(
+                &name,
+                changes.contains(&folder.root.join(&name)),
+                group.read_only,
+            )
             .await
         {
             eprintln!("Envoi {name} : {e:#}");

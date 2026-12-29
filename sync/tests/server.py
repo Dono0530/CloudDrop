@@ -98,6 +98,29 @@ class SyncApi(unittest.TestCase):
         finally:
             client.close()
 
+    def test_guest_rights(self):
+        key = self.other
+        group = self.group
+        guest = f"(SELECT user_id FROM sync_devices WHERE token_hash='{digest(key)}')"
+        sql(f"INSERT INTO sync_invitations VALUES ({group},{guest},'read','accepted');"
+            f"INSERT INTO sync_guests(group_id,user_id,device_id) SELECT {group},user_id,id FROM sync_devices WHERE token_hash='{digest(key)}';")
+        self.assertTrue(self.request(key, "GET", "")[0]["read_only"])
+        content = b"demo"
+        block = blake3.blake3(content).hexdigest()
+        payload = zstandard.ZstdCompressor().compress(content)
+        change = {"path":"test.txt","base":0,"manifest":{"size":4,"blocks":[block],"deleted":False}}
+        self.request(key,"PUT","blocks/"+block,payload,expect=(403,))
+        self.request(self.a,"PUT","blocks/"+block,payload,expect=(200,201,204))
+        self.request(key,"POST","commit",change,expect=(403,))
+        entry = self.request(self.a,"POST","commit",change)
+        self.assertEqual(self.request(key,"GET","pending"),[entry])
+        sql(f"UPDATE sync_invitations SET permission='write' WHERE group_id={group}")
+        self.request(key,"POST","commit",dict(change,path="guest.txt"))
+        sql(f"DELETE FROM sync_invitations WHERE group_id={group}")
+        self.request(key,"GET","pending",expect=(403,))
+        self.request(key,"GET","blocks/"+block,expect=(403,))
+        self.assertEqual(self.request(key,"GET",""),[])
+
     def test_delivery(self):
         a, b, outsider = self.a, self.b, self.other
         self.request(None, "GET", "", expect=(401,))

@@ -51,7 +51,7 @@ impl Folder {
         Ok(())
     }
 
-    pub async fn local(&self, name: &str, force: bool) -> Result<()> {
+    pub async fn local(&self, name: &str, force: bool, read_only: bool) -> Result<()> {
         let path = resolve(&self.root, name, false).await?;
         let known = self.state.get(name).await?;
         if !force {
@@ -71,6 +71,24 @@ impl Folder {
                 return Ok(());
             }
         } else if manifest.deleted {
+            return Ok(());
+        }
+        if read_only {
+            if let Some(record) = known {
+                let entry = Entry {
+                    id: 0,
+                    path: name.to_owned(),
+                    revision: record.revision,
+                    manifest: record.manifest,
+                };
+                return self.receive(&entry).await;
+            }
+            let backup = tempfile::Builder::new()
+                .prefix(".clouddrop-conflit-")
+                .tempfile_in(path.parent().unwrap())?
+                .into_temp_path();
+            fs::rename(&path, &backup).await?;
+            backup.keep()?;
             return Ok(());
         }
         self.publish(&path, &manifest).await?;
@@ -171,9 +189,10 @@ impl Folder {
         let path = resolve(&self.root, name, !remote.manifest.deleted).await?;
         let baseline = self.state.get(name).await?;
         // A crash between SQLite commit and ACK must not revert subsequent local edits.
-        if baseline
-            .as_ref()
-            .is_some_and(|r| r.revision == remote.revision && r.manifest == remote.manifest)
+        if remote.id != 0
+            && baseline
+                .as_ref()
+                .is_some_and(|r| r.revision == remote.revision && r.manifest == remote.manifest)
         {
             return self.api.ack(self.id, remote).await;
         }
@@ -249,6 +268,9 @@ impl Folder {
         // Directory belongs to this entry under our private cache, never to the watched tree.
         if fs::try_exists(&cache).await? {
             fs::remove_dir_all(&cache).await?;
+        }
+        if remote.id == 0 {
+            return Ok(());
         }
         self.api.ack(self.id, remote).await
     }

@@ -6,11 +6,13 @@ header('Cache-Control: private, no-store');
 header('Referrer-Policy: no-referrer');
 $fm = new FileManager();
 $manager = new SyncManager(Database::getInstance(), (int)$_SESSION['user_id'], (int)$_SESSION['session_version']);
+$sharing=new SyncInvitations(Database::getInstance(),(int)$_SESSION['user_id']);
 $secret = $error = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? null)) render_error_page(403);
     try {
-        $secret = $manager->change($_POST);
+        if (isset($_POST['operation'])) $sharing->change($_POST);
+        else $secret = $manager->change($_POST);
         if (!$secret) {
             header('Location: /synchronisation', true, 303);
             exit;
@@ -63,6 +65,45 @@ $choices = static function (array $selected = []) use ($available): void { ?>
         </div>
     </div>
     <?php if ($error): ?><p role="alert" class="alert alert-danger"><?= Ui::escape($error) ?></p><?php endif ?>
+    <section class="card-modern card-body-modern mb-4">
+        <h2>Partage entre comptes</h2>
+        <form method="post" class="d-flex flex-wrap gap-2">
+            <?= Auth::csrfField() ?>
+            <select class="form-select w-auto" aria-label="Groupe" name="id" required>
+                <?php foreach ($groups as $g): if ($g['file_name']!==null) continue; ?>
+                <option value="<?= (int)$g['id'] ?>"><?= Ui::escape($g['name']) ?></option>
+                <?php endforeach ?>
+            </select>
+            <input class="form-control-modern w-auto" name="target" placeholder="Pseudo ou e-mail" required>
+            <select class="form-select w-auto" name="permission" aria-label="Droits"><option value="read">Lecture seule</option><option value="write">Lecture et écriture</option></select>
+            <button class="btn-modern btn-primary-modern" name="operation" value="invite">Inviter</button>
+        </form>
+        <?php foreach ($sharing->visible() as $invite): ?>
+        <form method="post" class="d-flex align-items-center gap-2 flex-wrap mt-3">
+            <?= Auth::csrfField() ?>
+            <input type="hidden" name="id" value="<?= (int)$invite['id'] ?>">
+            <input type="hidden" name="guest_id" value="<?= (int)$invite['guest_id'] ?>">
+            <strong><?= Ui::escape($invite['name']) ?></strong>
+            <?= Ui::escape($invite['mine']?$invite['guest']:$invite['owner']) ?>
+            · <?= ['accepted'=>'Acceptée','declined'=>'Refusée','pending'=>'En attente'][$invite['status']] ?>
+            · <?= $invite['permission']==='write'?'Lecture et écriture':'Lecture seule' ?>
+            <?php if ($invite['mine']): ?>
+                <input type="hidden" name="permission" value="<?= $invite['permission']==='write'?'read':'write' ?>">
+                <button class="btn-modern btn-outline-modern" name="operation" value="rights"><?= $invite['permission']==='write'?'Limiter à la lecture':'Autoriser l’écriture' ?></button>
+                <button class="btn-modern btn-outline-modern" name="operation" value="revoke">Révoquer</button>
+            <?php elseif ($invite['status']==='pending'): ?>
+                <button class="btn-modern btn-primary-modern" name="operation" value="accept">Accepter</button>
+                <button class="btn-modern btn-outline-modern" name="operation" value="decline">Refuser</button>
+            <?php else: ?>
+                <select class="form-select w-auto" aria-label="PC" name="device" required>
+                <?php foreach ($available as $pc): ?><option value="<?= (int)$pc['id'] ?>"><?= Ui::escape($pc['name']) ?></option><?php endforeach ?>
+                </select>
+                <button class="btn-modern btn-outline-modern" name="operation" value="attach">Associer le PC</button>
+                Choisissez le dossier local dans l’application Windows.
+            <?php endif ?>
+        </form>
+        <?php endforeach ?>
+    </section>
     <?php if ($secret): ?>
     <section class="card-modern profile-section card-body-modern api-secret">
         <h2><i class="bi bi-key"></i> Clé de <?= Ui::escape($_POST['name']) ?></h2>

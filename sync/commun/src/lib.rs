@@ -13,6 +13,8 @@ pub struct Group {
     pub id: i64,
     pub name: String,
     pub file_name: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

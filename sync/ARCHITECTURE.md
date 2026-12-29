@@ -15,7 +15,7 @@ flowchart LR
 
 ## Décisions
 
-1. Un groupe est un espace logique d’un compte, avec une sélection de PC. Un chemin absolu est choisi localement sur chaque PC, jamais imposé par le site. Pour plusieurs répertoires ou fichiers isolés, utiliser plusieurs groupes. Les appareils peuvent rester hors ligne. Les membres sont bidirectionnels.
+1. Un groupe est un espace logique d’un compte, avec une sélection de PC. Un chemin absolu est choisi localement sur chaque PC, jamais imposé par le site. Pour plusieurs répertoires ou fichiers isolés, utiliser plusieurs groupes. Les appareils peuvent rester hors ligne. Le propriétaire peut partager les groupes de dossiers entre comptes.
 2. La session PHP vérifiée crée un jeton par PC. Ce jeton aléatoire de 256 bits est montré une fois, seul son SHA-256 est stocké. Le service vérifie le compte, sa version de session, les suspensions et le groupe à chaque requête. Pas de mot de passe CloudDrop dans le client. Les clés API classiques restent indépendantes.
 3. Le contenu est distinct des imports PHP et des liens P2P. Le service découpe logiquement les fichiers en blocs fixes de 4 Mio (le site configure 8 Mio pour ses imports). BLAKE3 sur chaque bloc brut et empreinte de la liste ordonnée avec la longueur. Un remplacement au milieu ne change que les blocs touchés. Une insertion peut décaler les blocs suivants. Ce n’est pas un delta à fenêtre glissante.
 4. Blocs zstd stockés chiffrés par XChaCha20-Poly1305 dans MySQL, nonce aléatoire et identité du groupe et du bloc authentifiées. Le serveur lit le contenu pendant la vérification. Pas de chiffrement de bout en bout. Chemins et métadonnées visibles en base. Les BLOB évitent la désynchronisation entre les données, les références et la suppression d’un compte. Prévoir l’espace InnoDB, le journal et les sauvegardes. Limite de stockage dédiée par compte, distincte du quota PHP.
@@ -29,6 +29,9 @@ erDiagram
     users ||--o{ sync_groups : definit
     sync_devices ||--o{ sync_members : participe
     sync_groups ||--o{ sync_members : autorise
+    sync_groups ||--o{ sync_invitations : propose
+    sync_invitations ||--o{ sync_guests : accepte
+    sync_guests ||--o{ pending_guest : attend
     sync_groups ||--o{ sync_entries : indexe
     sync_groups ||--o{ sync_blocks : stocke
     sync_members ||--o{ pending_sync : attend
@@ -58,3 +61,13 @@ Le serveur accepte 16 384 blocs par fichier, soit 64 Gio au maximum, dans la lim
 ## Périmètre de confiance
 
 Les dossiers partagés sont dédiés à des utilisateurs de confiance. Ne pas synchroniser de répertoire système, de démarrage, de profil entier ou d’exécutables lancés automatiquement. Interdire chemins absolus, remontées, noms réservés et liens symboliques. Le répertoire d’état local et les secrets restent hors des racines synchronisées. HTTPS en façade, service lié à la boucle locale uniquement. Les journaux n’incluent ni Bearer ni contenu.
+
+## Invitations et autorisations 1.1
+
+Le propriétaire invite par pseudo ou adresse vérifiée. Le destinataire accepte sur le site ou dans le client, puis choisit ses PC et le chemin sur chaque PC. Les groupes limités à un seul fichier restent personnels. Les tables sync_members et pending_sync conservent leurs contraintes. Les clés étrangères de sync_guests lient chaque appareil au compte invité et à son invitation. La révocation supprime les associations et pending_guest en cascade. Les fichiers déjà reçus restent locaux.
+
+Le service vérifie le statut accepté et le droit d’écriture lors du PUT et du commit sous verrou de groupe. Le quota utilise le propriétaire du groupe. Les deux files sont alimentées dans la transaction du commit. Le champ facultatif read_only est omis pour les appareils en écriture. Une édition locale en lecture seule est sauvegardée sous un nom .clouddrop-conflit-* puis la version connue est reconstruite. Utiliser un dossier vide pour la première réception.
+
+Le profil Windows est chiffré par DPAPI. Le jeton appareil reste valide tant que la ligne existe et que session_version correspond. Le code de connexion navigateur a une durée de 90 secondes. La restauration retente un 401 une fois et conserve le profil lors des erreurs transitoires. Seule la réponse explicite device_revoked invalide localement la session en dehors de la déconnexion volontaire.
+
+Le superviseur Windows relance le moteur après sortie ou 15 minutes sans activité signalée. Le délai double de 2 à 120 secondes. La surveillance est réarmée après perte d’événements et toutes les 15 minutes. sync.log et sync.log.1 dans le répertoire d’état enregistrent les erreurs de cycle et les reprises au format JSON sans secrets.

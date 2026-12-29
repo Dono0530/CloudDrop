@@ -164,3 +164,19 @@ La [configuration de la tâche](https://learn.microsoft.com/en-us/powershell/mod
 1. Sur chaque PC, attendre la fin des transferts et arrêter la tâche. Utiliser le nom `$task` calculé ci-dessus, puis `Stop-ScheduledTask -TaskName $task` et `Unregister-ScheduledTask -TaskName $task`. Révoquer l'appareil depuis le site et supprimer son fichier de jeton. Garder les documents et les éventuelles copies de conflit. Après contrôle des sauvegardes, retirer le binaire, la configuration et l'état local devenu inutile.
 2. Sur le serveur, faire une dernière sauvegarde, retirer l'inclusion Apache, vérifier avec `httpd -t` et recharger Apache. Exécuter `rc-service clouddrop-sync stop` puis `rc-update del clouddrop-sync default`. Désactiver l'interface en redéployant la version PHP antérieure si nécessaire.
 3. Pour un retour arrière temporaire, conserver les tables, la configuration et la clé. Pour une désinstallation définitive, révoquer le compte SQL dédié, retirer les fichiers installés et le compte système après vérification de leur usage exclusif. Conserver les sauvegardes avec leur clé séparée. Toute suppression de groupe ou des tables de synchronisation efface les blocs correspondants et requiert une décision explicite de l'exploitant.
+
+## Mise à jour vers 1.1.0
+
+Sauvegarder la base et conserver la clé de blocs. Appliquer la migration additive après la migration initiale, puis les droits suivants avant de basculer le service Rust et PHP ensemble. Le compte du site doit pouvoir lire et modifier les trois nouvelles tables.
+
+```sh
+mariadb clouddrop < config/migrations/20261230_sync_guests.sql
+```
+
+```sql
+GRANT SELECT ON clouddrop.sync_invitations TO 'cdsync'@'127.0.0.1';
+GRANT SELECT, UPDATE (last_sync,last_error) ON clouddrop.sync_guests TO 'cdsync'@'127.0.0.1';
+GRANT SELECT, INSERT, DELETE ON clouddrop.pending_guest TO 'cdsync'@'127.0.0.1';
+```
+
+Compiler sur Alpine comme indiqué en section 1. Arrêter clouddrop-sync, installer le binaire et les sources PHP de la même révision, puis démarrer le service. Vérifier la file d’un appareil de test et les droits des invités. Publier ensuite le paquet signé selon [la procédure Windows](../desktop/README.md). En cas de retour arrière, arrêter les écritures invitées et rétablir les deux composants ensemble. Remettre les groupes en file après restauration.

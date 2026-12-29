@@ -107,8 +107,18 @@ if ($op==='logout') {
     $db->execute('DELETE FROM sync_devices WHERE id=? AND user_id=?',[$device,$uid]);
     reply(['ok'=>true]);
 }
+$sharing=new SyncInvitations($db,$uid);
+if ($op==='invitation' || $op==='attach') {
+    if (!str_starts_with($secret,'win_')) reply([],403);
+    $input['device']=$device;
+    if ($op==='attach') $input['operation']='attach';
+    try { $sharing->change($input); }
+    catch (InvalidArgumentException $e) { reply(['error'=>$e->getMessage()],422); }
+    reply(['id'=>(int)$input['id']]);
+}
 if ($op==='detach') {
     $id=(int)($input['id']??0);
+    $db->execute('DELETE FROM sync_guests WHERE user_id=? AND device_id=? AND group_id=?',[$uid,$device,$id]);
     $db->execute('DELETE FROM sync_members WHERE user_id=? AND device_id=? AND group_id=?',[$uid,$device,$id]);
     reply(['id'=>$id]);
 }
@@ -133,7 +143,11 @@ if ($op!=='list') {
     if (!str_starts_with($secret,'win_')) reply([],403);
     require __DIR__.'/../includes/DesktopCloud.php';
 }
-reply(['style'=>$d['ui_style'],'account'=>$d['pseudo'],'device'=>$device,'groups'=>$db->fetchAll(
+$guests=$db->fetchAll("SELECT g.id,g.name,i.permission,1 AS guest,
+    EXISTS(SELECT 1 FROM sync_guests m WHERE m.device_id=? AND m.group_id=g.id) AS linked,
+    (SELECT COUNT(*) FROM pending_guest p WHERE p.group_id=g.id AND p.device_id=?) AS pending
+    FROM sync_invitations i JOIN sync_groups g ON g.id=i.group_id WHERE i.user_id=? AND i.status='accepted'",[$device,$device,$uid]);
+reply(['invitations'=>$sharing->visible(),'style'=>$d['ui_style'],'account'=>$d['pseudo'],'device'=>$device,'groups'=>array_merge($guests,$db->fetchAll(
     'SELECT g.id,g.name,EXISTS(SELECT 1 FROM sync_members m WHERE m.device_id=? AND m.group_id=g.id) AS linked,(SELECT COUNT(*) FROM sync_members m WHERE m.group_id=g.id) AS pcs,
     (SELECT COUNT(*) FROM pending_sync p WHERE p.group_id=g.id AND p.device_id=?) AS pending
-    FROM sync_groups g WHERE g.user_id=? AND g.file_name IS NULL ORDER BY g.name',[$device,$device,$uid])]);
+    FROM sync_groups g WHERE g.user_id=? AND g.file_name IS NULL ORDER BY g.name',[$device,$device,$uid]))]);

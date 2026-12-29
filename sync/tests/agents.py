@@ -97,6 +97,20 @@ class Agents(unittest.TestCase):
             self.once("B")
             self.assertEqual((self.right / "clock.txt").read_text(), str(hour))
 
+    def test_read_only_guest(self):
+        key = server.digest(self.other)
+        server.sql(f"INSERT INTO sync_invitations SELECT {self.group},user_id,'read','accepted' FROM sync_devices WHERE token_hash='{key}';"
+                   f"INSERT INTO sync_guests(group_id,user_id,device_id) SELECT {self.group},user_id,id FROM sync_devices WHERE token_hash='{key}';")
+        (self.work / "B" / "token").write_text(self.other)
+        (self.left / "doc.txt").write_text("original")
+        self.once("A")
+        self.once("B")
+        (self.right / "doc.txt").write_text("local")
+        self.once("B")
+        self.assertEqual((self.right / "doc.txt").read_text(), "original")
+        self.assertIn("local", [p.read_text() for p in self.right.glob(".clouddrop-conflit-*")])
+        self.assertEqual(self.request(self.a, "GET", "pending"), [])
+
     def test_selected_files_in_one_directory(self):
         server.sql(f"UPDATE sync_groups SET file_name='one.txt' WHERE id={self.group};")
         (self.left / "one.txt").write_bytes(b"first")

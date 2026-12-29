@@ -107,6 +107,9 @@ struct Desktop {
     direct: direct::Direct,
     login: Option<tokio::task::JoinHandle<()>>,
     groups: Vec<Value>,
+    invitations: Vec<Value>,
+    invite_target: String,
+    allow_write: bool,
     device: i64,
     choice: Option<(i64, PathBuf)>,
     busy: bool,
@@ -313,6 +316,7 @@ impl Desktop {
                 self.appearance = v["style"].as_str().unwrap_or("graphite").into();
                 self.device = v["device"].as_i64().unwrap();
                 self.account = v["account"].as_str().unwrap().into();
+                self.invitations = v["invitations"].as_array().cloned().unwrap_or_default();
                 self.groups = v["groups"].as_array().unwrap().clone();
                 let count = self.profile.folders.len();
                 self.profile.folders.retain(|id, _| {
@@ -324,7 +328,12 @@ impl Desktop {
                     self.start()?;
                 }
             }
-            "create" | "join" => {
+            "invitation" => {
+                self.invite_target.clear();
+                self.allow_write = false;
+                self.request("list", json!({}));
+            }
+            "attach" | "create" | "join" => {
                 let (_, path) = self.choice.take().unwrap();
                 self.profile.folders.insert(v["id"].as_i64().unwrap(), path);
                 self.start()?;
@@ -345,6 +354,8 @@ impl Desktop {
                 self.direct = Default::default();
                 let _ = windows::startup(false);
                 self.groups.clear();
+                self.invitations.clear();
+                self.invite_target.clear();
                 self.profile = Profile::default();
                 self.choice = None;
                 self.save()?;
@@ -570,9 +581,12 @@ impl eframe::App for Desktop {
        if let Some((id,path))=self.choice.clone(){
         card(ui).show(ui,|ui|{
          ui.strong(path.display().to_string());
-         ui.label("Les changements et suppressions seront synchronisés dans les deux sens.");
+         let group=self.groups.iter().find(|g|g["id"]==id);
+         let guest=group.is_some_and(|g|g["guest"]==1);
+         let read_only=group.is_some_and(|g|g["permission"]=="read");
+         ui.label(if read_only{"Lecture seule. Les changements locaux seront mis de côté dans des copies de conflit."}else{"Les changements et suppressions seront synchronisés dans les deux sens."});
          ui.horizontal_wrapped(|ui|{
-          if button(ui,"Confirmer",true){self.request(if id==0{"create"}else{"join"},json!({"id":id,"name":path.file_name().unwrap().to_string_lossy()}));}
+          if button(ui,"Confirmer",true){self.request(if guest{"attach"}else if id==0{"create"}else{"join"},json!({"id":id,"name":path.file_name().unwrap().to_string_lossy()}));}
           if button(ui,"Annuler",false){self.choice=None;}
          });
         });
@@ -587,14 +601,31 @@ impl eframe::App for Desktop {
  });});
 }
        egui::ScrollArea::vertical().max_height((ui.available_height()-70.).max(80.)).show(ui,|ui|{
+        self.invitation_list(ui);
         for g in self.groups.clone(){
          let id=g["id"].as_i64().unwrap();
          card(ui).show(ui,|ui|{
           ui.set_width(ui.available_width());
           ui.horizontal_wrapped(|ui|{
            ui.label(R::new(g["name"].as_str().unwrap()).strong().size(19.));
-           ui.label(R::new(format!("{} PC  •  {} en attente",g["pcs"],g["pending"])).color(muted));
+           let access=match g["permission"].as_str(){
+             Some("read")=>"Lecture seule".to_owned(),Some(_)=>"Lecture et écriture".to_owned(),None=>format!("{} PC",g["pcs"])
+           };
+           ui.label(R::new(format!("{access}  •  {} en attente",g["pending"])).color(muted));
           });
+          if g["guest"]!=1{
+             ui.push_id(id,|ui|{
+               ui.collapsing("Inviter un utilisateur",|ui|{
+                 ui.horizontal_wrapped(|ui|{
+                    ui.add(egui::TextEdit::singleline(&mut self.invite_target).hint_text("Pseudo ou e-mail").margin(8.));
+                    ui.checkbox(&mut self.allow_write,"Autoriser l’écriture");
+                    if button(ui,"Inviter",true){
+                       self.request("invitation",json!({"id":id,"operation":"invite","target":self.invite_target.trim(),"permission":if self.allow_write{"write"}else{"read"}}));
+                    }
+                 });
+               });
+             });
+          }
           if let Some(path)=self.profile.folders.get(&id).cloned(){
            ui.label(path.display().to_string());
            ui.horizontal_wrapped(|ui|{
@@ -663,6 +694,9 @@ pub fn open() -> Result<()> {
         notice: String::new(),
         status: String::new(),
         groups: vec![],
+        invitations: vec![],
+        invite_target: String::new(),
+        allow_write: false,
         device: 0,
         child: None,
         gen: 0,
@@ -697,4 +731,36 @@ pub fn open() -> Result<()> {
         }),
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
+}
+
+impl Desktop {
+    fn invitation_list(&mut self, ui: &mut egui::Ui) {
+        for invite in self.invitations.clone() {
+            let mine = invite["mine"] == 1;
+            let status = match invite["status"].as_str() {
+                Some("accepted") => "Acceptée",
+                Some("declined") => "Refusée",
+                _ => "En attente",
+            };
+            let peer = if mine { "guest" } else { "owner" };
+            let write = invite["permission"] == "write";
+            let access = if write {
+                "Lecture et écriture"
+            } else {
+                "Lecture seule"
+            };
+            ui.horizontal_wrapped(|ui|{
+ ui.strong(invite["name"].as_str().unwrap_or_default());
+ ui.label(format!("{} • {status} • {access}",invite[peer].as_str().unwrap_or_default()));
+ let mut act=|op:&str,label:&str|{
+ if theme::action(ui,label).clicked(){
+ self.request("invitation",json!({"id":invite["id"],"guest_id":invite["guest_id"],"operation":op,"permission":if write{"read"}else{"write"}}));
+ }
+ };
+ if mine{act("rights",if write{"Limiter à la lecture"}else{"Autoriser l’écriture"});act("revoke","Révoquer");}
+ else if invite["status"]=="pending"{act("accept","Accepter");act("decline","Refuser");}
+ });
+            ui.separator();
+        }
+    }
 }
