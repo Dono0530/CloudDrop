@@ -59,6 +59,44 @@ class Agents(unittest.TestCase):
     def pending(self):
         return self.request(self.b, "GET", "pending")
 
+    @unittest.skipUnless(os.getenv("SYNC_TEST_SERVER"), "requires dedicated local server binary")
+    def test_server_restart(self):
+        # A second instance on a dedicated test port shares the disposable DB.
+        port = 18973
+        cfg = self.work / "A" / "config.json"
+        config = json.loads(cfg.read_text())
+        config["server"] = f"http://127.0.0.1:{port}"
+        cfg.write_text(json.dumps(config))
+
+        def start():
+            proc = subprocess.Popen([os.environ["SYNC_TEST_SERVER"]],
+                                    env=dict(os.environ, SYNC_LISTEN=f"127.0.0.1:{port}"))
+            self.addCleanup(proc.wait, timeout=5)
+            self.addCleanup(proc.terminate)
+            time.sleep(1)
+            self.assertIsNone(proc.poll())
+            return proc
+
+        server_process = start()
+        worker = subprocess.Popen(self.command("A", "run"))
+        self.addCleanup(worker.wait, timeout=5)
+        self.addCleanup(worker.terminate)
+        for hour in range(6):
+            if hour in (1, 4):
+                server_process.terminate()
+                server_process.wait(timeout=5)
+            (self.left / "clock.txt").write_text(str(hour))
+            if hour in (1, 4):
+                time.sleep(2)
+                server_process = start()
+            for _ in range(100):
+                self.assertIsNone(worker.poll())
+                if self.pending():
+                    break
+                time.sleep(.2)
+            self.once("B")
+            self.assertEqual((self.right / "clock.txt").read_text(), str(hour))
+
     def test_selected_files_in_one_directory(self):
         server.sql(f"UPDATE sync_groups SET file_name='one.txt' WHERE id={self.group};")
         (self.left / "one.txt").write_bytes(b"first")

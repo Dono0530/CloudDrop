@@ -7,7 +7,7 @@ use std::{
     collections::BTreeMap,
     io::{BufRead, Write},
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::mpsc,
     time::Duration,
 };
@@ -16,6 +16,7 @@ mod cloud;
 mod direct;
 mod windows;
 const SITE: &str = "https://clouddrop.dono0530.online";
+use super::next_delay;
 mod theme;
 mod update;
 #[derive(Default, Serialize, Deserialize)]
@@ -65,15 +66,19 @@ fn protect(mut bytes: Vec<u8>, encode: bool) -> Result<Vec<u8>> {
 #[derive(Debug)]
 struct Revoked;
 impl std::fmt::Display for Revoked {
- fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str("Accès de cet appareil révoqué. Reconnectez-vous.")}
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Accès de cet appareil révoqué. Reconnectez-vous.")
+    }
 }
 impl std::error::Error for Revoked {}
-fn revoked(status:u16,data:&Value)->bool{status==401 && data["code"]=="device_revoked"}
+fn revoked(status: u16, data: &Value) -> bool {
+    status == 401 && data["code"] == "device_revoked"
+}
 #[test]
-fn only_explicit_revocation_ends_session(){
- assert!(!revoked(401,&json!({})));
- assert!(!revoked(403,&json!({"code":"device_revoked"})));
- assert!(revoked(401,&json!({"code":"device_revoked"})));
+fn only_explicit_revocation_ends_session() {
+    assert!(!revoked(401, &json!({})));
+    assert!(!revoked(403, &json!({"code":"device_revoked"})));
+    assert!(revoked(401, &json!({"code":"device_revoked"})));
 }
 enum Event {
     Update(String),
@@ -110,7 +115,7 @@ struct Desktop {
     status: String,
     tx: mpsc::Sender<Event>,
     rx: mpsc::Receiver<Event>,
-    child: Option<Child>,
+    child: Option<(mpsc::Sender<()>, std::thread::JoinHandle<()>)>,
     gen: u64,
     client: reqwest::Client,
     rt: tokio::runtime::Handle,
@@ -123,9 +128,9 @@ impl Drop for Desktop {
 impl Desktop {
     fn stop(&mut self) {
         self.gen += 1;
-        if let Some(mut p) = self.child.take() {
-            let _ = p.kill();
-            let _ = p.wait();
+        if let Some((stop, thread)) = self.child.take() {
+            let _ = stop.send(());
+            let _ = thread.join();
         }
     }
     fn save(&self) -> Result<()> {
@@ -162,31 +167,77 @@ impl Desktop {
                 &json!({"server":SITE,"token_file":"-","state_dir":self.home.join(format!("index-{}",self.device)),"folders":folders}),
             )?,
         )?;
-        let mut child = Command::new(std::env::current_exe()?)
-            .arg("--config")
-            .arg(cfg)
-            .arg("run")
-            .stdin(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+        let exe = std::env::current_exe()?;
         let key = format!("cds_{:x}", Sha256::digest(self.profile.secret.as_bytes()));
-        child.stdin.take().unwrap().write_all(key.as_bytes())?;
-        let stderr = child.stderr.take().unwrap();
         let tx = self.tx.clone();
         let gen = self.gen;
-        std::thread::spawn(move || {
-            for line in std::io::BufReader::new(stderr)
-                .lines()
-                .map_while(|r| r.ok())
-            {
-                let _ = tx.send(Event::Log(gen, line));
+        let (stop, rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let mut delay = 2;
+            loop {
+                let mut cmd = Command::new(&exe);
+                cmd.arg("--config")
+                    .arg(&cfg)
+                    .arg("run")
+                    .stdin(Stdio::piped())
+                    .stderr(Stdio::piped());
+                if let Ok(mut child) = cmd.spawn() {
+                    let (send, lines) = mpsc::sync_channel(64);
+                    let stderr = child.stderr.take().unwrap();
+                    std::thread::spawn(move || {
+                        for line in std::io::BufReader::new(stderr)
+                            .lines()
+                            .map_while(Result::ok)
+                        {
+                            if send.send(line).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    if child
+                        .stdin
+                        .take()
+                        .unwrap()
+                        .write_all(key.as_bytes())
+                        .is_ok()
+                    {
+                        let mut last = std::time::Instant::now();
+                        while last.elapsed() < Duration::from_secs(900) {
+                            if rx.try_recv().is_ok() {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                return;
+                            }
+                            match lines.recv_timeout(Duration::from_secs(1)) {
+                                Ok(line) => {
+                                    last = std::time::Instant::now();
+                                    if line == "SYNC_PROGRESS" {
+                                        continue;
+                                    }
+                                    if line == "SYNC_OK" {
+                                        delay = 2;
+                                    }
+                                    let _ = tx.send(Event::Log(gen, line));
+                                }
+                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                                Err(_) => {}
+                            }
+                        }
+                    }
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                let _ = tx.send(Event::Log(
+                    gen,
+                    format!("Moteur interrompu • Redémarrage dans {delay} s"),
+                ));
+                if rx.recv_timeout(Duration::from_secs(delay)).is_ok() {
+                    return;
+                }
+                delay = next_delay(delay);
             }
-            let _ = tx.send(Event::Log(
-                gen,
-                "Moteur arrêté. Vérifiez le dossier et la connexion.".into(),
-            ));
         });
-        self.child = Some(child);
+        self.child = Some((stop, thread));
         self.status = "Synchronisation en cours…".into();
         Ok(())
     }
@@ -206,18 +257,18 @@ impl Desktop {
         let op = op.to_owned();
         self.rt.spawn(async move {
             let result = async {
-                let retry=req.try_clone();
+                let retry = req.try_clone();
                 let mut r = req
                     .send()
                     .await
                     .map_err(|_| anyhow::anyhow!("Serveur inaccessible. Vérifiez la connexion."))?;
-                if r.status().as_u16()==401 {
-                    if let Some(retry)=retry{
+                if r.status().as_u16() == 401 {
+                    if let Some(retry) = retry {
                         tokio::time::sleep(Duration::from_millis(750)).await;
-                        r=retry.send().await?;
+                        r = retry.send().await?;
                     }
                 }
-                let status=r.status().as_u16();
+                let status = r.status().as_u16();
                 let msg = match r.status().as_u16() {
                     401 => "Session à vérifier. Nouvelle tentative automatique.",
                     409 => "Ce dossier existe déjà. Choisissez-le dans la liste.",
@@ -227,7 +278,9 @@ impl Desktop {
                 };
                 if !r.status().is_success() {
                     let data = r.json::<Value>().await.unwrap_or_default();
-                    if revoked(status,&data){return Err(Revoked.into());}
+                    if revoked(status, &data) {
+                        return Err(Revoked.into());
+                    }
                     anyhow::bail!("{}", data["error"].as_str().unwrap_or(msg));
                 }
                 Ok(r.json::<Value>().await?)
@@ -419,10 +472,11 @@ impl eframe::App for Desktop {
                     if res.is_err() {
                         self.import_after_list = false;
                     }
-                    if res.as_ref().is_err_and(|e|e.is::<Revoked>()){
-                        self.receive("logout".into(),Value::Null).unwrap_or_else(|_|self.stop());
-                    } else if op=="list" && res.is_err() && self.account.is_empty(){
-                        self.reconnect=Some(std::time::Instant::now()+Duration::from_secs(30));
+                    if res.as_ref().is_err_and(|e| e.is::<Revoked>()) {
+                        self.receive("logout".into(), Value::Null)
+                            .unwrap_or_else(|_| self.stop());
+                    } else if op == "list" && res.is_err() && self.account.is_empty() {
+                        self.reconnect = Some(std::time::Instant::now() + Duration::from_secs(30));
                     }
                     if op == "exchange" {
                         self.login = None;

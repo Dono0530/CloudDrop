@@ -257,7 +257,7 @@ mod tests {
         for scale in [1.25, 1.5] {
             let ctx = egui::Context::default();
             fonts(&ctx);
-            
+
             let mut input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -265,8 +265,12 @@ mod tests {
                 )),
                 ..Default::default()
             };
-            input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point=Some(scale);
-let _ = ctx.run(input, |ctx| {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let _ = ctx.run(input, |ctx| {
                 setup(ctx, "liquid", true);
                 egui::SidePanel::left("test")
                     .exact_width(236.)
@@ -286,7 +290,11 @@ let _ = ctx.run(input, |ctx| {
                             "Aperçu",
                         ] {
                             let response = action(ui, label);
-                            assert!(response.rect.right() <= ctx.screen_rect().right()+0.5,"{label} {:?}",response.rect);
+                            assert!(
+                                response.rect.right() <= ctx.screen_rect().right() + 0.5,
+                                "{label} {:?}",
+                                response.rect
+                            );
                         }
                     });
                 });

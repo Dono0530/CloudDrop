@@ -43,6 +43,8 @@ async fn bounded(mut response: Response, limit: usize) -> Result<Vec<u8>> {
 
 async fn send(request: RequestBuilder, expected: StatusCode) -> Result<Response> {
     let response = request.send().await?;
+    #[cfg(feature = "native")]
+    eprintln!("SYNC_PROGRESS");
     ensure!(
         response.status() == expected,
         "CloudDrop HTTP {}",

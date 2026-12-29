@@ -305,31 +305,45 @@ async fn main() -> Result<()> {
     for root in folders.iter().map(|f| &f.root).collect::<BTreeSet<_>>() {
         watcher.watch(root, RecursiveMode::Recursive)?;
     }
+    let mut last_scan = std::time::Instant::now();
     let mut full = true;
     let mut changes = BTreeSet::new();
     let mut backoff = 2;
     loop {
-        full |= overflow.swap(false, Ordering::AcqRel);
+        if overflow.swap(false, Ordering::AcqRel) || last_scan.elapsed() >= Duration::from_secs(900)
+        {
+            for folder in &folders {
+                let _ = watcher.unwatch(&folder.root);
+                watcher.watch(&folder.root, RecursiveMode::Recursive)?;
+            }
+            full = true;
+            last_scan = std::time::Instant::now();
+        }
         match cycle(&api, &folders, full, &changes).await {
             Err(e) => {
+                journal(&dir, "error", "cycle_failed");
                 eprintln!("{e:#} · nouvel essai dans {backoff} s");
                 tokio::select! {
                     _=tokio::signal::ctrl_c()=>return Ok(()),
                     _=sleep(Duration::from_secs(backoff))=>{}
                 }
-                while let Ok(event) = rx.try_recv() {
+                for _ in 0..1024 {
+                    let Ok(event) = rx.try_recv() else { break };
                     if changes.len() < 4096 {
                         changes.extend(event.paths);
                     } else {
                         full = true;
                     }
                 }
-                backoff = (backoff * 2).min(120);
+                backoff = next_delay(backoff);
                 continue;
             }
             Ok(()) => {
                 #[cfg(feature = "native")]
                 eprintln!("SYNC_OK");
+                if backoff > 2 || full {
+                    journal(&dir, "info", "sync_ok");
+                }
                 backoff = 2;
                 full = false;
                 changes.clear();
@@ -344,8 +358,52 @@ async fn main() -> Result<()> {
                 sleep(Duration::from_millis(650)).await;
             }
         }
-        while let Ok(event) = rx.try_recv() {
-            changes.extend(event.paths)
+        for _ in 0..1024 {
+            let Ok(event) = rx.try_recv() else { break };
+            if changes.len() < 4096 {
+                changes.extend(event.paths)
+            } else {
+                full = true;
+            }
         }
     }
+}
+
+fn next_delay(seconds: u64) -> u64 {
+    (seconds * 2).min(120)
+}
+fn journal(dir: &std::path::Path, level: &str, event: &str) {
+    use std::io::Write;
+    let log = dir.join("sync.log");
+    if log.metadata().is_ok_and(|m| m.len() >= 1024 * 1024) {
+        let _ = std::fs::rename(&log, dir.join("sync.log.1"));
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+    {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let _ = writeln!(
+            file,
+            "{}",
+            serde_json::json!({"utc":now,"level":level,"event":event})
+        );
+    }
+}
+#[test]
+fn simulated_outages() {
+    let mut delay = 2;
+    for second in 0..21600 {
+        if second % 3600 < 1800 {
+            delay = next_delay(delay);
+            assert!(delay <= 120);
+        } else {
+            delay = 2;
+        }
+    }
+    assert_eq!(delay, 2);
 }
