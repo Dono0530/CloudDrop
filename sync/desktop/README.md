@@ -1,0 +1,7 @@
+﻿# Client Windows CloudDrop
+
+La fenêtre WinForms x64 héberge CloudDrop dans Microsoft Edge WebView2 et lance l’agent Rust. Le compte du site et la session WebView2 servent à associer l’appareil au premier choix de dossier. Le secret est protégé par DPAPI utilisateur dans %LOCALAPPDATA%\CloudDropDesktop puis transmis au processus Rust via son entrée standard. Le client ne demande aucune saisie de clé. Le site et les transferts nécessitent une connexion réseau.
+
+Construire sous Windows avec .NET Framework 4.8, WebView2, Rust et la chaîne C. Depuis le répertoire sync, exécuter cargo build --release --locked -p agent puis créer un répertoire de sortie vide et lancer desktop\build.ps1 -Build CHEMIN_DE_SORTIE. Le script télécharge le SDK Microsoft WebView2 et assemble CloudDrop.exe avec le moteur Rust et les bibliothèques nécessaires.
+
+Le client utilise les formulaires de la page /synchronisation de la branche feat/synchronisation. Sur le premier PC choisir un dossier. Sur chaque autre PC ouvrir le groupe correspondant et utiliser Synchroniser sur ce PC. Les suppressions sont synchronisées. Retirer un dossier local arrête son suivi local, la révocation se gère sur le site. Une session déconnectée interrompt le moteur. Fermer la fenêtre garde une synchronisation active dans la zone de notification. Utiliser Quitter pour arrêter le client. Le lancement automatique à l’ouverture de Windows n’est pas activé.

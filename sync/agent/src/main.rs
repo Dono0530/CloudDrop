@@ -193,11 +193,23 @@ async fn main() -> Result<()> {
     let text = fs::read_to_string(&config_file).await?;
     let config: Config = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
     ensure!(
-        config.token_file.is_absolute() && config.state_dir.is_absolute(),
+        (config.token_file.is_absolute() || config.token_file == PathBuf::from("-"))
+            && config.state_dir.is_absolute(),
         "chemins absolus requis"
     );
-    let token_file = fs::canonicalize(&config.token_file).await?;
-    let secret = fs::read_to_string(&token_file).await?;
+    let (token_file, secret) = if config.token_file == PathBuf::from("-") {
+        use tokio::io::AsyncReadExt;
+        let mut secret = String::new();
+        tokio::io::stdin()
+            .take(128)
+            .read_to_string(&mut secret)
+            .await?;
+        (config_file.clone(), secret)
+    } else {
+        let path = fs::canonicalize(&config.token_file).await?;
+        let secret = fs::read_to_string(&path).await?;
+        (path, secret)
+    };
     let token = secret.trim().trim_start_matches('\u{feff}');
     let api = Api::new(&config.server, token)?;
     if matches!(args.command, Command::Groups) {
