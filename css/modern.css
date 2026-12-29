@@ -4176,3 +4176,27 @@ html body :is(.file-filter-select-option,.folder-picker-option,.admin-autocomple
 }
 .password-toggle:is(:hover, :focus-visible) { background: var(--primary-bg); color: var(--primary); }
 .password-toggle:focus-visible { outline: 2px solid currentColor; }
+
+.home-page .windows-release {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    align-items:center;
+    gap:1rem 2rem;
+    padding:clamp(1rem,3vw,2rem);
+    background:linear-gradient(120deg,var(--glass),var(--primary-bg));
+    border:1px solid var(--border);
+    border-radius:var(--radius-lg);
+}
+.windows-release h2 { font-size:clamp(1.25rem,2vw,1.7rem); font-weight:700 }
+.windows-release p { margin-bottom:.45rem }
+.windows-release :is(h2 i,summary) { color:var(--primary) }
+.windows-release summary { font-weight:600; cursor:pointer }
+.windows-release summary:focus-visible { outline:2px solid currentColor; outline-offset:4px }
+.windows-release ol { margin:1rem 0 0; padding-left:1.3rem }
+.windows-release :is(details,.windows-checksum) { grid-column:1/-1 }
+.windows-checksum { border-top:1px solid var(--border); padding-top:1rem; font-size:.8rem }
+.windows-checksum code { overflow-wrap:anywhere; color:var(--text); user-select:all }
+@media(max-width:850px) {
+    .home-page .windows-release { grid-template-columns:minmax(0,1fr) }
+    .windows-release .btn-modern { justify-content:center; white-space:normal }
+}

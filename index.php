@@ -66,12 +66,6 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
                     </a>
                 </div>
             <?php endif; ?>
-            <div class="mt-4 d-flex flex-column align-items-center gap-2">
-                <a class="btn-modern btn-outline-modern" href="/php/windows.php" download="CloudDrop-Setup.exe">
-                    <i class="bi bi-windows" aria-hidden="true"></i> Télécharger CloudDrop pour Windows
-                </a>
-                <small class="text-muted">Windows 10 et 11 · 64 bits · Synchronisation en arrière-plan</small>
-            </div>
         </div>
     </div>
 
@@ -105,6 +99,32 @@ $recentFiles = $loggedIn ? $fm->getFiles($recentFilters) : [];
             </div>
         </div>
     </div>
+
+    <?php
+    require_once __DIR__.'/includes/WindowsRelease.php';
+    $windows = WindowsRelease::current()['release'] ?? null;
+    if ($windows): ?>
+    <section class="card-modern windows-release mb-5" aria-labelledby="windows-title">
+        <div>
+            <h2 id="windows-title"><i class="bi bi-windows" aria-hidden="true"></i> CloudDrop pour Windows</h2>
+            <p>Synchronisez vos dossiers entre vos PC, même quand la fenêtre est fermée.</p>
+            <small>Version <?= Ui::escape($windows['version']) ?> · <?= FileManager::formatBytes($windows['size']) ?> · Windows 10 ou 11, 64 bits</small>
+        </div>
+        <a class="btn-modern btn-primary-modern" href="/php/windows.php?v=<?= rawurlencode($windows['version']) ?>" download="CloudDrop-Setup.exe">
+            <i class="bi bi-download" aria-hidden="true"></i> Télécharger pour Windows
+        </a>
+        <details id="installation-windows">
+            <summary>Guide d’installation</summary>
+            <ol>
+                <li>Quittez CloudDrop depuis le nuage près de l’horloge si une ancienne version est ouverte.</li>
+                <li>Ouvrez CloudDrop-Setup.exe et suivez les étapes de l’assistant.</li>
+                <li>Lancez CloudDrop, puis autorisez le PC dans votre navigateur.</li>
+                <li>Dans Synchronisation, ajoutez un dossier. Sur l’autre PC, choisissez Synchroniser sur ce PC et sélectionnez un dossier vide.</li>
+            </ol>
+        </details>
+        <div class="windows-checksum"><strong>SHA-256</strong> <code><?= Ui::escape($windows['sha256']) ?></code></div>
+    </section>
+    <?php endif; ?>
 
     <?php if (!empty($recentFiles)): ?>
     <div class="row justify-content-center fade-in fade-in-delay-2">

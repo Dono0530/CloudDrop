@@ -8,19 +8,13 @@ if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
     http_response_code(405);
     exit;
 }
-$directory = '/mnt/clouddrop_data/windows';
-$metadata = @file_get_contents($directory . '/windows.json', false, null, 0, 4096);
-$release = json_decode($metadata ?: '', true);
-if (!is_array($release) || !preg_match('/^\d+\.\d+\.\d+$/D', $release['version'] ?? '')
-    || !preg_match('/^[a-f0-9]{64}$/D', $release['sha256'] ?? '')) {
+require_once __DIR__.'/../includes/WindowsRelease.php';
+$published = WindowsRelease::current();
+if (!$published) {
     http_response_code(503);
     exit;
 }
-$path = $directory . '/CloudDrop-' . $release['version'] . '.exe';
-if (!is_file($path) || !is_readable($path) || is_link($path) || filesize($path) !== ($release['size'] ?? null)) {
-    http_response_code(503);
-    exit;
-}
+['release'=>$release,'path'=>$path,'metadata'=>$metadata]=$published;
 if (isset($_GET['manifest'])) {
     header('Content-Type: application/json');
     if ($_SERVER['REQUEST_METHOD'] === 'GET') echo $metadata;
