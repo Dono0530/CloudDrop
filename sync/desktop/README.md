@@ -1,7 +1,10 @@
-﻿# Client Windows CloudDrop
+# CloudDrop Sync pour Windows
 
-La fenêtre WinForms x64 héberge CloudDrop dans Microsoft Edge WebView2 et lance l’agent Rust. Le compte du site et la session WebView2 servent à associer l’appareil au premier choix de dossier. Le secret est protégé par DPAPI utilisateur dans %LOCALAPPDATA%\CloudDropDesktop puis transmis au processus Rust via son entrée standard. Le client ne demande aucune saisie de clé. Le site et les transferts nécessitent une connexion réseau.
+Depuis sync, avec Rust stable MSVC, les outils C++ Visual Studio et le SDK Windows, exécuter `cargo build --locked --release -p agent --features native`. Distribuer le binaire de target/release sous le nom CloudDrop-Sync.exe. Lancer sans arguments pour ouvrir la fenêtre Rust egui.
 
-Construire sous Windows avec .NET Framework 4.8, WebView2, Rust et la chaîne C. Depuis le répertoire sync, exécuter cargo build --release --locked -p agent puis créer un répertoire de sortie vide et lancer desktop\build.ps1 -Build CHEMIN_DE_SORTIE. Le script télécharge le SDK Microsoft WebView2 et assemble CloudDrop.exe avec le moteur Rust et les bibliothèques nécessaires.
+1. Sur chaque PC, saisir la même adresse vérifiée CloudDrop puis le code reçu par courriel.
+2. Sur le premier PC, choisir « Ajouter un dossier » et confirmer.
+3. Sur le second, cliquer sur « Actualiser » puis « Synchroniser sur ce PC » et choisir de préférence un dossier vide.
+4. Réduire la fenêtre pour garder la synchronisation active. Fermer la fenêtre arrête le client.
 
-Le client utilise les formulaires de la page /synchronisation de la branche feat/synchronisation. Sur le premier PC choisir un dossier. Sur chaque autre PC ouvrir le groupe correspondant et utiliser Synchroniser sur ce PC. Les suppressions sont synchronisées. Retirer un dossier local arrête son suivi local, la révocation se gère sur le site. Une session déconnectée interrompt le moteur. Fermer la fenêtre garde une synchronisation active dans la zone de notification. Utiliser Quitter pour arrêter le client. Le lancement automatique à l’ouverture de Windows n’est pas activé.
+La session est protégée par Windows DPAPI dans %LOCALAPPDATA%\CloudDropNative. Le client utilise le service HTTPS CloudDrop, php/desktop.php et le serveur Rust sync/v1. La messagerie du site doit être active.

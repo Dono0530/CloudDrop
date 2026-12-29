@@ -1,0 +1,103 @@
+<?php
+declare(strict_types=1);
+// Separate from browser sessions. A desktop credential authorizes joining this
+// account's groups. Ordinary per-group agent keys cannot call these actions.
+$_COOKIE = [];
+require_once __DIR__.'/../config/init.php';
+session_write_close();
+header_remove('Set-Cookie');
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+function reply(array $result = [], int $status = 200): never {
+    http_response_code($status);
+    echo json_encode($result, JSON_THROW_ON_ERROR);
+    exit;
+}
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') reply([],405);
+$input = json_decode(file_get_contents('php://input',false,null,0,4097),true,4);
+if (!is_array($input)) reply([],400);
+$op = $input['op'] ?? '';
+$db = Database::getInstance();
+$settings = SiteControl::settings();
+if ($settings['maintenance_mode']==='1' || $settings['uploads_disabled']==='1' || $settings['downloads_disabled']==='1') reply([],503);
+$dir = rtrim(TEMP_DIR,'/').'/desktop-auth';
+if ($op === 'request') {
+    $email = AccountMail::normalize($input['email'] ?? '');
+    if (!$email || !Mailer::enabled()) reply([],400);
+    if (!AccountMail::allowDesktop($email)) reply([],429);
+    $nonce = bin2hex(random_bytes(32));
+    $user = $db->fetchOne('SELECT id,session_version FROM users WHERE email=? AND email_verified_at IS NOT NULL',[$email]);
+    if ($user && !SiteControl::isUserBanned((int)$user['id'])) {
+        if (!is_dir($dir) && !mkdir($dir,0700) && !is_dir($dir)) reply([],503);
+        foreach (glob($dir.'/*.otp') as $old) if (filemtime($old)<time()-600) @unlink($old);
+        $code = (string)random_int(10000000,99999999);
+        $row = [$user['id'],$user['session_version'],$email,hash('sha256',$nonce.$code),time()+600,5];
+        if (!file_put_contents($dir.'/'.hash('sha256',$nonce).'.otp',json_encode($row),LOCK_EX)) reply([],503);
+        Mailer::send($email,'Connexion à CloudDrop pour Windows',
+            "Votre code à usage unique est $code. Il expire dans 10 minutes.\n\nCette connexion autorise un ordinateur à rejoindre vos groupes de synchronisation. Ne communiquez ce code à personne. Ignorez ce message si vous n’avez pas demandé cette connexion.");
+    }
+    reply(['nonce'=>$nonce]);
+}
+if ($op === 'verify') {
+    $nonce=$input['nonce']??'';
+    $code=$input['code']??'';
+    if (!is_string($nonce)||!is_string($code)||!preg_match('/^[a-f0-9]{64}$/D',$nonce)) reply([],400);
+    $file=$dir.'/'.hash('sha256',$nonce).'.otp';
+    $f=@fopen($file,'r+');
+    if (!$f || !flock($f,LOCK_EX)) reply([],401);
+    $row=json_decode(stream_get_contents($f),true);
+    if (!$row || $row[4]<time() || $row[5]<=0) reply([],401);
+    $valid=hash_equals($row[3],hash('sha256',$nonce.$code));
+    rewind($f);
+    if (!ftruncate($f,0)) reply([],503);
+    if (!$valid) {
+        $row[5]--;
+        fwrite($f,json_encode($row));
+        fclose($f);
+        reply([],401);
+    }
+    unlink($file);
+    fclose($f);
+    $user=$db->fetchOne('SELECT id FROM users WHERE id=? AND session_version=? AND email=? AND email_verified_at IS NOT NULL',array_slice($row,0,3));
+    if (!$user || SiteControl::isUserBanned((int)$row[0])) reply([],403);
+    $secret=bin2hex(random_bytes(32));
+    $name=preg_replace('/[^a-zA-Z0-9_-]/','',substr((string)($input['pc']??'PC'),0,48));
+    $db->execute('INSERT INTO sync_devices(user_id,name,token_hash,session_version) VALUES(?,?,?,?)',
+        [$row[0],$name.' · '.bin2hex(random_bytes(3)),hash('sha256','cds_'.hash('sha256',$secret)),$row[1]]);
+    reply(['secret'=>$secret]);
+}
+$secret=$input['secret']??'';
+if (!is_string($secret)||!preg_match('/^[a-f0-9]{64}$/D',$secret)) reply([],401);
+$d=$db->fetchOne('SELECT d.id,d.user_id,u.pseudo FROM sync_devices d JOIN users u ON u.id=d.user_id
+    WHERE d.token_hash=? AND d.session_version=u.session_version AND u.email_verified_at IS NOT NULL',
+    [hash('sha256','cds_'.hash('sha256',$secret))]);
+if (!$d || SiteControl::isUserBanned((int)$d['user_id'])) reply([],401);
+$uid=(int)$d['user_id'];
+$device=(int)$d['id'];
+if ($op==='logout') {
+    $db->execute('DELETE FROM sync_devices WHERE id=? AND user_id=?',[$device,$uid]);
+    reply(['ok'=>true]);
+}
+if ($op==='create' || $op==='join') {
+    $pdo=$db->getPdo();
+    $pdo->beginTransaction();
+    if ($op==='create') {
+        $name=trim((string)($input['name']??''));
+        if(!preg_match('/^[^\p{C}]{1,80}$/uD',$name)) reply([],422);
+        try {$id=(int)$db->insert('INSERT INTO sync_groups(user_id,name) VALUES(?,?)',[$uid,$name]);}
+        catch(PDOException $e){$pdo->rollBack();reply([],409);}
+    } else {
+        $id=(int)($input['id']??0);
+        if (!$db->fetchOne('SELECT id FROM sync_groups WHERE id=? AND user_id=? AND file_name IS NULL FOR UPDATE',[$id,$uid])) reply([],403);
+    }
+    $db->execute('INSERT INTO sync_members(user_id,group_id,device_id) VALUES(?,?,?) ON DUPLICATE KEY UPDATE last_error=NULL',[$uid,$id,$device]);
+    $db->execute('INSERT INTO pending_sync(group_id,device_id,entry_id,revision) SELECT group_id,?,id,revision FROM sync_entries WHERE group_id=? ON DUPLICATE KEY UPDATE revision=VALUES(revision)',[$device,$id]);
+    $pdo->commit();
+    reply(['id'=>$id]);
+}
+if ($op!=='list') reply([],400);
+reply(['account'=>$d['pseudo'],'device'=>$device,'groups'=>$db->fetchAll(
+    'SELECT g.id,g.name,(SELECT COUNT(*) FROM sync_members m WHERE m.group_id=g.id) AS pcs,
+    (SELECT COUNT(*) FROM pending_sync p WHERE p.group_id=g.id AND p.device_id=?) AS pending
+    FROM sync_groups g WHERE g.user_id=? AND g.file_name IS NULL ORDER BY g.name',[$device,$uid])]);
+

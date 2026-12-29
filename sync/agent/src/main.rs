@@ -1,4 +1,7 @@
+#![cfg_attr(all(windows, feature = "native"), windows_subsystem = "windows")]
 mod api;
+#[cfg(all(windows, feature = "native"))]
+mod desktop;
 mod files;
 mod state;
 mod transfer;
@@ -188,6 +191,10 @@ async fn cycle(
 
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
+    #[cfg(all(windows, feature = "native"))]
+    if std::env::args_os().len() == 1 {
+        return desktop::open();
+    }
     let args = Args::parse();
     let config_file = fs::canonicalize(args.config).await?;
     let text = fs::read_to_string(&config_file).await?;
@@ -317,6 +324,8 @@ async fn main() -> Result<()> {
                 continue;
             }
             Ok(()) => {
+                #[cfg(feature = "native")]
+                eprintln!("SYNC_OK");
                 backoff = 2;
                 full = false;
                 changes.clear();

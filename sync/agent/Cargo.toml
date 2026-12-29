@@ -20,3 +20,12 @@ fs2 = "0.4"
 walkdir = "2"
 
 tempfile = "3"
+[target.'cfg(windows)'.dependencies]
+eframe = {optional=true, version="0.31", default-features=false, features=["glow","default_fonts"] }
+rfd = {version="0.15",optional=true}
+windows-sys = {optional=true,version="0.59",features=["Win32_Security_Cryptography","Win32_Foundation"]}
+
+sha2 = {version="0.10",optional=true}
+[features]
+native = ["dep:eframe","dep:rfd","dep:windows-sys","dep:sha2"]
+

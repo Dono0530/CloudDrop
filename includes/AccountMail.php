@@ -51,6 +51,8 @@ final class AccountMail
     }
 
     /** Rate limits persist across sessions. A lookup never reveals whether a user exists. */
+    public static function allowDesktop(string $email): bool { return self::allow('desktop', $email); }
+
     private static function allow(string $scope, string $address): bool
     {
         $db = Database::getInstance();
