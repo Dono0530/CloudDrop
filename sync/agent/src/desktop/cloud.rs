@@ -577,13 +577,7 @@ impl Desktop {
                 for (ui, (icon, label, value, tint)) in cols.iter_mut().zip(row) {
                     card(ui).inner_margin(20).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        egui::Frame::new()
-                            .fill(tint.gamma_multiply(0.13))
-                            .inner_margin(10)
-                            .corner_radius(12.)
-                            .show(ui, |ui| {
-                                ui.label(R::new(*icon).size(24.).color(*tint));
-                            });
+                        badge(ui, icon, *tint, 48.);
                         ui.add_space(7.);
                         ui.label(theme::title(value, 26.));
                         ui.label(R::new(*label).color(theme::muted(ui)));
@@ -767,11 +761,7 @@ impl Desktop {
                                     egui::TextEdit::singleline(&mut self.cloud.search)
                                         .frame(false)
                                         .desired_width(field)
-                                        .hint_text(if dashboard {
-                                            "Rechercher un fichier…"
-                                        } else {
-                                            "Rechercher dans ce dossier…"
-                                        }),
+                                        .hint_text("Rechercher dans ce dossier…"),
                                 );
                                 if r.has_focus() {
                                     ui.painter().hline(
@@ -839,7 +829,7 @@ impl Desktop {
             self.refresh();
         }
         ui.add_space(5.);
-        let folders = if dashboard || !self.cloud.search.is_empty() {
+        let folders = if !self.cloud.search.is_empty() {
             vec![]
         } else {
             rows(&self.cloud.data, "folders")
@@ -891,14 +881,7 @@ impl Desktop {
                 });
             }
             ui.add_space(5.);
-            ui.label(theme::title(
-                if dashboard {
-                    "Fichiers récents"
-                } else {
-                    "Fichiers"
-                },
-                15.,
-            ));
+            ui.label(theme::title("Fichiers", 15.));
             ui.add_space(6.);
             if files.is_empty() {
                 ui.label(R::new("Aucun fichier à afficher.").color(theme::muted(ui)));
@@ -931,9 +914,6 @@ impl Desktop {
                 if files.len() > 100 && ui.button("Suivant").clicked() {
                     self.cloud.offset += 100;
                     self.refresh();
-                }
-                if dashboard && button(ui, "Tout voir", false) {
-                    self.switch(1);
                 }
             });
         });
@@ -968,7 +948,7 @@ impl Desktop {
             if w > 610. && !files.is_empty() {
                 ui.horizontal(|ui| {
                     for (title, width) in [
-                        ("FICHIER", w - 413.),
+                        ("FICHIER", w - 397.),
                         ("TAILLE", 80.),
                         ("DATE", 118.),
                         ("ACTIONS", 155.),
@@ -977,6 +957,7 @@ impl Desktop {
                             egui::vec2(width, 22.),
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
+                                ui.set_width(width);
                                 ui.label(theme::title(title, 12.).color(theme::muted(ui)));
                             },
                         );
@@ -1010,7 +991,7 @@ impl Desktop {
                     ui.label("Aucune activité.");
                 }
                 for e in events {
-                    ui.label(text(&e, "action"));
+                    ui.label(activity(text(&e, "action")));
                     ui.label(
                         R::new(text(&e, "created_at"))
                             .color(theme::muted(ui))
@@ -1212,7 +1193,7 @@ impl Desktop {
             card(ui).fill(theme::nav_fill(ui.ctx())).inner_margin(32).show(ui,|ui|{
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui|{
-                    egui::Frame::new().inner_margin(15).corner_radius(16.).fill(theme::primary(ui).gamma_multiply(0.12)).show(ui,|ui|{ui.label(R::new(if folders{"\u{f3d8}"}else{"\u{f470}"}).size(26.).color(theme::primary(ui)));});
+                    badge(ui,if folders{"\u{f3d8}"}else{"\u{f470}"},theme::primary(ui),58.);
                     ui.add_space(8.);
                     ui.label(theme::title(if folders{"Aucun dossier partagé"}else{"Aucun lien de partage"},17.));
                     ui.label(R::new(if folders{"Partagez un dossier depuis la page Fichiers pour accorder un accès en lecture ou en écriture."}else{"Créez un lien depuis la page Fichiers pour partager un fichier."}).color(theme::muted(ui)));
@@ -1495,7 +1476,7 @@ impl Desktop {
                         painter.rect_stroke(
                             r,
                             12.,
-                            egui::Stroke::new(2., theme::primary(ui)),
+                            egui::Stroke::new(2_f32, theme::primary(ui)),
                             egui::StrokeKind::Inside,
                         );
                     }
@@ -1588,7 +1569,7 @@ impl Desktop {
                     "{}   •   {}   •   {}   {}",
                     text(&a, "created_at"),
                     text(&a, "pseudo"),
-                    text(&a, "action"),
+                    activity(text(&a, "action")),
                     text(&a, "details")
                 ));
             }
@@ -1748,4 +1729,27 @@ fn link_status_priority() {
     assert_eq!(share_state(&json!({"status":"active","end":1})), 2);
     assert_eq!(share_state(&json!({"status":"limited"})), 3);
     assert_eq!(share_state(&json!({"status":"active"})), 1);
+}
+
+fn badge(ui: &mut egui::Ui, icon: &str, tint: C, side: f32) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+    ui.painter().rect_filled(r, 13., tint.gamma_multiply(0.13));
+    ui.painter().text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        icon,
+        egui::FontId::proportional(24.),
+        tint,
+    );
+}
+fn activity(value: &str) -> &str {
+    match value {
+        "login" => "Connexion",
+        "logout" => "Déconnexion",
+        "upload" => "Import de fichier",
+        "download" => "Téléchargement",
+        "delete" => "Suppression",
+        "share" => "Partage",
+        _ => value,
+    }
 }

@@ -641,6 +641,7 @@ impl eframe::App for Desktop {
              if !owned.iter().any(|g|g["id"]==self.invite_group){self.invite_group=first["id"].as_i64().unwrap();}
              let current=owned.iter().find(|g|g["id"]==self.invite_group).unwrap();
              ui.horizontal_wrapped(|ui|{
+               ui.spacing_mut().interact_size.y=40.;
                egui::ComboBox::from_id_salt("group").width(150.).selected_text(current["name"].as_str().unwrap_or_default()).show_ui(ui,|ui|{
                  for g in &owned{ui.selectable_value(&mut self.invite_group,g["id"].as_i64().unwrap(),g["name"].as_str().unwrap_or_default());}
                });

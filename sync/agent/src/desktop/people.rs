@@ -114,7 +114,7 @@ impl Picker {
             });
         } else if let Some(message) = self.message {
             ui.label(R::new(message).color(theme::muted(ui)));
-        } else if self.name.trim().chars().count() < 2 {
+        } else if (!mail || !self.name.is_empty()) && self.name.trim().chars().count() < 2 {
             ui.label(
                 R::new("Saisissez au moins deux caractères.")
                     .size(13.)

@@ -381,7 +381,15 @@ pub fn drop_area(ui: &mut egui::Ui, title_text: &str, cta: &str) -> bool {
             ui.set_width(ui.available_width());
             ui.vertical_centered(|ui| {
                 ui.add_space(12.);
-                ui.label(R::new("\u{f297}").size(50.).color(color));
+                if cta=="Parcourir vos fichiers"{
+                    let (r,_)=ui.allocate_exact_size(egui::vec2(110.,68.),egui::Sense::hover());
+                    for (x,icon) in [(-27.,"\u{f36c}"),(27.,"\u{f38a}"),(0.,"\u{f297}")]{
+                        let pos=r.center()+egui::vec2(x,if x==0.{-4.}else{4.});
+                        let tile=egui::Rect::from_center_size(pos,egui::vec2(52.,60.));
+                        ui.painter().rect_filled(tile,12.,if x==0.{color}else{nav_fill(ui.ctx())});
+                        ui.painter().text(pos,egui::Align2::CENTER_CENTER,icon,egui::FontId::proportional(26.),if x==0.{nav_fill(ui.ctx())}else{color});
+                    }
+                }else{ui.label(R::new("\u{f297}").size(50.).color(color));}
                 ui.add_space(10.);
                 ui.label(title(title_text, 18.));
                 let click=if cta=="Parcourir vos fichiers"{
