@@ -35,5 +35,6 @@ raw-window-handle={version="0.6",optional=true}
 image={version="0.25",default-features=false,features=["jpeg","png","webp","gif"],optional=true}
 ring={version="0.17",optional=true}
 hex={workspace=true,optional=true}
+windows = { version = "0.58", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Foundation"] }
 [features]
 native = ["dep:ring","dep:hex","dep:eframe","dep:rfd","dep:windows-sys","dep:sha2","dep:tray-icon","dep:winreg","dep:webbrowser","dep:rand","dep:webrtc","dep:image","dep:raw-window-handle"]

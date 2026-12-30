@@ -21,6 +21,7 @@ use tokio::sync::Semaphore;
 struct App {
     db: MySqlPool,
     cipher: Arc<XChaCha20Poly1305>,
+    changes: tokio::sync::broadcast::Sender<i64>,
     quota: i64,
     require_email: bool,
     permits: Arc<Semaphore>,
@@ -87,12 +88,54 @@ async fn authenticate(app: &App, headers: &HeaderMap) -> Result<Device> {
     Ok(Device { id, user })
 }
 
+// Subscribe first, then check the durable queues to close the reconnect race.
+async fn changes(
+    State(app): State<App>,
+    Extension(d): Extension<Device>,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Result<StatusCode> {
+    let mut rx = app.changes.subscribe();
+    let groups = query
+        .get("ids")
+        .ok_or(INVALID)?
+        .split(',')
+        .map(str::parse::<i64>)
+        .collect::<std::result::Result<std::collections::HashSet<_>, _>>()
+        .map_err(|_| INVALID)?;
+    if groups.len() > 512 {
+        return Err(INVALID);
+    }
+    let check = async {
+        loop {
+            let ids=sqlx::query_scalar::<_,i64>("SELECT DISTINCT group_id FROM pending_sync WHERE device_id=? UNION SELECT DISTINCT group_id FROM pending_guest WHERE device_id=?")
+                .bind(d.id).bind(d.id).fetch_all(&app.db).await?;
+            if ids.iter().any(|id| groups.contains(id)) {
+                return Ok::<_, Error>(());
+            }
+            loop {
+                match rx.recv().await {
+                    Ok(id) if !groups.contains(&id) => continue,
+                    _ => break,
+                }
+            }
+        }
+    };
+    if let Ok(result) = tokio::time::timeout(Duration::from_secs(22), check).await {
+        result?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn guard(State(app): State<App>, mut req: Request, next: Next) -> Result<Response> {
     let _permit = app
         .permits
         .try_acquire()
         .map_err(|_| Error(StatusCode::TOO_MANY_REQUESTS))?;
     let device = authenticate(&app, req.headers()).await?;
+    // Waiting clients must never exhaust the transfer slots.
+    if req.uri().path().ends_with("/groups/changes") {
+        drop(_permit);
+    }
     req.extensions_mut().insert(device);
     let mut res = next.run(req).await;
     res.headers_mut()
@@ -230,12 +273,14 @@ async fn main() -> anyhow::Result<()> {
     let app = App {
         db: db.clone(),
         cipher: Arc::new(XChaCha20Poly1305::new_from_slice(&bytes).unwrap()),
+        changes: tokio::sync::broadcast::channel(256).0,
         quota,
         require_email: env::var("SYNC_REQUIRE_EMAIL").as_deref() != Ok("0"),
         permits: Arc::new(Semaphore::new(8)),
     };
     let api = Router::new()
         .route("/groups", get(groups))
+        .route("/groups/changes", get(changes))
         .route("/groups/{g}/status", post(status))
         .route("/groups/{g}/missing", post(blocks::missing))
         .route(

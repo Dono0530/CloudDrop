@@ -259,6 +259,43 @@ class Agents(unittest.TestCase):
                 proxy.shutdown()
                 thread.join()
 
+    def test_rate_limits(self):
+        for side in ("A","B"):
+            cfg=self.work/side/"config.json"
+            cfg.write_text(json.dumps(dict(json.loads(cfg.read_text()),upload_kib=128,download_kib=128)))
+        payload=os.urandom(160*1024)
+        (self.left/"pace.bin").write_bytes(payload)
+        for side in ("A","B"):
+            start=time.monotonic()
+            self.once(side)
+            self.assertGreater(time.monotonic()-start,1.1)
+        self.assertEqual((self.right/"pace.bin").read_bytes(),payload)
+
+    def test_live_pair(self):
+        agents = [subprocess.Popen(self.command(side, "run"), cwd=self.work) for side in ("A","B")]
+        def until(predicate):
+            deadline=time.monotonic()+8
+            while not predicate():
+                self.assertLess(time.monotonic(),deadline)
+                time.sleep(.05)
+        try:
+            until(lambda: server.sql(f"SELECT COUNT(*) FROM sync_members WHERE group_id={self.group} AND last_sync IS NOT NULL;")=="2")
+            src=self.left/"live.txt"
+            dst=self.right/src.name
+            start=time.monotonic()
+            src.write_bytes(b"live")
+            until(lambda: dst.exists() and dst.read_bytes()==b"live")
+            print("Live transfer seconds",round(time.monotonic()-start,3))
+            until(lambda: not self.pending())
+            src.unlink()
+            until(lambda: not dst.exists() and not self.pending())
+            if os.name=="nt":
+                self.assertFalse(list(self.right.glob(".clouddrop-corbeille-*")))
+        finally:
+            for proc in agents:
+                proc.terminate()
+                proc.wait(timeout=5)
+
     def test_background_change(self):
         with subprocess.Popen(self.command("A", "run"), cwd=self.work) as agent:
             def wait_for(condition, message):

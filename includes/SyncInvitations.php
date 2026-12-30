@@ -5,6 +5,16 @@ final class SyncInvitations
 {
     public function __construct(private Database $db, private int $uid) {}
 
+    public function suggestions(string $prefix): array
+    {
+        $prefix=trim($prefix);
+        if (!preg_match('/^[\pL\pN_. -]{2,40}$/uD',$prefix)) return [];
+        $prefix=str_replace('_','!_',$prefix).'%';
+        return array_column($this->db->fetchAll(
+            "SELECT pseudo FROM users WHERE id<>? AND is_banned=0 AND pseudo LIKE ? ESCAPE '!' ORDER BY pseudo LIMIT 6",
+            [$this->uid,$prefix]),'pseudo');
+    }
+
     public function visible(): array
     {
         return $this->db->fetchAll("SELECT g.id,g.name,o.pseudo AS owner,u.pseudo AS guest,

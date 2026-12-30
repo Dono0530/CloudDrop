@@ -28,6 +28,14 @@ struct Profile {
     paused: bool,
     #[serde(default)]
     manual_start: bool,
+    #[serde(default)]
+    upload_kib: u32,
+    #[serde(default)]
+    download_kib: u32,
+    #[serde(default)]
+    quit_on_close: bool,
+    #[serde(default)]
+    grid: bool,
 }
 fn protect(mut bytes: Vec<u8>, encode: bool) -> Result<Vec<u8>> {
     let input = CRYPT_INTEGER_BLOB {
@@ -82,6 +90,7 @@ fn only_explicit_revocation_ends_session() {
 }
 enum Event {
     Update(String),
+    Suggestions(i64, String, Vec<String>),
     Picture(egui::ColorImage),
     Direct(u64, direct::Update),
     Pause,
@@ -108,7 +117,12 @@ struct Desktop {
     login: Option<tokio::task::JoinHandle<()>>,
     groups: Vec<Value>,
     invitations: Vec<Value>,
+    usage: (i64, i64),
     invite_target: String,
+    suggesting: i64,
+    suggestions: Vec<String>,
+    lookup: Option<tokio::task::JoinHandle<()>>,
+    members: Vec<Value>,
     allow_write: bool,
     device: i64,
     choice: Option<(i64, PathBuf)>,
@@ -167,7 +181,7 @@ impl Desktop {
         std::fs::write(
             &cfg,
             serde_json::to_vec(
-                &json!({"server":SITE,"token_file":"-","state_dir":self.home.join(format!("index-{}",self.device)),"folders":folders}),
+                &json!({"server":SITE,"token_file":"-","state_dir":self.home.join(format!("index-{}",self.device)),"folders":folders,"upload_kib":self.profile.upload_kib,"download_kib":self.profile.download_kib}),
             )?,
         )?;
         let exe = std::env::current_exe()?;
@@ -307,13 +321,18 @@ impl Desktop {
                 self.request("list", json!({}));
             }
             "list" => {
-                if self.account.is_empty() && !self.profile.manual_start {
+                if self.account.is_empty() && !self.profile.manual_start && update::installed() {
                     if let Err(e) = windows::startup(true) {
                         self.notice = e.to_string();
                     }
                 }
                 self.reconnect = None;
                 self.appearance = v["style"].as_str().unwrap_or("graphite").into();
+                self.members = v["members"].as_array().cloned().unwrap_or_default();
+                self.usage = (
+                    v["used"].as_i64().unwrap_or_default(),
+                    v["quota"].as_i64().unwrap_or_default(),
+                );
                 self.device = v["device"].as_i64().unwrap();
                 self.account = v["account"].as_str().unwrap().into();
                 self.invitations = v["invitations"].as_array().cloned().unwrap_or_default();
@@ -330,6 +349,8 @@ impl Desktop {
             }
             "invitation" => {
                 self.invite_target.clear();
+                self.suggestions.clear();
+                self.suggesting = 0;
                 self.allow_write = false;
                 self.request("list", json!({}));
             }
@@ -356,6 +377,8 @@ impl Desktop {
                 self.groups.clear();
                 self.invitations.clear();
                 self.invite_target.clear();
+                self.suggestions.clear();
+                self.suggesting = 0;
                 self.profile = Profile::default();
                 self.choice = None;
                 self.save()?;
@@ -398,7 +421,11 @@ fn button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
     let fill = if main {
         accent
     } else {
-        v.widgets.inactive.weak_bg_fill
+        if dark {
+            C::from_rgba_unmultiplied(22, 32, 55, 195)
+        } else {
+            C::WHITE
+        }
     };
     let radius = if v.window_corner_radius.nw >= 20 {
         22.
@@ -411,7 +438,7 @@ fn button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
         v.window_stroke
     };
     ui.add(
-        egui::Button::new(theme::title(label, 15.).color(ink))
+        egui::Button::new(theme::title(label, 13.5).color(ink))
             .min_size(egui::vec2(0., 42.))
             .fill(fill)
             .stroke(stroke)
@@ -431,7 +458,7 @@ impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         use egui::ViewportCommand as V;
         if self.tray.is_some() && !self.quitting {
-            if ctx.input(|i| i.viewport().close_requested()) {
+            if !self.profile.quit_on_close && ctx.input(|i| i.viewport().close_requested()) {
                 ctx.send_viewport_cmd(V::CancelClose);
                 ctx.send_viewport_cmd(V::Visible(false));
             }
@@ -458,6 +485,11 @@ impl eframe::App for Desktop {
         }
         while let Ok(event) = self.rx.try_recv() {
             match event {
+                Event::Suggestions(id, q, names) => {
+                    if self.suggesting == id && self.invite_target.trim() == q {
+                        self.suggestions = names;
+                    }
+                }
                 Event::Update(s) => self.release = s,
                 Event::Quit => {
                     self.quitting = true;
@@ -519,7 +551,10 @@ impl eframe::App for Desktop {
         if connected {
             self.sidebar(ctx);
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(32)).show(ctx,|ui|{
+        egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(if ctx.screen_rect().width()<950.{16}else{32})).show(ctx,|ui|{
+        let w=ui.available_width().min(1414.);
+        let pad=(ui.available_width()-w)/2.;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(ui.cursor().min+egui::vec2(pad,14.),egui::vec2(w,ui.available_height()-14.))),|ui|{
         let accent=theme::primary(ui);let muted=theme::muted(ui);
         ui.add_enabled_ui(!self.busy,|ui|{
         if !connected{
@@ -560,14 +595,12 @@ impl eframe::App for Desktop {
         ui.label(R::new(format!("\u{f65e}    CloudDrop pour Windows    •    {}",self.release)).size(13.).color(muted));
        });
      } else {
-       if (1..=3).contains(&self.cloud.tab){
-           let title=["","Mes fichiers","Partages","Mon compte"][self.cloud.tab];
-           ui.label(theme::title(title,31.));ui.add_space(8.);
-           card(ui).show(ui,|ui|{ui.set_width(ui.available_width());self.cloud_ui(ui);});return;
-       }
-       if self.cloud.tab==4 {self.direct_ui(ui);return;}
-
-       ui.label(theme::title("Synchronisation",31.));
+       if self.cloud.tab==5 {self.settings(ui);return;}
+       if self.cloud.tab==4 {egui::ScrollArea::vertical().show(ui,|ui|self.direct_ui(ui));return;}
+       if self.cloud.tab!=0 {self.cloud_ui(ui);return;}
+       ui.label(R::new("\u{f130}  ESPACE PERSONNEL").size(12.).color(accent));
+       ui.label(theme::title("Synchronisation",34.));
+       ui.label(R::new("Les PC hors ligne récupèrent leurs modifications à la prochaine connexion.").color(muted));
        egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(7).corner_radius(14.).show(ui,|ui|{ui.label(R::new(&self.status).color(accent));});
        ui.add_space(12.);
        ui.horizontal_wrapped(|ui|{
@@ -602,27 +635,59 @@ impl eframe::App for Desktop {
 }
        egui::ScrollArea::vertical().max_height((ui.available_height()-70.).max(80.)).show(ui,|ui|{
         self.invitation_list(ui);
+        if !self.groups.is_empty(){ui.label(theme::title("Fichiers et dossiers",18.));ui.add_space(6.);}
         for g in self.groups.clone(){
          let id=g["id"].as_i64().unwrap();
          card(ui).show(ui,|ui|{
           ui.set_width(ui.available_width());
           ui.horizontal_wrapped(|ui|{
-           ui.label(R::new(g["name"].as_str().unwrap()).strong().size(19.));
+           ui.label(R::new("\u{f3d8}").size(24.).color(accent));ui.label(theme::title(g["name"].as_str().unwrap(),18.));
            let access=match g["permission"].as_str(){
              Some("read")=>"Lecture seule".to_owned(),Some(_)=>"Lecture et écriture".to_owned(),None=>format!("{} PC",g["pcs"])
            };
            ui.label(R::new(format!("{access}  •  {} en attente",g["pending"])).color(muted));
           });
+          for pc in self.members.iter().filter(|pc|pc["group_id"]==id){
+            ui.separator();ui.horizontal_wrapped(|ui|{
+                ui.label(theme::title(pc["name"].as_str().unwrap_or("PC"),14.));
+                ui.label(R::new(pc["last_sync"].as_str().unwrap_or("Premier cycle en attente")).size(12.).color(muted));
+                if let Some(msg)=pc["last_error"].as_str(){ui.colored_label(ui.visuals().error_fg_color,msg);}
+                else if !pc["last_sync"].is_null(){ui.label(R::new("\u{f26b}  Synchronisé").color(if ui.visuals().dark_mode{C::from_rgb(123,226,194)}else{C::from_rgb(9,113,80)}));}
+            });
+          }
           if g["guest"]!=1{
              ui.push_id(id,|ui|{
                ui.collapsing("Inviter un utilisateur",|ui|{
                  ui.horizontal_wrapped(|ui|{
-                    ui.add(egui::TextEdit::singleline(&mut self.invite_target).hint_text("Pseudo ou e-mail").margin(8.));
+                    let mut target=if self.suggesting==id {self.invite_target.clone()}else{String::new()};
+                    let input=ui.add(egui::TextEdit::singleline(&mut target).hint_text("Pseudo ou e-mail").margin(8.));
+                    if input.gained_focus()||input.changed(){
+                        if self.suggesting!=id{self.allow_write=false;}
+                        self.suggesting=id;self.invite_target=target;
+                        self.suggestions.clear();
+                        if let Some(task)=self.lookup.take(){task.abort();}
+                        let q=self.invite_target.trim().to_owned();
+                        if q.chars().count()>=2 && !q.contains('@'){
+                            let client=self.client.clone();let tx=self.tx.clone();let ctx=ui.ctx().clone();let secret=self.profile.secret.clone();
+                            self.lookup=Some(self.rt.spawn(async move{
+                                tokio::time::sleep(Duration::from_millis(250)).await;
+                                if let Ok(resp)=client.post(format!("{SITE}/php/desktop.php")).json(&json!({"op":"suggest","name":q,"secret":secret})).send().await{
+                                    if let Ok(v)=resp.json::<Value>().await{
+                                        let _=tx.send(Event::Suggestions(id,q,serde_json::from_value(v["names"].clone()).unwrap_or_default()));ctx.request_repaint();
+                                    }
+                                }
+                            }));
+                        }
+                    }
+                    if self.suggesting!=id{return;}
                     ui.checkbox(&mut self.allow_write,"Autoriser l’écriture");
                     if button(ui,"Inviter",true){
                        self.request("invitation",json!({"id":id,"operation":"invite","target":self.invite_target.trim(),"permission":if self.allow_write{"write"}else{"read"}}));
                     }
                  });
+                 if self.suggesting==id{ui.horizontal_wrapped(|ui|{
+                    for pseudo in self.suggestions.clone(){if theme::action(ui,&pseudo).clicked(){self.invite_target=pseudo;self.suggestions.clear();}}
+                 });}
                });
              });
           }
@@ -643,6 +708,7 @@ impl eframe::App for Desktop {
     if let Some(value)=self.progress{ui.add(egui::ProgressBar::new(value).fill(accent).show_percentage());}else if self.busy{ui.spinner();}
     if !self.notice.is_empty(){egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(8).corner_radius(10.).show(ui,|ui|{ui.label(R::new(&self.notice).color(accent));});}
    });
+        });
     }
 }
 pub fn open() -> Result<()> {
@@ -695,7 +761,12 @@ pub fn open() -> Result<()> {
         status: String::new(),
         groups: vec![],
         invitations: vec![],
+        usage: (0, 0),
         invite_target: String::new(),
+        suggesting: 0,
+        suggestions: vec![],
+        lookup: None,
+        members: vec![],
         allow_write: false,
         device: 0,
         child: None,
@@ -713,7 +784,7 @@ pub fn open() -> Result<()> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(windows::icon())
-            .with_inner_size([1080., 730.])
+            .with_inner_size([1250., 680.])
             .with_min_inner_size([720., 530.]),
         ..Default::default()
     };

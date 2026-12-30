@@ -122,6 +122,7 @@ pub async fn commit(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    let _ = app.changes.send(g);
     Ok((
         StatusCode::OK,
         Json(Entry {

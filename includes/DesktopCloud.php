@@ -58,10 +58,15 @@ try {
         $key='cd_'.bin2hex(random_bytes(32));
         $db->execute("INSERT INTO api_keys(user_id,session_version,label,digest,scope,expires_at) SELECT user_id,session_version,?,?,?,NOW()+INTERVAL $days DAY FROM sync_devices WHERE id=? AND user_id=?",[$name,hash('sha256',$key),$scope,$device,$uid]);
         reply(['key'=>$key]);
+    case 'suggest': reply(['names'=>$sharing->suggestions($name)]);
     case 'cloud':
         $filters=['visible_to_user_id'=>$uid,'folder_id'=>$folder,'search'=>$name,'limit'=>101,'offset'=>max(0,(int)($input['offset']??0))];
-        if ($name!=='') unset($filters['folder_id']);
-        reply(['files'=>$fields($fm->getFiles($filters),'id original_name file_size sha256 uploader_name risk_level uploaded_at'),
+        $filters['sort']=['date_desc','date_asc','size_asc','size_desc'][(int)($input['sort']??0)]??'date_desc';
+        $filters['kind']=(int)($input['kind']??0);
+        if (!empty($input['recent']) || ($name!=='' && !isset($input['kind']))) unset($filters['folder_id']);
+        $files=$fields($fm->getFiles($filters),'id original_name file_size sha256 uploader_name risk_level uploaded_at');
+        foreach ($files as $index=>$file) $files[$index]['local_date']=Ui::formatDate($file['uploaded_at']);
+        reply(['files'=>$files,
             'folders'=>$fields($fm->getChildFolders($folder,$uid),'id name'),
             'targets'=>$fields($fm->getFoldersForUpload($uid),'id name'),
             'chunk'=>CHUNK_SIZE,'stats'=>$fm->getUserStats($uid),'quota'=>$fm->getUserStorageQuota($uid)]);

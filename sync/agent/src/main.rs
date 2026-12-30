@@ -48,6 +48,10 @@ enum Command {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
+    #[serde(default)]
+    upload_kib: u32,
+    #[serde(default)]
+    download_kib: u32,
     server: String,
     token_file: PathBuf,
     state_dir: PathBuf,
@@ -226,7 +230,7 @@ async fn main() -> Result<()> {
         (path, secret)
     };
     let token = secret.trim().trim_start_matches('\u{feff}');
-    let api = Api::new(&config.server, token)?;
+    let api = Api::new(&config.server, token)?.limits(config.upload_kib, config.download_kib);
     if matches!(args.command, Command::Groups) {
         for group in api.groups().await? {
             println!(
@@ -309,6 +313,11 @@ async fn main() -> Result<()> {
     for root in folders.iter().map(|f| &f.root).collect::<BTreeSet<_>>() {
         watcher.watch(root, RecursiveMode::Recursive)?;
     }
+    let ids = folders
+        .iter()
+        .map(|f| f.id.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
     let mut last_scan = std::time::Instant::now();
     let mut full = true;
     let mut changes = BTreeSet::new();
@@ -355,11 +364,11 @@ async fn main() -> Result<()> {
         }
         tokio::select! {
             _=tokio::signal::ctrl_c()=>return Ok(()),
-            _=sleep(Duration::from_secs(30))=>{},
+            _=api.changes(&ids)=>{},
             event=rx.recv()=>{
                 let Some(event)=event else {bail!("surveillance interrompue")};
                 changes.extend(event.paths);
-                sleep(Duration::from_millis(650)).await;
+                sleep(Duration::from_millis(100)).await;
             }
         }
         for _ in 0..1024 {

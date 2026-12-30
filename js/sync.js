@@ -42,3 +42,25 @@
         hint.textContent = 'Configuration générée sans la clé de l’appareil.';
     });
 })();
+
+(() => {
+    const field = document.querySelector('input[list="sync-people"]');
+    if (!field) return;
+    let timer;
+    field.addEventListener('input', () => {
+        clearTimeout(timer);
+        const q = field.value.trim();
+        field.list.replaceChildren();
+        if (q.length < 2 || q.includes('@')) return;
+        timer = setTimeout(async () => {
+            try {
+                const url = new URL(location.pathname, location.origin);
+                url.searchParams.set('suggest', q);
+                const res = await fetch(url);
+                if (!res.ok) return;
+                const users = await res.json();
+                if (field.value.trim() === q) field.list.replaceChildren(...users.map(name => new Option(name, name)));
+            } catch { /* La saisie manuelle reste disponible. */ }
+        }, 250);
+    });
+})();

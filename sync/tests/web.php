@@ -81,7 +81,10 @@ try {
     $sender=new SyncInvitations($db,$ids[0]);
     $recipient=new SyncInvitations($db,$ids[1]);
     $target=$db->fetchOne('SELECT pseudo FROM users WHERE id=?',[$ids[1]])['pseudo'];
-    $invite=['operation'=>'invite','id'=>$id,'target'=>$target];
+    check(in_array($target,$sender->suggestions($target),true));
+    check($recipient->suggestions($target)===[]);
+    check($sender->suggestions('%%')===[]);
+    $invite=['operation' =>'invite','id'=>$id,'target'=>$target];
     $attach=['operation'=>'attach','id'=>$id,'device'=>$stranger];
     $sender->change($invite);
     $recipient->change(['operation'=>'decline','id'=>$id]);

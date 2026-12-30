@@ -58,23 +58,34 @@ impl Direct {
 }
 impl Desktop {
     pub(super) fn direct_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Transfert direct");
-        ui.label("WebRTC chiffré • 256 Mio maximum • Lien valable 15 minutes pour quatre demandes");
-        ui.label("Toute personne avec le lien peut recevoir le fichier. Les participants voient leurs adresses IP et le serveur STUN de Cloudflare reçoit votre IP.");
+        ui.label(theme::title("Transfert direct", 34.));
+        ui.label(
+            R::new("Envoyez un fichier sans le stocker sur CloudDrop.").color(theme::muted(ui)),
+        );
+        ui.add_space(14.);
+
         let mut send = None;
         let mut receive = false;
         let d = &mut self.direct;
         if d.stop.is_none() {
             card(ui).show(ui, |ui| {
-                ui.strong("Envoyer sans stockage sur le serveur");
-                if button(ui, "Choisir un fichier à envoyer", true) {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui|{
+                    ui.label(theme::title("\u{f1d6}   Envoi de fichier",18.));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(R::new("WebRTC chiffré").color(theme::primary(ui)));});
+                });ui.add_space(14.);
+                send = ui.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
+                if theme::drop_area(ui, "Déposez un fichier ici", "Parcourir vos fichiers") {
                     send = rfd::FileDialog::new().pick_file();
                 }
-                ui.separator();
+                ui.add_space(8.);
+                ui.label("256 Mio maximum     ·     15 min     ·     4 demandes max.");
+                ui.label("Toute personne avec le lien peut recevoir le fichier. Les participants voient leurs adresses IP et le serveur STUN de Cloudflare reçoit votre IP.");
+                ui.add_space(12.);ui.separator();
                 ui.strong("Recevoir un fichier");
                 ui.add(
                     egui::TextEdit::singleline(&mut d.input)
-                        .desired_width(520.)
+                        .margin(12.).desired_width(ui.available_width()-26.)
                         .hint_text("Collez le lien CloudDrop /p2p#…"),
                 );
                 receive = button(ui, "Rejoindre", false);

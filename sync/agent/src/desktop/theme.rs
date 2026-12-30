@@ -4,7 +4,7 @@ pub fn fonts(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
     let dir =
         PathBuf::from(std::env::var_os("WINDIR").unwrap_or("C:\\Windows".into())).join("Fonts");
-    for (name, file) in [("Segoe", "segoeui.ttf"), ("Semibold", "seguisb.ttf")] {
+    for (name, file) in [("Segoe", "segoeui.ttf"), ("Semibold", "segoeuib.ttf")] {
         if let Ok(data) = std::fs::read(dir.join(file)) {
             defs.font_data
                 .insert(name.into(), FontData::from_owned(data).into());
@@ -29,20 +29,20 @@ pub fn fonts(ctx: &egui::Context) {
     }
     ctx.set_fonts(defs);
     ctx.style_mut(|s| {
-        s.spacing.item_spacing = egui::vec2(10., 10.);
+        s.spacing.item_spacing = egui::vec2(8., 8.);
         s.spacing.button_padding = egui::vec2(14., 9.);
         s.spacing.interact_size.y = 30.;
         s.text_styles
-            .insert(egui::TextStyle::Body, egui::FontId::proportional(15.));
+            .insert(egui::TextStyle::Body, egui::FontId::proportional(14.));
         s.text_styles
-            .insert(egui::TextStyle::Button, egui::FontId::proportional(15.));
+            .insert(egui::TextStyle::Button, egui::FontId::proportional(14.));
         s.text_styles
             .insert(egui::TextStyle::Heading, egui::FontId::proportional(24.));
     });
 }
 pub fn title(s: impl Into<String>, size: f32) -> R {
     let t = R::new(s).size(size).strong();
-    if std::path::Path::new("C:\\Windows\\Fonts\\seguisb.ttf").is_file() {
+    if std::path::Path::new("C:\\Windows\\Fonts\\segoeuib.ttf").is_file() {
         t.family(FontFamily::Name("Semibold".into()))
     } else {
         t
@@ -83,7 +83,7 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
     v.window_stroke = Stroke::new(
         1_f32,
         if dark {
-            C::from_white_alpha(34)
+            rgb(0x35435b)
         } else {
             C::from_black_alpha(23)
         },
@@ -92,7 +92,7 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
     v.selection.bg_fill = rgb(action).gamma_multiply(0.24);
     v.selection.stroke = Stroke::new(1_f32, fg);
     let normal = if dark {
-        C::from_white_alpha(15)
+        rgb(0x1d2c43)
     } else {
         C::from_black_alpha(9)
     };
@@ -108,11 +108,11 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
         w.bg_stroke = rim;
         w.weak_bg_fill = fill;
     }
-    v.extreme_bg_color = rgb(glass);
+    v.extreme_bg_color = if dark { rgb(0x132239) } else { rgb(glass) };
 
     v.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, rgb(action));
     v.widgets.active.bg_stroke = Stroke::new(2_f32, rgb(action));
-    v.widgets.inactive.bg_fill = rgb(glass);
+    v.widgets.inactive.bg_fill = normal;
     v.window_shadow.color = C::from_black_alpha(32);
     ctx.set_visuals(v);
     let rect = ctx.screen_rect();
@@ -143,65 +143,136 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
     }
     ctx.layer_painter(egui::LayerId::background()).add(mesh);
 }
+pub fn art(ui: &mut egui::Ui, folder: bool, w: f32) {
+    let id = egui::Id::new(("site-art", folder));
+    let texture = ui
+        .ctx()
+        .data(|d| d.get_temp::<egui::TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let bytes: &[u8] = if folder {
+                include_bytes!("../../../desktop/folder.png")
+            } else {
+                include_bytes!("../../../desktop/cloud.png")
+            };
+            let rgba = image::load_from_memory(bytes).unwrap().to_rgba8();
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [rgba.width() as usize, rgba.height() as usize],
+                rgba.as_raw(),
+            );
+            let tex = ui
+                .ctx()
+                .load_texture("CloudDrop", image, Default::default());
+            ui.ctx().data_mut(|d| d.insert_temp(id, tex.clone()));
+            tex
+        });
+    let dim = texture.size_vec2();
+    ui.image((texture.id(), dim * (w / dim.x)));
+}
 pub fn brand(ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        ui.label(R::new("\u{f29e}").size(30.).color(primary(ui)));
-        ui.label(title("CloudDrop", 24.));
+        ui.add_space(9.);
+        art(ui, false, 40.);
+        ui.label(title("CloudDrop", 20.));
     });
+}
+pub fn icon(ui: &mut egui::Ui, glyph: &str, label: &str, active: bool) -> bool {
+    let color = if active { primary(ui) } else { muted(ui) };
+    let r = ui
+        .add(
+            egui::Button::new(R::new(glyph).size(16.).color(color))
+                .frame(active)
+                .min_size(egui::vec2(31., 32.)),
+        )
+        .on_hover_text(label);
+    if r.hovered() || r.has_focus() {
+        ui.painter().rect_stroke(
+            r.rect,
+            8.,
+            Stroke::new(1_f32, primary(ui)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    r.clicked()
+}
+pub fn avatar(ui: &mut egui::Ui, name: &str, w: f32) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(w, w), egui::Sense::hover());
+    ui.painter().circle_filled(r.center(), w / 2., primary(ui));
+    ui.painter().text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        name.chars()
+            .next()
+            .unwrap_or('?')
+            .to_uppercase()
+            .to_string(),
+        egui::FontId::proportional(w * 0.49),
+        if ui.visuals().dark_mode {
+            rgb(0x10213a)
+        } else {
+            C::WHITE
+        },
+    );
+}
+pub fn nav_fill(ctx: &egui::Context) -> C {
+    if ctx.style().visuals.dark_mode {
+        rgb(0x122139)
+    } else {
+        rgb(0xf6faff)
+    }
 }
 impl Desktop {
     pub fn sidebar(&mut self, ctx: &egui::Context) {
+        let narrow = ctx.screen_rect().width() < 950.;
+        let width = if narrow { 68. } else { 252. };
         egui::SidePanel::left("workspace")
-            .exact_width(236.)
+            .exact_width(width)
             .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(ctx.style().visuals.panel_fill)
-                    .inner_margin(16)
-                    .stroke(ctx.style().visuals.window_stroke),
-            )
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(nav_fill(ctx)).inner_margin(13))
             .show(ctx, |ui| {
+                let h = ui.available_height();
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(6.);
-                    brand(ui);
-                    ui.add_space(21.);
+                    ui.spacing_mut().item_spacing.y = 5.;
+                    ui.add_space(12.);
+                    if narrow {
+                        art(ui, false, 40.)
+                    } else {
+                        brand(ui)
+                    }
+                    ui.add_space(23.);
                     ui.add_enabled_ui(!self.busy, |ui| self.navigation(ui));
-                    ui.add_space(16.);
-                    ui.vertical(|ui| {
-                        ui.label(R::new(&self.release).size(12.).color(muted(ui)));
-                        ui.horizontal(|ui| {
-                            if ui
-                                .button(if self.profile.light {
-                                    "\u{f496}  Sombre"
+                    ui.add_space(
+                        (h - ui.min_rect().height() - if narrow { 130. } else { 185. }).max(15.),
+                    );
+                    if !narrow {
+                        ui.indent("storage", |ui| {
+                            self.storage(ui);
+                        });
+                        ui.add_space(14.);
+                    }
+                    ui.separator();
+                    ui.add_enabled_ui(!self.busy, |ui| {
+                        if self.nav_item(ui, 3, "\u{f4d7}", "Profil") {
+                            self.switch(3);
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            if self.nav_item(ui, 99, "\u{f1c3}", "Déconnexion") {
+                                self.request("logout", json!({}));
+                            }
+                            if icon(
+                                ui,
+                                if self.profile.light {
+                                    "\u{f496}"
                                 } else {
-                                    "\u{f5a2}  Clair"
-                                })
-                                .clicked()
-                            {
+                                    "\u{f5a2}"
+                                },
+                                "Changer de thème",
+                                true,
+                            ) {
                                 self.profile.light = !self.profile.light;
                                 let _ = self.save();
                             }
-                            if !self.busy
-                                && ui.button("\u{f1c3}").on_hover_text("Déconnexion").clicked()
-                            {
-                                self.request("logout", json!({}));
-                            }
                         });
-                        ui.label(title(&self.account, 16.));
-                        ui.separator();
-                        ui.label(
-                            R::new(format!("{} dossiers locaux", self.profile.folders.len()))
-                                .size(13.)
-                                .color(muted(ui)),
-                        );
-                        ui.label(
-                            R::new(if self.profile.paused {
-                                "\u{f4c3}  En pause"
-                            } else {
-                                "\u{f299}  CloudDrop Sync"
-                            })
-                            .color(primary(ui)),
-                        );
                     });
                 });
             });
@@ -301,4 +372,27 @@ mod tests {
             });
         }
     }
+}
+
+pub fn drop_area(ui: &mut egui::Ui, title_text: &str, cta: &str) -> bool {
+    let color = primary(ui);
+    egui::Frame::new()
+        .inner_margin(20)
+        .fill(color.gamma_multiply(0.07))
+        .stroke(Stroke::new(1_f32, color.gamma_multiply(0.55)))
+        .corner_radius(18.)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.vertical_centered(|ui| {
+                ui.add_space(12.);
+                ui.label(R::new("\u{f297}").size(50.).color(color));
+                ui.add_space(10.);
+                ui.label(title(title_text, 18.));
+                let click = button(ui, cta, true);
+                ui.add_space(12.);
+                click
+            })
+            .inner
+        })
+        .inner
 }

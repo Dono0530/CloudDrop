@@ -11,6 +11,10 @@ pub(super) struct Cloud {
     path: Vec<(i64, String)>,
     offset: usize,
     search: String,
+    sort: usize,
+    kind: usize,
+    shared: bool,
+    browse: bool,
     action: String,
     target: i64,
     label: String,
@@ -43,7 +47,7 @@ fn size(n: i64) -> String {
     } else if n < 1048576 {
         format!("{:.1} Kio", n as f64 / 1024.)
     } else if n < 1073741824 {
-        format!("{:.1} Mio", n as f64 / 1048576.)
+        format!("{:.2} Mo", n as f64 / 1048576.)
     } else {
         format!("{:.2} Gio", n as f64 / 1073741824.)
     }
@@ -73,13 +77,13 @@ impl Desktop {
     }
     fn refresh(&mut self) {
         match self.cloud.tab {
-            1 => self.request(
+            1|6|7|8 => self.request(
                 "cloud",
-                json!({"folder":self.folder(),"name":self.cloud.search,"offset":self.cloud.offset}),
+                json!({"folder":self.folder(),"name":self.cloud.search,"offset":self.cloud.offset,"sort":self.cloud.sort,"kind":self.cloud.kind,"recent":self.cloud.tab==7}),
             ),
             2 => self.request("shares", json!({})),
             3 => self.request("account", json!({})),
-            4 => {}
+            4|5 => {}
             _ => self.request("list", json!({})),
         }
     }
@@ -90,6 +94,9 @@ impl Desktop {
             "cloud" | "shares" | "account" => {
                 if op == "account" {
                     self.appearance = text(&v["profile"], "ui_style").to_owned();
+                }
+                if op == "cloud" {
+                    self.usage = (num(&v["stats"], "total_size"), num(&v, "quota"));
                 }
                 self.cloud.data = v;
                 if op == "cloud" && std::mem::take(&mut self.import_after_list) {
@@ -118,51 +125,100 @@ impl Desktop {
             }
         }
     }
-    pub(super) fn navigation(&mut self, ui: &mut egui::Ui) {
-        for (i, name) in [
-            (1, "\u{f3d8}    Mes fichiers"),
-            (2, "\u{f470}    Partages"),
-            (4, "\u{f1d6}    Transfert direct"),
-            (0, "\u{f130}    Synchronisation"),
-            (3, "\u{f4d7}    Mon compte"),
-        ] {
-            let active = self.cloud.tab == i;
-            let color = theme::primary(ui);
-            let label = R::new(name).size(15.).color(if active {
-                color
+    pub(super) fn storage(&self, ui: &mut egui::Ui) {
+        let (used, max) = self.usage;
+        ui.label(theme::title(
+            if ui.available_width() > 350. {
+                "\u{f412}  Stockage de votre compte"
             } else {
-                ui.visuals().text_color()
-            });
-            if ui
-                .add(
-                    egui::Button::new(label)
-                        .wrap_mode(egui::TextWrapMode::Extend)
-                        .min_size(egui::vec2(188., 44.))
-                        .fill(if active {
-                            color.gamma_multiply(0.14)
-                        } else {
-                            C::TRANSPARENT
-                        })
-                        .stroke(egui::Stroke::NONE)
-                        .corner_radius(11.),
-                )
-                .clicked()
-            {
-                self.cloud = Cloud {
-                    tab: i,
-                    ..Default::default()
-                };
-                self.refresh();
-            }
+                "\u{f412}  Stockage"
+            },
+            13.,
+        ));
+        ui.add(
+            egui::ProgressBar::new(used as f32 / max.max(1) as f32)
+                .desired_width(ui.available_width())
+                .desired_height(6.)
+                .fill(theme::primary(ui)),
+        );
+        ui.label(
+            R::new(format!(
+                "{} sur {}",
+                size(used),
+                if max > 0 {
+                    size(max)
+                } else {
+                    "illimité".into()
+                }
+            ))
+            .size(12.)
+            .color(theme::muted(ui)),
+        );
+    }
+    pub(super) fn switch(&mut self, i: usize) {
+        self.cloud = Cloud {
+            tab: i,
+            ..Default::default()
+        };
+        self.notice.clear();
+        self.refresh();
+    }
+    pub(super) fn nav_item(&self, ui: &mut egui::Ui, i: usize, icon: &str, label: &str) -> bool {
+        let narrow = ui.ctx().screen_rect().width() < 950.;
+        let active = self.cloud.tab == i;
+        let width = if narrow {
+            42.
+        } else if i == 99 {
+            163.
+        } else {
+            224.
+        };
+        let (r, response) = ui.allocate_exact_size(egui::vec2(width, 44.), egui::Sense::click());
+        let accent = theme::primary(ui);
+        if active || response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(
+                r,
+                10.,
+                accent.gamma_multiply(if active { 0.13 } else { 0.07 }),
+            );
         }
-        ui.separator();
-        if button(ui, "\u{f297}  Importer", true) {
-            self.cloud = Cloud {
-                tab: 1,
-                ..Default::default()
-            };
-            self.import_after_list = true;
-            self.refresh();
+        let color = if active {
+            accent
+        } else {
+            ui.visuals().text_color()
+        };
+        ui.painter().text(
+            r.left_center() + egui::vec2(22., 0.),
+            egui::Align2::CENTER_CENTER,
+            icon,
+            egui::FontId::proportional(16.),
+            color,
+        );
+        if !narrow {
+            ui.painter().text(
+                r.left_center() + egui::vec2(47., 0.),
+                egui::Align2::LEFT_CENTER,
+                label,
+                egui::FontId::proportional(14.5),
+                color,
+            );
+        }
+        response.on_hover_text(label).clicked()
+    }
+    pub(super) fn navigation(&mut self, ui: &mut egui::Ui) {
+        for (i, glyph, label) in [
+            (6, "\u{f425}", "Accueil"),
+            (7, "\u{f580}", "Tableau de bord"),
+            (1, "\u{f3d8}", "Mes fichiers"),
+            (2, "\u{f470}", "Partages"),
+            (8, "\u{f297}", "Importer"),
+            (4, "\u{f1d6}", "P2P"),
+            (0, "\u{f130}", "Synchronisation"),
+            (5, "\u{f3e5}", "Paramètres"),
+        ] {
+            if self.nav_item(ui, i, glyph, label) {
+                self.switch(i);
+            }
         }
     }
     fn action(&mut self, op: &str, id: i64, name: &str) {
@@ -211,7 +267,7 @@ impl Desktop {
             "delete" => "Supprimer ce fichier ?",
             _ => "Confirmer",
         };
-        ui.heading(title);
+        ui.label(theme::title(title, 19.));
         ui.label(&c.label);
         match op.as_str() {
             "newKey" | "pseudo" | "rename" | "folder" | "shareFolder" => {
@@ -305,6 +361,48 @@ impl Desktop {
             c.password.clear();
         }
     }
+    pub(super) fn settings(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui,|ui|{
+        ui.label(theme::title("Paramètres",34.));
+        ui.label(R::new("Préférences de ce PC").color(theme::muted(ui)));ui.add_space(12.);
+        card(ui).show(ui,|ui|{ui.set_width(ui.available_width());ui.label(theme::title("\u{f3e5}   Application",19.));
+        let mut enabled = !self.profile.manual_start;
+        if ui
+            .checkbox(
+                &mut enabled,
+                "Lancer CloudDrop à l’ouverture de ma session Windows",
+            )
+            .changed()
+        {
+            match windows::startup(enabled) {
+                Ok(()) => {
+                    self.profile.manual_start = !enabled;
+                    if let Err(e) = self.save() {
+                        self.notice = e.to_string();
+                    }
+                }
+                Err(e) => self.notice = e.to_string(),
+            }
+        }
+
+        if ui.checkbox(&mut self.profile.quit_on_close,"Quitter complètement à la fermeture de la fenêtre").changed(){let _=self.save();}
+        ui.label(R::new("Si cette option est désactivée, la synchronisation reste active près de l’horloge.").color(theme::muted(ui)));
+        if ui.checkbox(&mut self.profile.light,"Thème clair").changed(){let _=self.save();}
+        });
+        card(ui).show(ui,|ui|{ui.set_width(ui.available_width());ui.label(theme::title("\u{f130}   Débit de synchronisation",19.));
+        ui.label("Limites cumulées des transferts de dossiers sur ce PC. 0 signifie illimité.");
+        for (label,val) in [("Envoi",&mut self.profile.upload_kib),("Réception",&mut self.profile.download_kib)]{
+            ui.horizontal(|ui|{ui.add_sized([120.,36.],egui::Label::new(label));ui.add(egui::DragValue::new(val).range(0..=1048576).speed(16.).suffix(" Kio/s"));});
+        }
+        if button(ui,"Appliquer les débits",true){
+            for n in [&mut self.profile.upload_kib,&mut self.profile.download_kib]{if *n>0{*n=(*n).max(64);}}
+            self.notice=match self.start(){Ok(())=>"Débits appliqués • minimum 64 Kio/s".into(),Err(e)=>e.to_string()};
+        }
+        ui.label(R::new("Les suppressions reçues sont envoyées dans la Corbeille Windows.").color(theme::muted(ui)));
+        });
+        card(ui).show(ui,|ui|{ui.set_width(ui.available_width());ui.label(theme::title("À propos de CloudDrop",18.));ui.label(&self.release);ui.label(&self.status);});
+        });
+    }
     pub(super) fn cloud_ui(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical()
             .max_height((ui.available_height() - 76.).max(120.))
@@ -340,214 +438,673 @@ impl Desktop {
                     });
                 }
                 if self.cloud.data.is_null() {
-                    if ui.button("Réessayer").clicked() {
+                    if self.busy {
+                        ui.spinner();
+                    } else if ui.button("Réessayer").clicked() {
                         self.refresh();
                     }
                     return;
                 }
                 match self.cloud.tab {
-                    1 => self.files(ui),
+                    1 | 7 => self.files(ui),
+                    6 => self.home_ui(ui),
+                    8 => self.import_ui(ui),
                     2 => self.shares(ui),
-                    _ => self.account_ui(ui),
+                    _ => {
+                        ui.label(
+                            R::new("ESPACE PERSONNEL")
+                                .color(theme::primary(ui))
+                                .size(12.),
+                        );
+                        ui.label(theme::title("Mon profil", 34.));
+                        ui.label(
+                            "Gérez votre identité, votre stockage et la sécurité de votre compte.",
+                        );
+                        ui.add_space(12.);
+                        card(ui).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            self.account_ui(ui);
+                        });
+                    }
                 }
             });
     }
-    fn files(&mut self, ui: &mut egui::Ui) {
-        let stats = &self.cloud.data["stats"];
-        ui.label(
-            R::new(format!(
-                "{} fichiers    •    {} utilisés    •    Quota {}",
-                num(stats, "total_uploads"),
-                size(num(stats, "total_size")),
-                match num(&self.cloud.data, "quota") {
-                    0 => "illimité".into(),
-                    n => size(n),
+    fn home_ui(&mut self, ui: &mut egui::Ui) {
+        card(ui).inner_margin(32).show(ui,|ui|{
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui|{
+                let w=ui.available_width();
+                ui.allocate_ui_with_layout(egui::vec2(if w>620.{w*0.63}else{w},210.),egui::Layout::top_down(egui::Align::Min),|ui|{
+                    ui.label(theme::title("Partagez vos fichiers,\nen toute simplicité",if w>850.{42.}else{28.}));
+                    ui.label(R::new("Gardez vos fichiers privés, organisez vos dossiers et choisissez avec qui les partager.").size(17.).color(theme::muted(ui)));
+                    ui.add_space(15.);
+                    ui.horizontal_wrapped(|ui|{
+                        if button(ui,"\u{f297}  Importer un fichier",true){self.switch(8);}
+                        if button(ui,"\u{f3d8}  Parcourir les fichiers",false){self.switch(1);}
+                    });
+                });
+                if w>620.{theme::art(ui,true,(w*0.31).min(310.));}
+            });
+        });
+        ui.add_space(12.);
+        ui.columns(3, |cols| {
+            for (ui, (label, n)) in cols.iter_mut().zip([
+                (
+                    "Fichiers",
+                    num(&self.cloud.data["stats"], "total_uploads").to_string(),
+                ),
+                ("Stockage utilisé", size(self.usage.0)),
+                ("Dossiers locaux", self.profile.folders.len().to_string()),
+            ]) {
+                card(ui).inner_margin(16).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(theme::title(n, 24.));
+                    ui.label(R::new(label).color(theme::muted(ui)));
+                });
+            }
+        });
+    }
+    fn import_ui(&mut self, ui: &mut egui::Ui) {
+        ui.label(theme::title("\u{f297}  Importer des fichiers", 32.));
+        card(ui).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            self.storage(ui);
+        });
+        card(ui).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(theme::title("\u{f3d8}   Destination", 16.));
+            ui.horizontal_wrapped(|ui| {
+                let title = self
+                    .cloud
+                    .path
+                    .last()
+                    .map(|p| p.1.as_str())
+                    .unwrap_or("Répertoire principal");
+                egui::ComboBox::from_id_salt("dest")
+                    .width(260.)
+                    .selected_text(title)
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(self.folder() == 0, "Répertoire principal")
+                            .clicked()
+                        {
+                            self.cloud.path.clear();
+                        }
+                        for folder in rows(&self.cloud.data, "targets") {
+                            let id = num(&folder, "id");
+                            let name = text(&folder, "name");
+                            if ui.selectable_label(self.folder() == id, name).clicked() {
+                                self.cloud.path = vec![(id, name.into())];
+                            }
+                        }
+                    });
+                if button(ui, "\u{f3d3}  Nouveau dossier", false) {
+                    self.action("folder", 0, "");
                 }
-            ))
-            .color(theme::muted(ui)),
-        );
-        ui.horizontal_wrapped(|ui| {
-            if button(ui, "Importer", true) {
+            });
+            ui.label(
+                R::new("Les fichiers restent privés. Vous pourrez les partager ensuite.")
+                    .color(theme::muted(ui)),
+            );
+            if theme::drop_area(ui, "Glissez vos fichiers ici", "Parcourir mes fichiers") {
                 self.upload();
             }
-            if button(ui, "Nouveau dossier", false) {
-                self.action("folder", 0, "");
+            let paths = ui.input(|i| {
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .filter(|p| p.is_file())
+                    .collect::<Vec<_>>()
+            });
+            if !self.busy && !paths.is_empty() {
+                self.upload_paths(paths);
             }
         });
-        let submit = egui::Frame::new()
-            .fill(ui.visuals().extreme_bg_color)
-            .stroke(ui.visuals().window_stroke)
-            .corner_radius(14.)
-            .inner_margin(6)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(R::new("\u{f52a}").color(theme::primary(ui)));
-                    let width = (ui.available_width() - 140.).max(80.);
-                    let search = ui.add(
-                        egui::TextEdit::singleline(&mut self.cloud.search)
-                            .desired_width(width)
-                            .margin(8.)
-                            .hint_text("Rechercher partout"),
-                    );
-                    theme::action(ui, "Rechercher").clicked()
-                        || search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                })
-                .inner
-            })
-            .inner;
-        ui.horizontal_wrapped(|ui| {
-            if submit {
-                self.cloud.offset = 0;
-                self.refresh();
-            }
-            if theme::action(ui, "Actualiser").clicked() {
-                self.refresh();
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            if theme::action(ui, "Mes fichiers").clicked() {
-                self.cloud.path.clear();
-                self.cloud.search.clear();
-                self.cloud.offset = 0;
-                self.refresh();
-            }
-            for (idx, (_, name)) in self.cloud.path.clone().iter().enumerate() {
-                ui.label("/");
-                if theme::action(ui, name).clicked() {
-                    self.cloud.path.truncate(idx + 1);
-                    self.cloud.search.clear();
-                    self.cloud.offset = 0;
-                    self.refresh();
-                }
-            }
-        });
-        let folders = rows(&self.cloud.data, "folders");
-        let files = rows(&self.cloud.data, "files");
-        if files.is_empty() && (folders.is_empty() || !self.cloud.search.is_empty()) {
-            ui.label("Aucun fichier à afficher.");
+    }
+    fn files(&mut self, ui: &mut egui::Ui) {
+        let dashboard = self.cloud.tab == 7;
+        if dashboard {
+            ui.label("Tableau de bord");
         }
-        if self.cloud.search.is_empty() {
-            for f in folders {
-                let id = num(&f, "id");
-                let name = text(&f, "name");
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button(format!("Dossier   /   {name}")).clicked() {
-                        self.cloud.path.push((id, name.into()));
-                        self.cloud.offset = 0;
-                        self.refresh();
+        ui.horizontal_wrapped(|ui| {
+            if dashboard {
+                theme::avatar(ui, &self.account, 42.);
+            }
+            ui.label(theme::title(
+                if dashboard {
+                    format!("Bonjour, {}", self.account)
+                } else {
+                    "Mes fichiers".into()
+                },
+                if ui.available_width() > 760. {
+                    36.
+                } else {
+                    25.
+                },
+            ));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !dashboard && button(ui, "\u{f3d3}  Nouveau dossier", false) {
+                    self.action("folder", 0, "");
+                }
+                if button(ui, "\u{f297}  Importer", true) {
+                    self.upload();
+                }
+            });
+        });
+        ui.add_space(10.);
+        if !dashboard {
+            ui.horizontal_wrapped(|ui| {
+                if button(ui, "\u{f2ec}   Parcourir les dossiers", false) {
+                    self.cloud.browse = !self.cloud.browse;
+                }
+                if !self.cloud.path.is_empty() {
+                    if theme::action(ui, "Mes fichiers").clicked() {
+                        self.switch(1);
                     }
-                    if theme::action(ui, "Inviter").clicked() {
-                        self.action("shareFolder", id, name);
+                    for (i, (_, name)) in self.cloud.path.clone().iter().enumerate() {
+                        ui.label("/");
+                        if theme::action(ui, name).clicked() {
+                            self.cloud.path.truncate(i + 1);
+                            self.cloud.offset = 0;
+                            self.cloud.search.clear();
+                            self.refresh();
+                        }
                     }
-                    if theme::action(ui, "Supprimer").clicked() {
-                        self.action("deleteFolder", id, name);
+                }
+            });
+            if self.cloud.browse {
+                card(ui).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if ui.button("Répertoire principal").clicked() {
+                        self.switch(1);
+                    }
+                    for f in rows(&self.cloud.data, "targets") {
+                        let name = text(&f, "name");
+                        if theme::action(ui, name).clicked() {
+                            self.cloud.path = vec![(num(&f, "id"), name.into())];
+                            self.cloud.offset = 0;
+                            self.cloud.search.clear();
+                            self.refresh();
+                        }
                     }
                 });
             }
         }
-        for f in files.iter().take(100) {
-            let id = num(f, "id");
-            let name = text(f, "original_name");
+        let mut submit = false;
+        egui::Frame::new()
+            .fill(theme::nav_fill(ui.ctx()))
+            .stroke(ui.visuals().window_stroke)
+            .corner_radius(18.)
+            .inner_margin(9)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    let w = ui.available_width();
+                    let select = if w > 1020. { 175. } else { 134. };
+                    let field = (w - 2. * select - 122.).max(100.);
+                    egui::Frame::new()
+                        .fill(ui.visuals().widgets.inactive.weak_bg_fill)
+                        .corner_radius(9.)
+                        .inner_margin(6)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(R::new("\u{f52a}").color(theme::muted(ui)));
+                                let r = ui.add(
+                                    egui::TextEdit::singleline(&mut self.cloud.search)
+                                        .frame(false)
+                                        .desired_width(field)
+                                        .hint_text(if dashboard {
+                                            "Rechercher un fichier…"
+                                        } else {
+                                            "Rechercher dans ce dossier…"
+                                        }),
+                                );
+                                if r.has_focus() {
+                                    ui.painter().hline(
+                                        r.rect.x_range(),
+                                        r.rect.bottom() + 2.,
+                                        egui::Stroke::new(1_f32, theme::primary(ui)),
+                                    );
+                                }
+                                submit |=
+                                    r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            });
+                        });
+                    ui.spacing_mut().interact_size.y = 42.;
+                    for (id, idx, values) in [
+                        (
+                            "sort",
+                            &mut self.cloud.sort,
+                            &[
+                                "Plus récent",
+                                "Plus ancien",
+                                "Taille croissante",
+                                "Taille décroissante",
+                            ][..],
+                        ),
+                        (
+                            "type",
+                            &mut self.cloud.kind,
+                            &[
+                                "Tous les types",
+                                "Images",
+                                "Vidéos",
+                                "Audio",
+                                "Documents",
+                                "Archives",
+                            ][..],
+                        ),
+                    ] {
+                        egui::ComboBox::from_id_salt(id)
+                            .width(select)
+                            .selected_text(values[*idx])
+                            .show_ui(ui, |ui| {
+                                for (i, label) in values.iter().enumerate() {
+                                    submit |= ui.selectable_value(idx, i, *label).changed();
+                                }
+                            });
+                    }
+                    submit |= ui
+                        .add(
+                            egui::Button::new(R::new("\u{f138}").color(
+                                if ui.visuals().dark_mode {
+                                    C::BLACK
+                                } else {
+                                    C::WHITE
+                                },
+                            ))
+                            .fill(theme::primary(ui))
+                            .min_size(egui::vec2(42., 42.)),
+                        )
+                        .on_hover_text("Rechercher ou actualiser")
+                        .clicked();
+                });
+            });
+        if submit {
+            self.cloud.offset = 0;
+            self.refresh();
+        }
+        ui.add_space(5.);
+        let folders = if dashboard || !self.cloud.search.is_empty() {
+            vec![]
+        } else {
+            rows(&self.cloud.data, "folders")
+        };
+        let files = rows(&self.cloud.data, "files");
+        card(ui).inner_margin(14).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    R::new(format!(
+                        "{} dossiers  ·  {} fichiers",
+                        folders.len(),
+                        files.len().min(100)
+                    ))
+                    .size(13.)
+                    .color(theme::muted(ui)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().button_padding = egui::vec2(6., 4.);
+                    for (grid, glyph, label) in
+                        [(true, "\u{f3fc}", "Grille"), (false, "\u{f478}", "Liste")]
+                    {
+                        if theme::icon(ui, glyph, label, self.profile.grid == grid) {
+                            self.profile.grid = grid;
+                            let _ = self.save();
+                        }
+                    }
+                    if theme::icon(ui, "\u{f116}", "Actualiser", false) {
+                        self.refresh();
+                    }
+                });
+            });
             ui.separator();
-            ui.strong(name);
-            ui.label(
-                R::new(format!(
-                    "{}   •   {}   •   {}",
-                    size(num(f, "file_size")),
-                    text(f, "uploader_name"),
-                    text(f, "uploaded_at")
-                ))
-                .color(theme::muted(ui)),
-            );
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Télécharger").clicked() {
-                    if f["risk_level"] == "elevated" {
-                        self.action("download", id, name);
-                    } else {
-                        self.download(f, false);
+            for f in folders.iter() {
+                let id = num(f, "id");
+                let name = text(f, "name");
+                ui.horizontal_wrapped(|ui| {
+                    if button(ui, &format!("\u{f3d8}  {name}"), false) {
+                        self.cloud.path.push((id, name.into()));
+                        self.cloud.offset = 0;
+                        self.refresh();
                     }
-                }
-                if num(f, "file_size") <= 8388608
-                    && f["risk_level"] != "elevated"
-                    && theme::action(ui, "Aperçu").clicked()
-                {
-                    self.download(f, true);
-                }
-                for (op, label) in [
-                    ("share", "Partager"),
-                    ("rename", "Renommer"),
-                    ("move", "Déplacer"),
-                    ("delete", "Supprimer"),
-                ] {
-                    if theme::action(ui, label).clicked() {
-                        self.action(op, id, name);
+                    if theme::icon(ui, "\u{f52e}", "Inviter", false) {
+                        self.action("shareFolder", id, name);
                     }
-                }
-                if let Some(hash) = f["sha256"].as_str() {
-                    if theme::action(ui, "Copier SHA-256").clicked() {
-                        ui.ctx().copy_text(hash.into());
+                    if theme::icon(ui, "\u{f5de}", "Supprimer", false) {
+                        self.action("deleteFolder", id, name);
                     }
+                });
+            }
+            ui.add_space(5.);
+            ui.label(theme::title(
+                if dashboard {
+                    "Fichiers récents"
+                } else {
+                    "Fichiers"
+                },
+                15.,
+            ));
+            ui.add_space(6.);
+            if files.is_empty() {
+                ui.label(R::new("Aucun fichier à afficher.").color(theme::muted(ui)));
+            }
+            if self.profile.grid {
+                let cols = (ui.available_width() / 285.).floor().max(1.) as usize;
+                for chunk in files[..files.len().min(100)].chunks(cols) {
+                    ui.columns(cols, |col| {
+                        for (ui, f) in col.iter_mut().zip(chunk) {
+                            card(ui).inner_margin(10).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                self.file_row(ui, f, true);
+                            });
+                        }
+                    });
+                }
+            } else {
+                for (i, f) in files.iter().take(100).enumerate() {
+                    if i > 0 {
+                        ui.separator();
+                    }
+                    self.file_row(ui, f, false);
+                }
+            }
+            ui.horizontal(|ui| {
+                if self.cloud.offset > 0 && ui.button("Précédent").clicked() {
+                    self.cloud.offset -= 100;
+                    self.refresh();
+                }
+                if files.len() > 100 && ui.button("Suivant").clicked() {
+                    self.cloud.offset += 100;
+                    self.refresh();
+                }
+                if dashboard && button(ui, "Tout voir", false) {
+                    self.switch(1);
                 }
             });
+        });
+        if dashboard {
+            card(ui).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_max_width(235.);
+                self.storage(ui);
+            });
         }
-        if self.cloud.offset > 0 && ui.button("Précédent").clicked() {
-            self.cloud.offset -= 100;
-            self.refresh();
+    }
+    fn file_row(&mut self, ui: &mut egui::Ui, f: &Value, grid: bool) {
+        let name = text(f, "original_name");
+        let id = num(f, "id");
+        let owner = text(f, "uploader_name");
+        let bytes = num(f, "file_size");
+        let ts = f["local_date"]
+            .as_str()
+            .unwrap_or_else(|| text(f, "uploaded_at"));
+        let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let (glyph, tint) = match ext.as_str() {
+            "jpg" | "png" | "jpeg" | "gif" | "webp" => ("\u{f36c}", C::from_rgb(156, 109, 255)),
+            "mp4" | "mkv" | "avi" | "mov" | "webm" => ("\u{f37a}", C::from_rgb(17, 177, 240)),
+            _ => ("\u{f38a}", theme::primary(ui)),
+        };
+        let w = ui.available_width();
+        let compact = grid || w < 615.;
+        let wide = w > 940. && !grid;
+        ui.push_id(id, |ui| {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(38., 38.), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(r, 9., ui.visuals().widgets.inactive.weak_bg_fill);
+                ui.painter().rect_stroke(
+                    r,
+                    9.,
+                    ui.visuals().window_stroke,
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter().text(
+                    r.center(),
+                    egui::Align2::CENTER_CENTER,
+                    glyph,
+                    egui::FontId::proportional(19.),
+                    tint,
+                );
+                let area = w - if compact {
+                    48.
+                } else if wide {
+                    630.
+                } else {
+                    410.
+                };
+                ui.allocate_ui_with_layout(
+                    egui::vec2(area.max(105.), 68.),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(area.max(105.));
+                        ui.spacing_mut().item_spacing.y = 3.;
+                        ui.add(egui::Label::new(theme::title(name, 14.)).truncate())
+                            .on_hover_text(name);
+                        ui.add(
+                            egui::Label::new(
+                                R::new(format!(
+                                    "Ajouté le {} · {}",
+                                    ts,
+                                    if f["risk_level"] == "elevated" {
+                                        "Risque élevé"
+                                    } else {
+                                        "Non analysé"
+                                    }
+                                ))
+                                .size(12.)
+                                .color(theme::muted(ui)),
+                            )
+                            .truncate(),
+                        );
+                        if let Some(hash) = f["sha256"].as_str() {
+                            if ui
+                                .add(
+                                    egui::Label::new(
+                                        R::new("\u{f285}  SHA-256")
+                                            .size(12.)
+                                            .color(theme::muted(ui)),
+                                    )
+                                    .sense(egui::Sense::click()),
+                                )
+                                .on_hover_text(format!("{hash}\nCliquer pour copier"))
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(hash.into());
+                                self.notice = "SHA-256 copié".into();
+                            }
+                        }
+                    },
+                );
+                if !compact {
+                    ui.add_sized([80., 30.], egui::Label::new(R::new(size(bytes)).size(13.)));
+                    theme::avatar(ui, owner, 28.);
+                    ui.add_sized(
+                        [if wide { 130. } else { 60. }, 30.],
+                        egui::Label::new(R::new(owner).size(13.).color(theme::muted(ui)))
+                            .truncate(),
+                    );
+                    if wide {
+                        ui.add_sized(
+                            [118., 45.],
+                            egui::Label::new(R::new(ts.replace(' ', "\n")).size(13.)),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(if wide { 155. } else { 112. }, 32.),
+                            egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                            |ui| self.file_actions(ui, f),
+                        );
+                    });
+                }
+            });
+            if compact {
+                ui.label(R::new(format!("{}   ·   {owner}", size(bytes))).color(theme::muted(ui)));
+                ui.horizontal_wrapped(|ui| self.file_actions(ui, f));
+            }
+        });
+    }
+    fn file_actions(&mut self, ui: &mut egui::Ui, f: &Value) {
+        ui.spacing_mut().item_spacing = egui::vec2(5., 2.);
+        ui.spacing_mut().button_padding = egui::vec2(4., 4.);
+        let id = num(f, "id");
+        let name = text(f, "original_name");
+        let safe = f["risk_level"] != "elevated";
+        ui.add_enabled_ui(safe && num(f, "file_size") <= 8388608, |ui| {
+            if theme::icon(ui, "\u{f341}", "Aperçu (8 Mio maximum)", false) {
+                self.download(f, true);
+            }
+        });
+        if theme::icon(ui, "\u{f30a}", "Télécharger", false) {
+            if safe {
+                self.download(f, false)
+            } else {
+                self.action("download", id, name)
+            }
         }
-        if files.len() > 100 && ui.button("Suivant").clicked() {
-            self.cloud.offset += 100;
-            self.refresh();
+        for (op, label, glyph) in [
+            ("share", "Partager", "\u{f52e}"),
+            ("rename", "Renommer", "\u{f4cb}"),
+            ("move", "Déplacer", "\u{f3d5}"),
+            ("delete", "Supprimer", "\u{f5de}"),
+        ] {
+            if theme::icon(ui, glyph, label, false) {
+                self.action(op, id, name);
+            }
         }
     }
     fn shares(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Liens de partage");
-        for l in rows(&self.cloud.logs, "logs") {
-            ui.label(format!(
-                "{}  •  {}  •  {}",
-                text(&l, "accessed_at"),
-                text(&l, "access_type"),
-                text(&l, "ip_address")
-            ));
-        }
-        for l in rows(&self.cloud.data, "links") {
-            let id = num(&l, "id");
-            let name = text(&l, "original_name");
-            ui.separator();
-            ui.strong(name);
-            ui.label(format!(
-                "Expiration {} UTC   •   {} téléchargements   •   {}",
-                text(&l, "expires_at"),
-                num(&l, "download_count"),
-                if num(&l, "password_protected") == 1 {
-                    "Protégé"
-                } else {
-                    "Sans mot de passe"
-                }
-            ));
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Copier le lien").clicked() {
-                    ui.ctx().copy_text(link(text(&l, "token")));
-                    self.notice = "Lien copié".into();
-                }
-                if theme::action(ui, "Historique").clicked() {
-                    self.request("logs", json!({"id":id}));
-                }
-                for (op, label) in [
-                    ("settings", "Protection"),
-                    ("expiry", "Durée"),
-                    ("revoke", "Révoquer"),
-                ] {
-                    if theme::action(ui, label).clicked() {
-                        self.action(op, id, name);
-                        self.cloud.limit = num(&l, "download_limit") as i32;
-                    }
+        ui.horizontal(|ui| {
+            ui.label(theme::title("Partages", 34.));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if button(ui, "\u{f3d8}  Mes fichiers", true) {
+                    self.switch(1);
                 }
             });
+        });
+        ui.add_space(13.);
+        ui.horizontal(|ui| {
+            for (b, k, label) in [
+                (false, "links", "\u{f470}   Liens"),
+                (true, "shared", "\u{f3d8}   Dossiers"),
+            ] {
+                let r = ui.selectable_label(
+                    self.cloud.shared == b,
+                    format!("{label}    {}", rows(&self.cloud.data, k).len()),
+                );
+                if r.clicked() {
+                    self.cloud.shared = b;
+                    self.cloud.search.clear();
+                }
+                if self.cloud.shared == b {
+                    ui.painter().hline(
+                        r.rect.x_range(),
+                        r.rect.bottom() + 2.,
+                        egui::Stroke::new(3_f32, theme::primary(ui)),
+                    );
+                }
+            }
+        });
+        ui.separator();
+        ui.add(
+            egui::TextEdit::singleline(&mut self.cloud.search)
+                .hint_text("Rechercher un fichier ou un dossier…")
+                .margin(12.)
+                .desired_width(ui.available_width()),
+        );
+        if !self.cloud.shared {
+            for l in rows(&self.cloud.logs, "logs") {
+                ui.label(format!(
+                    "{}  •  {}  •  {}",
+                    text(&l, "accessed_at"),
+                    text(&l, "access_type"),
+                    text(&l, "ip_address")
+                ));
+            }
+            for l in rows(&self.cloud.data, "links") {
+                let id = num(&l, "id");
+                let name = text(&l, "original_name");
+                if !name
+                    .to_lowercase()
+                    .contains(&self.cloud.search.to_lowercase())
+                {
+                    continue;
+                }
+                card(ui).inner_margin(16).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            R::new(
+                                match name
+                                    .rsplit('.')
+                                    .next()
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase()
+                                    .as_str()
+                                {
+                                    "jpg" | "jpeg" | "png" | "webp" | "gif" => "\u{f36c}",
+                                    "mp4" | "mov" | "mkv" | "avi" | "webm" => "\u{f37a}",
+                                    _ => "\u{f38a}",
+                                },
+                            )
+                            .size(22.)
+                            .color(theme::primary(ui)),
+                        );
+                        ui.add(egui::Label::new(theme::title(name, 16.)).truncate())
+                            .on_hover_text(name);
+                    });
+                    ui.label(
+                        R::new(format!(
+                            "Expiration {} UTC   •   {} téléchargements   •   {}",
+                            text(&l, "expires_at"),
+                            num(&l, "download_count"),
+                            if num(&l, "password_protected") == 1 {
+                                "Protégé"
+                            } else {
+                                "Sans mot de passe"
+                            }
+                        ))
+                        .color(theme::muted(ui))
+                        .size(13.),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        if button(ui, "\u{f290}  Copier le lien", true) {
+                            ui.ctx().copy_text(link(text(&l, "token")));
+                            self.notice = "Lien copié".into();
+                        }
+                        ui.menu_button("Gérer  \u{f282}", |ui| {
+                            if theme::action(ui, "Historique").clicked() {
+                                ui.close_menu();
+                                self.request("logs", json!({"id":id}));
+                            }
+                            for (op, label) in [
+                                ("settings", "Protection"),
+                                ("expiry", "Durée"),
+                                ("revoke", "Révoquer"),
+                            ] {
+                                if theme::action(ui, label).clicked() {
+                                    ui.close_menu();
+                                    self.action(op, id, name);
+                                    self.cloud.limit = num(&l, "download_limit") as i32;
+                                }
+                            }
+                        });
+                    });
+                });
+            }
+            return;
         }
-        ui.add_space(18.);
         ui.heading("Dossiers partagés");
         for f in rows(&self.cloud.data, "shared") {
             let name = text(&f, "folder_name");
+            if !name
+                .to_lowercase()
+                .contains(&self.cloud.search.to_lowercase())
+            {
+                continue;
+            }
             let id = num(&f, "id");
             ui.label(format!(
                 "{}   •   {} → {}   •   {}",
@@ -574,9 +1131,16 @@ impl Desktop {
         }
     }
     fn account_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading(&self.account);
+        ui.horizontal(|ui| {
+            theme::avatar(ui, &self.account, 72.);
+            ui.vertical(|ui| {
+                ui.label(theme::title(&self.account, 24.));
+                ui.set_max_width(235.);
+                self.storage(ui);
+            });
+        });
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Photo de profil").clicked() {
+            if button(ui, "\u{f220}  Choisir une photo", false) {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("Image", &["jpg", "jpeg", "png", "webp"])
                     .pick_file()
@@ -616,11 +1180,11 @@ impl Desktop {
         });
         ui.label(text(&self.cloud.data["profile"], "email"));
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Modifier le pseudo").clicked() {
+            if button(ui, "Modifier le pseudo", false) {
                 self.action("pseudo", 0, "");
                 self.cloud.name = self.account.clone();
             }
-            if ui.button("Créer une clé API").clicked() {
+            if button(ui, "Créer une clé API", false) {
                 self.action("newKey", 0, "");
                 self.cloud.scope = "upload".into();
                 self.cloud.days = 30;
@@ -633,42 +1197,32 @@ impl Desktop {
                 self.refresh();
             }
         }
+        ui.add_space(12.);
+        ui.separator();
+        ui.label(theme::title("Apparence", 19.));
         ui.horizontal_wrapped(|ui| {
-            ui.label("Apparence de CloudDrop");
             for name in ["liquid", "graphite", "minimal"] {
                 if ui
-                    .selectable_label(self.cloud.data["profile"]["ui_style"] == name, name)
+                    .selectable_label(
+                        self.cloud.data["profile"]["ui_style"] == name,
+                        match name {
+                            "liquid" => "Liquid",
+                            "graphite" => "Graphite",
+                            _ => "Minimal",
+                        },
+                    )
                     .clicked()
                 {
                     self.request("appearance", json!({"name":name}));
                 }
             }
         });
-        let mut enabled = !self.profile.manual_start;
-        if ui
-            .checkbox(
-                &mut enabled,
-                "Lancer CloudDrop à l’ouverture de ma session Windows",
-            )
-            .changed()
-        {
-            match windows::startup(enabled) {
-                Ok(()) => {
-                    self.profile.manual_start = !enabled;
-                    if let Err(e) = self.save() {
-                        self.notice = e.to_string();
-                    }
-                }
-                Err(e) => self.notice = e.to_string(),
-            }
-        }
-        ui.label("Fermer la fenêtre laisse la synchronisation active. Pour quitter, utilisez l’icône près de l’horloge.");
         for (key, title, field, op) in [
             ("devices", "Appareils", "name", "forget"),
             ("keys", "Clés API", "label", "revokeKey"),
         ] {
             ui.separator();
-            ui.heading(title);
+            ui.label(theme::title(title, 19.));
             for d in rows(&self.cloud.data, key) {
                 ui.horizontal_wrapped(|ui| {
                     let name = text(&d, field);
@@ -689,7 +1243,7 @@ impl Desktop {
             }
         }
         ui.separator();
-        ui.heading("Groupes de synchronisation");
+        ui.label(theme::title("Groupes de synchronisation", 19.));
         for group in rows(&self.cloud.data, "groups") {
             let name = text(&group, "name");
             let id = num(&group, "id");
@@ -704,7 +1258,7 @@ impl Desktop {
                 }
             });
         }
-        ui.heading("Activité récente");
+        ui.label(theme::title("Activité récente", 19.));
         for a in rows(&self.cloud.data, "activity") {
             ui.label(format!(
                 "{}   •   {}   •   {}   {}",
@@ -719,6 +1273,9 @@ impl Desktop {
         let Some(paths) = rfd::FileDialog::new().pick_files() else {
             return;
         };
+        self.upload_paths(paths);
+    }
+    fn upload_paths(&mut self, paths: Vec<PathBuf>) {
         let folder = self.folder();
         let chunk = num(&self.cloud.data, "chunk") as usize;
         if !(1..=32 * 1024 * 1024).contains(&chunk) {

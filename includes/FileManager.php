@@ -84,6 +84,17 @@ class FileManager {
             $params[] = $filters['extension'];
         }
 
+        $extensions = [
+            1=>['jpg','jpeg','png','gif','webp','bmp','heic','svg'],
+            2=>['mp4','mkv','avi','mov','webm','m4v'],
+            3=>['mp3','wav','ogg','flac','m4a','aac'],
+            4=>['pdf','doc','docx','xls','xlsx','ppt','pptx','txt','odt','csv'],
+            5=>['zip','rar','7z','tar','gz','bz2']
+        ][$filters['kind']??0]??[];
+        if ($extensions) {
+            $sql .= ' AND LOWER(f.file_extension) IN ('.implode(',',array_fill(0,count($extensions),'?')).')';
+            array_push($params,...$extensions);
+        }
         $sort = $filters['sort'] ?? 'date_desc';
         $sql .= match ($sort) {
             'date_asc' => " ORDER BY f.uploaded_at ASC", 'name_asc', 'name_desc' => " ORDER BY f.uploaded_at DESC", 'size_asc' => " ORDER BY f.file_size ASC",

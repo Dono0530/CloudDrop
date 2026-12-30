@@ -8,6 +8,11 @@ $fm = new FileManager();
 $manager = new SyncManager(Database::getInstance(), (int)$_SESSION['user_id'], (int)$_SESSION['session_version']);
 $sharing=new SyncInvitations(Database::getInstance(),(int)$_SESSION['user_id']);
 $secret = $error = null;
+if (isset($_GET['suggest'])) {
+    header('Content-Type: application/json');
+    echo json_encode($sharing->suggestions((string)$_GET['suggest']));
+    exit;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!Auth::validateCsrf($_POST[CSRF_TOKEN_NAME] ?? null)) render_error_page(403);
     try {
@@ -74,7 +79,7 @@ $choices = static function (array $selected = []) use ($available): void { ?>
                 <option value="<?= (int)$g['id'] ?>"><?= Ui::escape($g['name']) ?></option>
                 <?php endforeach ?>
             </select>
-            <input class="form-control-modern w-auto" name="target" placeholder="Pseudo ou e-mail" required>
+            <input class="form-control-modern w-auto" name="target" autocomplete="off" list="sync-people" placeholder="Pseudo ou e-mail" required><datalist id="sync-people"></datalist>
             <select class="form-select w-auto" name="permission" aria-label="Droits"><option value="read">Lecture seule</option><option value="write">Lecture et écriture</option></select>
             <button class="btn-modern btn-primary-modern" name="operation" value="invite">Inviter</button>
         </form>

@@ -15,8 +15,21 @@ const PAGE_SIZE: usize = 8;
 pub struct Api {
     client: Client,
     groups_url: String,
+    up: Pace,
+    down: Pace,
 }
 
+#[derive(Default, Clone)]
+struct Pace(u32, std::sync::Arc<tokio::sync::Mutex<()>>);
+impl Pace {
+    async fn wait(&self, n: usize) {
+        if self.0 == 0 {
+            return;
+        }
+        let _guard = self.1.lock().await;
+        tokio::time::sleep(Duration::from_secs_f64(n as f64 / (1024. * self.0 as f64))).await;
+    }
+}
 pub enum Outcome {
     Applied(Entry),
     Conflict(Entry),
@@ -93,10 +106,29 @@ impl Api {
         }
         Ok(Self {
             client: builder.build()?,
+            up: Pace::default(),
+            down: Pace::default(),
             groups_url: format!("{}{PREFIX}/groups", url.origin().ascii_serialization()),
         })
     }
 
+    pub fn limits(mut self, up: u32, down: u32) -> Self {
+        self.up.0 = up;
+        self.down.0 = down;
+        self
+    }
+    pub async fn changes(&self, ids: &str) {
+        let res = self
+            .client
+            .get(format!("{}/changes", self.groups_url))
+            .query(&[("ids", ids)])
+            .timeout(Duration::from_secs(29))
+            .send()
+            .await;
+        if !matches!(res,Ok(r) if r.status()==StatusCode::NO_CONTENT) {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+    }
     fn endpoint(&self, g: i64, route: &str) -> String {
         format!("{}/{g}/{route}", self.groups_url)
     }
@@ -154,11 +186,34 @@ impl Api {
             valid_hash(hash) && !wire.is_empty() && wire.len() <= WIRE_LIMIT,
             "invalid block"
         );
+        let length = wire.len();
         let request = self
             .client
             .put(self.endpoint(g, &format!("blocks/{hash}")))
             .header(header::CONTENT_TYPE, "application/zstd")
-            .body(wire);
+            .timeout(Duration::from_secs(
+                120 + if self.up.0 == 0 {
+                    0
+                } else {
+                    4 * WIRE_LIMIT as u64 / (1024 * self.up.0 as u64)
+                },
+            ))
+            .header(header::CONTENT_LENGTH, length);
+        let request = if self.up.0 == 0 {
+            request.body(wire)
+        } else {
+            let pace = self.up.clone();
+            let stream = futures::stream::unfold((wire, 0, pace), |(data, pos, pace)| async move {
+                if pos >= data.len() {
+                    return None;
+                }
+                let end = (pos + 16384).min(data.len());
+                pace.wait(end - pos).await;
+                let part = data[pos..end].to_vec();
+                Some((Ok::<_, std::io::Error>(part), (data, end, pace)))
+            });
+            request.body(reqwest::Body::wrap_stream(stream))
+        };
         send(request, StatusCode::NO_CONTENT).await?;
         Ok(())
     }
@@ -166,7 +221,24 @@ impl Api {
     pub async fn download(&self, g: i64, hash: &str) -> Result<Vec<u8>> {
         ensure!(valid_hash(hash), "invalid block hash");
         let request = self.client.get(self.endpoint(g, &format!("blocks/{hash}")));
-        bounded(send(request, StatusCode::OK).await?, WIRE_LIMIT).await
+        let mut r = send(
+            request.timeout(Duration::from_secs(
+                120 + if self.down.0 == 0 {
+                    0
+                } else {
+                    4 * WIRE_LIMIT as u64 / (1024 * self.down.0 as u64)
+                },
+            )),
+            StatusCode::OK,
+        )
+        .await?;
+        let mut buf = Vec::new();
+        while let Some(c) = r.chunk().await? {
+            ensure!(buf.len() + c.len() <= WIRE_LIMIT, "oversized block");
+            self.down.wait(c.len()).await;
+            buf.extend_from_slice(&c);
+        }
+        Ok(buf)
     }
 
     pub async fn commit(&self, g: i64, change: &Commit) -> Result<Outcome> {

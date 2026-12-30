@@ -219,7 +219,12 @@ impl Folder {
                 stamp(&path).await? == before,
                 "modification pendant la réception"
             );
-            if conflict || remote.manifest.deleted {
+            #[cfg(windows)]
+            if remote.manifest.deleted && !conflict {
+                let item = path.clone();
+                spawn_blocking(move || recycle(&item)).await??;
+            }
+            if conflict || (remote.manifest.deleted && !cfg!(windows)) {
                 let prefix = if conflict {
                     ".clouddrop-conflit-"
                 } else {
@@ -274,4 +279,47 @@ impl Folder {
         }
         self.api.ack(self.id, remote).await
     }
+}
+
+#[cfg(windows)]
+fn recycle(path: &std::path::Path) -> anyhow::Result<()> {
+    use windows::{
+        core::HSTRING,
+        Win32::{System::Com::*, UI::Shell::*},
+    };
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { CoUninitialize() }
+        }
+    }
+    let path = path
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("Chemin non Unicode"))?;
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    ensure!(
+        path.as_bytes().get(1) == Some(&b':'),
+        "Corbeille inaccessible sur ce volume"
+    );
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let _apartment = Apartment;
+        let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
+        let op: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
+        op.SetOperationFlags(
+            FOFX_RECYCLEONDELETE
+                | FOFX_EARLYFAILURE
+                | FOF_NOERRORUI
+                | FOF_SILENT
+                | FOF_NOCONFIRMATION
+                | FOF_WANTNUKEWARNING,
+        )?;
+        op.DeleteItem(&item, None)?;
+        op.PerformOperations()?;
+        ensure!(
+            !op.GetAnyOperationsAborted()?.as_bool(),
+            "Mise à la corbeille annulée"
+        );
+    }
+    Ok(())
 }
