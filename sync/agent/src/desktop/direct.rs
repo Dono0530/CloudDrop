@@ -22,6 +22,7 @@ const LIMIT: u64 = 256 * 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(super) struct Direct {
+    selected: Option<PathBuf>,
     input: String,
     link: String,
     status: String,
@@ -36,6 +37,9 @@ pub(super) enum Update {
     Done(String),
 }
 impl Direct {
+    pub(super) fn active(&self) -> bool {
+        self.stop.is_some()
+    }
     pub(super) fn receive(&mut self, gen: u64, u: Update) {
         if gen != self.gen {
             return;
@@ -74,18 +78,28 @@ impl Desktop {
                     ui.label(theme::title("\u{f1d6}   Envoi de fichier",18.));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(R::new("WebRTC chiffré").color(theme::primary(ui)));});
                 });ui.add_space(14.);
-                send = ui.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
-                if theme::drop_area(ui, "Déposez un fichier ici", "Parcourir vos fichiers") {
-                    send = rfd::FileDialog::new().pick_file();
+                if let Some(path)=ui.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())){d.selected=Some(path);}
+                let name=d.selected.as_ref().and_then(|p|p.file_name()?.to_str()).unwrap_or("Déposez un fichier ici");
+                if theme::drop_area(ui, name, "Parcourir vos fichiers") {
+                    if let Some(path)=rfd::FileDialog::new().pick_file(){d.selected=Some(path);}
                 }
                 ui.add_space(8.);
-                ui.label("256 Mio maximum     ·     15 min     ·     4 demandes max.");
+                ui.horizontal_wrapped(|ui|{
+                    ui.label(R::new("\u{f293}  15 min      \u{f4d0}  4 demandes max.").color(theme::muted(ui)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                      if ui.add_enabled_ui(d.selected.is_some(),|ui|button(ui,"\u{f470}  Créer le lien",true)).inner{send=d.selected.take();}
+                    });
+                });
                 ui.label("Toute personne avec le lien peut recevoir le fichier. Les participants voient leurs adresses IP et le serveur STUN de Cloudflare reçoit votre IP.");
                 ui.add_space(12.);ui.separator();
-                ui.strong("Recevoir un fichier");
+                });
+            card(ui).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(theme::title("Recevoir un fichier", 18.));
                 ui.add(
                     egui::TextEdit::singleline(&mut d.input)
-                        .margin(12.).desired_width(ui.available_width()-26.)
+                        .margin(12.)
+                        .desired_width(ui.available_width() - 26.)
                         .hint_text("Collez le lien CloudDrop /p2p#…"),
                 );
                 receive = button(ui, "Rejoindre", false);

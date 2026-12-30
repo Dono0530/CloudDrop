@@ -66,12 +66,31 @@ try {
         if (!empty($input['recent']) || ($name!=='' && !isset($input['kind']))) unset($filters['folder_id']);
         $files=$fields($fm->getFiles($filters),'id original_name file_size sha256 uploader_name risk_level uploaded_at');
         foreach ($files as $index=>$file) $files[$index]['local_date']=Ui::formatDate($file['uploaded_at']);
-        reply(['files'=>$files,
+        $extra=[];
+        if (!empty($input['home'])) {
+            $global=$fm->getGlobalStats();
+            $extra['global']=['files'=>(int)$global['total_files'],'users'=>(int)$global['total_users'],'size'=>FileManager::formatBytes($global['total_size'])];
+        }
+        if (!empty($input['recent'])) {
+            $extra['activity']=$fields(array_slice($fm->getRecentActivityForUser($uid),0,4),'created_at action');
+        }
+        reply($extra+['files'=>$files,
             'folders'=>$fields($fm->getChildFolders($folder,$uid),'id name'),
             'targets'=>$fields($fm->getFoldersForUpload($uid),'id name'),
             'chunk'=>CHUNK_SIZE,'stats'=>$fm->getUserStats($uid),'quota'=>$fm->getUserStorageQuota($uid)]);
     case 'shares':
-        reply(['links'=>$fields($fm->getUserShares($uid),'id original_name token expires_at download_count download_limit password_protected'),
+        $links=[];
+        foreach ($fm->getUserShares($uid) as $share) {
+            $deleted=!empty($share['file_deleted_at']) || empty($share['original_name']);
+            $end=Ui::timestamp($share['expires_at']) ?? 0;
+            $limited=$share['download_limit']!==null && (int)$share['download_count']>=(int)$share['download_limit'];
+            $share['status']=$deleted?'deleted':($end<=time()?'expired':($limited?'limited':'active'));
+            $share['local_date']=Ui::formatDate($share['expires_at']);
+            $share['end']=$end;
+            if ($deleted) $share['original_name']='Fichier supprimé';
+            $links[]=$share;
+        }
+        reply(['links'=>$fields($links,'id original_name token expires_at end local_date status download_count download_limit password_protected'),
             'shared'=>$fields($fm->getFolderSharesForUser($uid),'id folder_name owner_name recipient_name permission')]);
     case 'account':
         reply(['groups'=>(new SyncManager($db,$uid,(int)$d['session_version']))->groups(),'profile'=>$db->fetchOne('SELECT ui_style,created_at,email FROM users WHERE id=?',[$uid]),'devices'=>$db->fetchAll('SELECT id,name,last_seen FROM sync_devices WHERE user_id=?',[$uid]),

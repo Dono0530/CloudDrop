@@ -206,11 +206,7 @@ pub fn avatar(ui: &mut egui::Ui, name: &str, w: f32) {
             .to_uppercase()
             .to_string(),
         egui::FontId::proportional(w * 0.49),
-        if ui.visuals().dark_mode {
-            rgb(0x10213a)
-        } else {
-            C::WHITE
-        },
+        C::WHITE,
     );
 }
 pub fn nav_fill(ctx: &egui::Context) -> C {
@@ -388,7 +384,14 @@ pub fn drop_area(ui: &mut egui::Ui, title_text: &str, cta: &str) -> bool {
                 ui.label(R::new("\u{f297}").size(50.).color(color));
                 ui.add_space(10.);
                 ui.label(title(title_text, 18.));
-                let click = button(ui, cta, true);
+                let click=if cta=="Parcourir vos fichiers"{
+                    let clicked=ui.link("ou parcourez vos fichiers").clicked();
+                    ui.label(R::new("256 Mio maximum").size(13.).color(muted(ui)));
+                    clicked
+                }else{
+                    ui.label(R::new("CloudDrop ne vérifie pas les fichiers avec un antivirus. Contrôlez-les avant de les ouvrir ou de les partager.").size(13.).color(muted(ui)));
+                    button(ui,cta,false)
+                };
                 ui.add_space(12.);
                 click
             })

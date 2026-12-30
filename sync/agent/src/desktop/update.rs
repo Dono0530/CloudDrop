@@ -53,7 +53,7 @@ pub fn installed() -> bool {
 fn package(home: &std::path::Path, release: &Release) -> PathBuf {
     home.join(format!("CloudDrop-{}.exe", release.version))
 }
-pub fn apply(home: &std::path::Path) -> Result<bool> {
+pub fn apply(home: &std::path::Path, foreground: bool) -> Result<bool> {
     use std::io::Read;
     let path = home.join("windows.json");
     if !path.is_file() {
@@ -85,7 +85,7 @@ pub fn apply(home: &std::path::Path) -> Result<bool> {
         hex::encode(hash.finalize()) == release.sha256,
         "Installation corrompue"
     );
-    let hidden = if std::env::args_os().len() > 1 {
+    let hidden = if !foreground && std::env::args_os().len() > 1 {
         "/Hidden=1"
     } else {
         "/Hidden=0"
@@ -102,7 +102,7 @@ pub fn apply(home: &std::path::Path) -> Result<bool> {
         .spawn()?;
     Ok(true)
 }
-async fn stage(client: &reqwest::Client, home: &std::path::Path) -> Result<String> {
+async fn stage(client: &reqwest::Client, home: &std::path::Path) -> Result<Option<String>> {
     use tokio::io::AsyncWriteExt;
     let mut r = client
         .get(format!("{SITE}/php/windows.php?manifest=1"))
@@ -116,7 +116,7 @@ async fn stage(client: &reqwest::Client, home: &std::path::Path) -> Result<Strin
     }
     let release: Release = serde_json::from_slice(&data)?;
     if !release.verify()? {
-        return Ok(format!("Version {VERSION} • À jour"));
+        return Ok(None);
     }
     let mut response = client
         .get(format!("{SITE}/php/windows.php?v={}", release.version))
@@ -144,11 +144,54 @@ async fn stage(client: &reqwest::Client, home: &std::path::Path) -> Result<Strin
     let mut description = tempfile::NamedTempFile::new_in(home)?;
     description.write_all(&data)?;
     description.persist(home.join("windows.json"))?;
-    Ok(format!(
-        "Version {} prête • Installation au prochain lancement",
-        release.version
-    ))
+    Ok(Some(release.version))
 }
+
+#[derive(Default)]
+pub(super) struct Prompt {
+    pub version: Option<String>,
+    pub visible: bool,
+}
+impl Prompt {
+    pub fn ready(&mut self, version: String) {
+        if self.version.as_ref() != Some(&version) {
+            self.version = Some(version);
+            self.visible = true;
+        }
+    }
+}
+impl Desktop {
+    pub(super) fn restart_prompt(&mut self, ctx: &egui::Context) {
+        if !self.prompt.visible {
+            return;
+        }
+        let Some(version) = self.prompt.version.clone() else {
+            return;
+        };
+        let blocked = self.busy || self.direct.active();
+        let dialog=egui::Modal::new(egui::Id::new("update-ready")).show(ctx,|ui|{
+            ui.set_width(410.);
+            theme::brand(ui);
+            ui.add_space(12.);
+            ui.label(theme::title("Mise à jour prête",25.));
+            ui.label(format!("La version {version} a été téléchargée et vérifiée. Redémarrez CloudDrop pour l’installer. La synchronisation reprendra automatiquement."));
+            if blocked {ui.label("Terminez le transfert en cours avant de redémarrer.");}
+            ui.add_space(12.);
+            ui.horizontal(|ui|{
+                if ui.add_enabled_ui(!blocked,|ui|button(ui,"Redémarrer maintenant",true)).inner {
+                    self.restart.store(true,std::sync::atomic::Ordering::Release);
+                    self.quitting=true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                if button(ui,"Plus tard",false){self.prompt.visible=false;}
+            });
+        });
+        if dialog.should_close() {
+            self.prompt.visible = false;
+        }
+    }
+}
+
 pub fn monitor(app: &Desktop) {
     let home = app.home.clone();
     let client = app.client.clone();
@@ -157,12 +200,8 @@ pub fn monitor(app: &Desktop) {
         loop {
             let result = stage(&client, &home).await;
             let delay = if result.is_err() { 1800 } else { 21600 };
-            if tx
-                .send(Event::Update(result.unwrap_or_else(|_| {
-                    format!("Version {VERSION} • Vérification différée")
-                })))
-                .is_err()
-            {
+            let ready = matches!(result, Ok(Some(_)));
+            if tx.send(Event::Update(result)).is_err() || ready {
                 break;
             }
             tokio::time::sleep(Duration::from_secs(delay)).await;
@@ -172,6 +211,17 @@ pub fn monitor(app: &Desktop) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn defer_update_until_requested() {
+        let mut p = Prompt::default();
+        p.ready("2.0.0".into());
+        assert!(p.visible);
+        p.visible = false;
+        p.ready("2.0.0".into());
+        assert!(!p.visible);
+        p.ready("2.0.1".into());
+        assert!(p.visible);
+    }
     #[test]
     fn ordered_versions() {
         assert!(version("1.10.0").unwrap() > version("1.9.9").unwrap());

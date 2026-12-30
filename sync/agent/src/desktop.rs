@@ -14,6 +14,7 @@ use std::{
 use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
 mod cloud;
 mod direct;
+mod people;
 mod windows;
 const SITE: &str = "https://clouddrop.dono0530.online";
 use super::next_delay;
@@ -89,8 +90,7 @@ fn only_explicit_revocation_ends_session() {
     assert!(revoked(401, &json!({"code":"device_revoked"})));
 }
 enum Event {
-    Update(String),
-    Suggestions(i64, String, Vec<String>),
+    Update(Result<Option<String>>),
     Picture(egui::ColorImage),
     Direct(u64, direct::Update),
     Pause,
@@ -103,6 +103,9 @@ enum Event {
 struct Desktop {
     appearance: String,
     release: String,
+    restart: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    prompt: update::Prompt,
+    invite_group: i64,
     import_after_list: bool,
     home: PathBuf,
     profile: Profile,
@@ -118,12 +121,8 @@ struct Desktop {
     groups: Vec<Value>,
     invitations: Vec<Value>,
     usage: (i64, i64),
-    invite_target: String,
-    suggesting: i64,
-    suggestions: Vec<String>,
-    lookup: Option<tokio::task::JoinHandle<()>>,
+    recipients: BTreeMap<i64, (people::Picker, bool)>,
     members: Vec<Value>,
-    allow_write: bool,
     device: i64,
     choice: Option<(i64, PathBuf)>,
     busy: bool,
@@ -348,10 +347,7 @@ impl Desktop {
                 }
             }
             "invitation" => {
-                self.invite_target.clear();
-                self.suggestions.clear();
-                self.suggesting = 0;
-                self.allow_write = false;
+                self.recipients.clear();
                 self.request("list", json!({}));
             }
             "attach" | "create" | "join" => {
@@ -376,9 +372,7 @@ impl Desktop {
                 let _ = windows::startup(false);
                 self.groups.clear();
                 self.invitations.clear();
-                self.invite_target.clear();
-                self.suggestions.clear();
-                self.suggesting = 0;
+                self.recipients.clear();
                 self.profile = Profile::default();
                 self.choice = None;
                 self.save()?;
@@ -485,12 +479,16 @@ impl eframe::App for Desktop {
         }
         while let Ok(event) = self.rx.try_recv() {
             match event {
-                Event::Suggestions(id, q, names) => {
-                    if self.suggesting == id && self.invite_target.trim() == q {
-                        self.suggestions = names;
+                Event::Update(result) => {
+                    self.release = match result {
+                        Ok(Some(v)) => {
+                            self.prompt.ready(v.clone());
+                            format!("Version {v} prête")
+                        }
+                        Ok(None) => format!("Version {} • À jour", update::VERSION),
+                        Err(_) => format!("Version {} • Vérification différée", update::VERSION),
                     }
                 }
-                Event::Update(s) => self.release = s,
                 Event::Quit => {
                     self.quitting = true;
                     ctx.send_viewport_cmd(V::Close);
@@ -552,7 +550,7 @@ impl eframe::App for Desktop {
             self.sidebar(ctx);
         }
         egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(if ctx.screen_rect().width()<950.{16}else{32})).show(ctx,|ui|{
-        let w=ui.available_width().min(1414.);
+        let w=ui.available_width().min(match self.cloud.tab {4=>740.,2=>1320.,_=>1414.});
         let pad=(ui.available_width()-w)/2.;
         ui.scope_builder(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(ui.cursor().min+egui::vec2(pad,14.),egui::vec2(w,ui.available_height()-14.))),|ui|{
         let accent=theme::primary(ui);let muted=theme::muted(ui);
@@ -633,9 +631,37 @@ impl eframe::App for Desktop {
  ui.add_space(28.);
  });});
 }
-       egui::ScrollArea::vertical().max_height((ui.available_height()-70.).max(80.)).show(ui,|ui|{
-        self.invitation_list(ui);
-        if !self.groups.is_empty(){ui.label(theme::title("Fichiers et dossiers",18.));ui.add_space(6.);}
+       egui::ScrollArea::vertical().max_height((ui.available_height()-if self.notice.is_empty(){0.}else{60.}).max(80.)).show(ui,|ui|{
+        let owned:Vec<_>=self.groups.iter().filter(|g|g["guest"]!=1).cloned().collect();
+        if !owned.is_empty() || !self.invitations.is_empty(){
+          card(ui).inner_margin(18).show(ui,|ui|{
+           ui.set_width(ui.available_width());
+           ui.label(theme::title("Partage entre comptes",18.));
+           if let Some(first)=owned.first(){
+             if !owned.iter().any(|g|g["id"]==self.invite_group){self.invite_group=first["id"].as_i64().unwrap();}
+             let current=owned.iter().find(|g|g["id"]==self.invite_group).unwrap();
+             ui.horizontal_wrapped(|ui|{
+               egui::ComboBox::from_id_salt("group").width(150.).selected_text(current["name"].as_str().unwrap_or_default()).show_ui(ui,|ui|{
+                 for g in &owned{ui.selectable_value(&mut self.invite_group,g["id"].as_i64().unwrap(),g["name"].as_str().unwrap_or_default());}
+               });
+               let id=self.invite_group;
+               let (mut picker,mut write)=self.recipients.remove(&id).unwrap_or_default();
+               let width=(ui.available_width()-282.).clamp(185.,400.);
+               ui.allocate_ui_with_layout(egui::vec2(width,40.),egui::Layout::top_down(egui::Align::Min),|ui|{ui.set_width(width);ui.push_id(id,|ui|picker.show(self,ui,true));});
+               egui::ComboBox::from_id_salt("access").width(154.).selected_text(if write{"Lecture et écriture"}else{"Lecture seule"}).show_ui(ui,|ui|{
+                 ui.selectable_value(&mut write,false,"Lecture seule");
+                 ui.selectable_value(&mut write,true,"Lecture et écriture");
+               });
+               if ui.add_enabled_ui(!picker.name.trim().is_empty(),|ui|button(ui,"Inviter",true)).inner{
+                 self.request("invitation",json!({"id":id,"operation":"invite","target":picker.name.trim(),"permission":if write{"write"}else{"read"}}));
+               }
+               self.recipients.insert(id,(picker,write));
+             });
+           }
+           self.invitation_list(ui);
+          });ui.add_space(12.);
+        }
+        if !self.groups.is_empty(){ui.label(theme::title(format!("\u{f3d8}   Fichiers et dossiers     {}",self.groups.len()),18.));ui.add_space(6.);}
         for g in self.groups.clone(){
          let id=g["id"].as_i64().unwrap();
          card(ui).show(ui,|ui|{
@@ -655,42 +681,6 @@ impl eframe::App for Desktop {
                 else if !pc["last_sync"].is_null(){ui.label(R::new("\u{f26b}  Synchronisé").color(if ui.visuals().dark_mode{C::from_rgb(123,226,194)}else{C::from_rgb(9,113,80)}));}
             });
           }
-          if g["guest"]!=1{
-             ui.push_id(id,|ui|{
-               ui.collapsing("Inviter un utilisateur",|ui|{
-                 ui.horizontal_wrapped(|ui|{
-                    let mut target=if self.suggesting==id {self.invite_target.clone()}else{String::new()};
-                    let input=ui.add(egui::TextEdit::singleline(&mut target).hint_text("Pseudo ou e-mail").margin(8.));
-                    if input.gained_focus()||input.changed(){
-                        if self.suggesting!=id{self.allow_write=false;}
-                        self.suggesting=id;self.invite_target=target;
-                        self.suggestions.clear();
-                        if let Some(task)=self.lookup.take(){task.abort();}
-                        let q=self.invite_target.trim().to_owned();
-                        if q.chars().count()>=2 && !q.contains('@'){
-                            let client=self.client.clone();let tx=self.tx.clone();let ctx=ui.ctx().clone();let secret=self.profile.secret.clone();
-                            self.lookup=Some(self.rt.spawn(async move{
-                                tokio::time::sleep(Duration::from_millis(250)).await;
-                                if let Ok(resp)=client.post(format!("{SITE}/php/desktop.php")).json(&json!({"op":"suggest","name":q,"secret":secret})).send().await{
-                                    if let Ok(v)=resp.json::<Value>().await{
-                                        let _=tx.send(Event::Suggestions(id,q,serde_json::from_value(v["names"].clone()).unwrap_or_default()));ctx.request_repaint();
-                                    }
-                                }
-                            }));
-                        }
-                    }
-                    if self.suggesting!=id{return;}
-                    ui.checkbox(&mut self.allow_write,"Autoriser l’écriture");
-                    if button(ui,"Inviter",true){
-                       self.request("invitation",json!({"id":id,"operation":"invite","target":self.invite_target.trim(),"permission":if self.allow_write{"write"}else{"read"}}));
-                    }
-                 });
-                 if self.suggesting==id{ui.horizontal_wrapped(|ui|{
-                    for pseudo in self.suggestions.clone(){if theme::action(ui,&pseudo).clicked(){self.invite_target=pseudo;self.suggestions.clear();}}
-                 });}
-               });
-             });
-          }
           if let Some(path)=self.profile.folders.get(&id).cloned(){
            ui.label(path.display().to_string());
            ui.horizontal_wrapped(|ui|{
@@ -709,6 +699,7 @@ impl eframe::App for Desktop {
     if !self.notice.is_empty(){egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(8).corner_radius(10.).show(ui,|ui|{ui.label(R::new(&self.notice).color(accent));});}
    });
         });
+        self.restart_prompt(ctx);
     }
 }
 pub fn open() -> Result<()> {
@@ -726,7 +717,7 @@ pub fn open() -> Result<()> {
         return Ok(());
     }
     let installed = update::installed();
-    if installed && update::apply(&home).unwrap_or(false) {
+    if installed && update::apply(&home, false).unwrap_or(false) {
         return Ok(());
     }
     let profile = if home.join("session.dat").exists() {
@@ -735,7 +726,12 @@ pub fn open() -> Result<()> {
         Profile::default()
     };
     let (tx, rx) = mpsc::channel();
+    let restart = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let update_dir = home.clone();
     let mut app = Desktop {
+        restart: restart.clone(),
+        prompt: Default::default(),
+        invite_group: 0,
         release: format!("Version {}", update::VERSION),
         appearance: "graphite".into(),
         import_after_list: false,
@@ -762,12 +758,8 @@ pub fn open() -> Result<()> {
         groups: vec![],
         invitations: vec![],
         usage: (0, 0),
-        invite_target: String::new(),
-        suggesting: 0,
-        suggestions: vec![],
-        lookup: None,
+        recipients: BTreeMap::new(),
         members: vec![],
-        allow_write: false,
         device: 0,
         child: None,
         gen: 0,
@@ -801,7 +793,15 @@ pub fn open() -> Result<()> {
             Ok(Box::new(app))
         }),
     )
-    .map_err(|e| anyhow::anyhow!("{e}"))
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    drop(lock);
+    if restart.load(std::sync::atomic::Ordering::Acquire)
+        && installed
+        && !update::apply(&update_dir, true).unwrap_or(false)
+    {
+        Command::new(std::env::current_exe()?).spawn()?;
+    }
+    Ok(())
 }
 
 impl Desktop {
