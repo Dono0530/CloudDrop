@@ -6,7 +6,7 @@ flowchart LR
   B[Agent B • notify + SQLite] -->|HTTPS • file, blocs puis ACK| T
   W[Navigateur] -->|HTTPS • session| T
   T --> H[Apache]
-  H -->|/synchronisation| P[PHP • appareils et groupes]
+  H -->|/profil#appareils| P[PHP • appareils et groupes]
   H -->|/sync/v1/| R[Axum • 127.0.0.1:8787]
   P --> D[(MySQL InnoDB)]
   R --> D

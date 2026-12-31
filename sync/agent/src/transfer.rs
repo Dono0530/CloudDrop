@@ -20,6 +20,31 @@ pub struct Folder {
     pub api: Api,
 }
 
+// One guard per file, shared by its parallel block requests.
+#[derive(Default)]
+struct Activity(Option<u64>);
+impl Activity {
+    fn begin(&mut self, direction: &str, path: &Path) {
+        if self.0.is_some() || !cfg!(feature = "native") {
+            return;
+        }
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.0 = Some(id);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        eprintln!(
+            "SYNC_FILE {}",
+            serde_json::json!([id, format!("{direction} • {name}")])
+        );
+    }
+}
+impl Drop for Activity {
+    fn drop(&mut self) {
+        if let Some(id) = self.0 {
+            eprintln!("SYNC_FILE {}", serde_json::json!([id, ""]));
+        }
+    }
+}
 impl Folder {
     async fn publish(&self, path: &Path, m: &Manifest) -> Result<()> {
         if m.blocks.is_empty() {
@@ -32,6 +57,10 @@ impl Folder {
             .map(|(i, h)| (h.as_str(), i))
             .collect();
         let missing = self.api.missing(self.id, &m.blocks).await?;
+        let mut activity = Activity::default();
+        if !missing.is_empty() {
+            activity.begin("↑ Vers le serveur", path);
+        }
         stream::iter(missing)
             .map(|expected| {
                 let index = offsets[expected.as_str()];
@@ -126,6 +155,7 @@ impl Folder {
         local: &Manifest,
         remote: &Manifest,
         i: usize,
+        activity: &std::sync::Mutex<Activity>,
     ) -> Result<Vec<u8>> {
         let h = &remote.blocks[i];
         let len = remote.block_len(i);
@@ -147,6 +177,7 @@ impl Folder {
                 return Ok(data);
             }
         }
+        activity.lock().unwrap().begin("↓ Vers ce PC", target);
         let wire = self.api.download(self.id, h).await?;
         let digest = h.clone();
         let raw = spawn_blocking(move || commun::decompress(&wire, &digest)).await??;
@@ -172,8 +203,9 @@ impl Folder {
         .await??;
         let (file, name) = temp.into_parts();
         let mut out = fs::File::from_std(file);
+        let activity = std::sync::Mutex::new(Activity::default());
         let mut parts = stream::iter(0..remote.blocks.len())
-            .map(|i| self.fetch(target, cache, local, remote, i))
+            .map(|i| self.fetch(target, cache, local, remote, i, &activity))
             .buffered(3);
         while let Some(data) = parts.try_next().await? {
             out.write_all(&data).await?;

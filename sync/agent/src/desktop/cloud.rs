@@ -91,6 +91,9 @@ impl Desktop {
         }
     }
     pub(super) fn cloud_response(&mut self, op: &str, v: Value) {
+        if op == "account" {
+            self.load_photo(&v);
+        }
         self.cloud.action.clear();
         self.cloud.password.clear();
         match op {
@@ -111,7 +114,7 @@ impl Desktop {
                 self.notice.clear();
                 self.cloud.preview = text(&v, "text").into();
             }
-            "deleteGroup" => {
+            "deleteGroup" | "leaveGroup" => {
                 self.cloud.tab = 0;
                 self.request("list", json!({}));
             }
@@ -190,13 +193,23 @@ impl Desktop {
         } else {
             ui.visuals().text_color()
         };
-        ui.painter().text(
-            r.left_center() + egui::vec2(22., 0.),
-            egui::Align2::CENTER_CENTER,
-            icon,
-            egui::FontId::proportional(16.),
-            color,
-        );
+        if let Some(texture) = self.photo.as_ref().filter(|_| i == 3) {
+            let rect = egui::Rect::from_center_size(
+                r.left_center() + egui::vec2(22., 0.),
+                egui::vec2(26., 26.),
+            );
+            egui::Image::new(texture)
+                .corner_radius(13.)
+                .paint_at(ui, rect);
+        } else {
+            ui.painter().text(
+                r.left_center() + egui::vec2(22., 0.),
+                egui::Align2::CENTER_CENTER,
+                icon,
+                egui::FontId::proportional(16.),
+                color,
+            );
+        }
         if !narrow {
             ui.painter().text(
                 r.left_center() + egui::vec2(47., 0.),
@@ -224,7 +237,7 @@ impl Desktop {
             }
         }
     }
-    fn action(&mut self, op: &str, id: i64, name: &str) {
+    pub(super) fn action(&mut self, op: &str, id: i64, name: &str) {
         self.cloud.recipient = Default::default();
         self.cloud.action = op.into();
         self.cloud.target = id;
@@ -248,7 +261,8 @@ impl Desktop {
         let op = self.cloud.action.clone();
         let title = match op.as_str() {
             "removeAvatar" => "Supprimer la photo du profil ?",
-            "deleteGroup" => "Supprimer le groupe et son historique pour tous les PC ?",
+            "deleteGroup" => "Supprimer cette synchronisation sur tous les PC ?",
+            "leaveGroup" => "Quitter cette synchronisation sur tous vos PC ?",
             "refreshGroup" => "Remettre tous les fichiers en attente sur les PC liés ?",
             "pseudo" => "Modifier le pseudo",
             "newKey" => "Créer une clé API",
@@ -272,6 +286,11 @@ impl Desktop {
         };
         ui.label(theme::title(title, 19.));
         ui.label(&self.cloud.label);
+        if matches!(op.as_str(), "deleteGroup" | "leaveGroup") {
+            ui.label(
+                "Les fichiers locaux seront conservés. Les transferts en attente seront annulés.",
+            );
+        }
         if op == "shareFolder" {
             let mut picker = std::mem::take(&mut self.cloud.recipient);
             picker.show(self, ui, false);
@@ -672,7 +691,7 @@ impl Desktop {
         }
         ui.horizontal_wrapped(|ui| {
             if dashboard {
-                theme::avatar(ui, &self.account, 42.);
+                self.photo_ui(ui, 42.);
             }
             ui.label(theme::title(
                 if dashboard {
@@ -1092,7 +1111,11 @@ impl Desktop {
                 if !compact {
                     ui.add_sized([80., 30.], egui::Label::new(R::new(size(bytes)).size(13.)));
                     if !dash {
-                        theme::avatar(ui, owner, 28.);
+                        if owner == self.account {
+                            self.photo_ui(ui, 28.);
+                        } else {
+                            theme::avatar(ui, owner, 28.);
+                        }
                         ui.add_sized(
                             [if wide { 130. } else { 60. }, 30.],
                             egui::Label::new(R::new(owner).size(13.).color(theme::muted(ui)))
@@ -1375,7 +1398,7 @@ impl Desktop {
         card(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                theme::avatar(ui, &self.account, 96.);
+                self.photo_ui(ui, 96.);
                 ui.vertical(|ui| {
                     ui.set_width(220.);
                     ui.label(theme::title(&self.account, 24.));

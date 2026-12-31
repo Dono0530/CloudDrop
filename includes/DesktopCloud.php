@@ -36,6 +36,9 @@ try {
         catch(Throwable $e){if ($filename) Avatar::delete($filename);throw $e;}
         if (Avatar::validFilename($old)) Avatar::delete($old);
         break;
+    case 'leaveGroup':
+        $db->execute("DELETE FROM sync_invitations WHERE user_id=? AND group_id=? AND status='accepted'",[$uid,$id]);
+        break;
     case 'refreshGroup':
     case 'deleteGroup':
         (new SyncManager($db,$uid,(int)$d['session_version']))->change(['action'=>$op==='refreshGroup'?'refresh':'delete','id'=>$id]);
@@ -93,7 +96,7 @@ try {
         reply(['links'=>$fields($links,'id original_name token expires_at end local_date status download_count download_limit password_protected'),
             'shared'=>$fields($fm->getFolderSharesForUser($uid),'id folder_name owner_name recipient_name permission')]);
     case 'account':
-        reply(['groups'=>(new SyncManager($db,$uid,(int)$d['session_version']))->groups(),'profile'=>$db->fetchOne('SELECT ui_style,created_at,email FROM users WHERE id=?',[$uid]),'devices'=>$db->fetchAll('SELECT id,name,last_seen FROM sync_devices WHERE user_id=?',[$uid]),
+        reply(['groups'=>(new SyncManager($db,$uid,(int)$d['session_version']))->groups(),'photo'=>empty($d['avatar_filename'])?'':hash('sha256',$d['avatar_filename']),'profile'=>$db->fetchOne('SELECT ui_style,created_at,email FROM users WHERE id=?',[$uid]),'devices'=>$db->fetchAll('SELECT id,name,last_seen FROM sync_devices WHERE user_id=?',[$uid]),
             'keys'=>$db->fetchAll('SELECT id,label,scope,expires_at FROM api_keys WHERE user_id=? AND session_version=(SELECT session_version FROM users WHERE id=?) AND expires_at>NOW()',[$uid,$uid]),
             'activity'=>$fields($fm->getRecentActivityForUser($uid),'created_at pseudo action details')]);
     case 'upload':

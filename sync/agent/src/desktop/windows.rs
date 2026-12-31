@@ -68,12 +68,13 @@ pub fn show(ctx: &egui::Context) {
     }
     ctx.request_repaint();
 }
-pub fn tray(ctx: egui::Context, tx: mpsc::Sender<Event>) -> Result<TrayIcon> {
+pub fn tray(ctx: egui::Context, tx: mpsc::Sender<Event>) -> Result<(TrayIcon, MenuItem)> {
     let menu = Menu::new();
     let open = MenuItem::new("Ouvrir CloudDrop", true, None);
     let pause = MenuItem::new("Pause / Reprendre", true, None);
     let quit = MenuItem::new("Quitter CloudDrop", true, None);
-    menu.append_items(&[&open, &pause, &quit])?;
+    let status = MenuItem::new("CloudDrop • Synchronisation", false, None);
+    menu.append_items(&[&status, &open, &pause, &quit])?;
     let (p, q) = (pause.id().clone(), quit.id().clone());
     let window = ctx.clone();
     MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
@@ -97,12 +98,15 @@ pub fn tray(ctx: egui::Context, tx: mpsc::Sender<Event>) -> Result<TrayIcon> {
             show(&ctx);
         }
     }));
-    Ok(TrayIconBuilder::new()
-        .with_tooltip("CloudDrop • Synchronisation")
-        .with_menu_on_left_click(false)
-        .with_menu(Box::new(menu))
-        .with_icon(Icon::from_rgba(icon().rgba, 64, 64)?)
-        .build()?)
+    Ok((
+        TrayIconBuilder::new()
+            .with_tooltip("CloudDrop • Synchronisation")
+            .with_menu_on_left_click(false)
+            .with_menu(Box::new(menu))
+            .with_icon(Icon::from_rgba(icon().rgba, 64, 64)?)
+            .build()?,
+        status,
+    ))
 }
 pub async fn login(client: reqwest::Client) -> Result<Value> {
     use tokio::{

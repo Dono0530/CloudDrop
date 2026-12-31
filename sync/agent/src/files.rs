@@ -14,7 +14,7 @@ use tokio::{
 };
 use walkdir::WalkDir;
 
-fn safe(meta: &Metadata) -> bool {
+pub(crate) fn safe(meta: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

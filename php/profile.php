@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/init.php';
 require_once __DIR__ . '/../includes/Auth.php';
 Auth::requireLogin();
+require_once __DIR__.'/../includes/SyncManager.php';
 
 require_once __DIR__ . '/../includes/Avatar.php';
 require_once __DIR__ . '/../includes/FileManager.php';
@@ -47,6 +48,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 
     $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    if ($action === 'revoke_device') {
+        $deviceId = filter_var($_POST['device_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$deviceId || $deviceId < 1) profile_redirect('error', 'Appareil invalide.');
+        $db->execute('DELETE FROM sync_devices WHERE user_id=? AND id=?', [$userId, $deviceId]);
+        profile_redirect('success', 'Accès révoqué. Les fichiers locaux restent sur le PC.');
+    }
     if ($action === 'verify_email' && Mailer::enabled()) {
         $email = AccountMail::normalize($_POST['email'] ?? null);
         if ($email === null) profile_redirect('error', 'Adresse e-mail invalide.');
@@ -341,7 +348,7 @@ $roleLabel = match ((string)$user['role']) {
 
     <nav class="jump-links" aria-label="Réglages du profil">
         <a href="/profil/api"><i class="bi bi-key"></i> Clés API</a>
-        <a href="#appearance">Apparence</a><a href="#accountSettingsTitle">Compte</a><a href="#securitySettingsTitle">Sécurité</a><a href="#storageTitle">Stockage</a><a href="#fileTypesTitle">Types de fichiers</a>
+        <a href="#appearance">Apparence</a><a href="#accountSettingsTitle">Compte</a><a href="#securitySettingsTitle">Sécurité</a><a href="#appareils">Appareils</a><a href="#storageTitle">Stockage</a><a href="#fileTypesTitle">Types de fichiers</a>
     </nav>
     <section class="card-modern profile-hero fade-in fade-in-delay-1" aria-labelledby="profileIdentityTitle">
         <div class="profile-identity">
@@ -431,6 +438,32 @@ $roleLabel = match ((string)$user['role']) {
                 </div>
             </section>
 
+            <?php
+            $devices = (new SyncManager($db, $userId, (int)$_SESSION['session_version']))->devices();
+            ?>
+            <section id="appareils" class="card-modern profile-section fade-in" aria-labelledby="devicesTitle">
+                <div class="card-header-modern">
+                    <div><i class="bi bi-pc-display" aria-hidden="true"></i> <span id="devicesTitle">Appareils connectés</span></div>
+                    <span class="profile-section-hint"><?= count($devices) ?> appareil(s)</span>
+                </div>
+                <div class="card-body-modern">
+                    <?php if (!$devices): ?><p>Aucun appareil lié à ce compte.</p><?php endif ?>
+                    <?php foreach ($devices as $pc): ?>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 py-3 border-bottom">
+                            <div>
+                                <strong><?= Ui::escape($pc['name']) ?></strong>
+                                <div class="small text-muted"><?= !$pc['valid'] ? 'Session expirée' : ($pc['online'] ? 'Vu récemment' : 'Hors ligne') ?>
+                                · <?= $pc['last_seen'] ? Ui::formatDate($pc['last_seen']) : 'Jamais connecté' ?></div>
+                            </div>
+                            <form method="post" data-confirm="Déconnecter ce PC et arrêter ses synchronisations ? Les fichiers locaux seront conservés." data-confirm-title="Révoquer cet appareil" data-confirm-tone="danger">
+                                <?= Auth::csrfField() ?>
+                                <input type="hidden" name="device_id" value="<?= (int)$pc['id'] ?>">
+                                <button name="action" value="revoke_device" class="btn-modern btn-outline-modern">Révoquer</button>
+                            </form>
+                        </div>
+                    <?php endforeach ?>
+                </div>
+            </section>
             <section class="card-modern profile-section fade-in fade-in-delay-3" aria-labelledby="securitySettingsTitle">
                 <div class="card-header-modern">
                     <div><i class="bi bi-shield-lock" aria-hidden="true"></i> <span id="securitySettingsTitle">Sécurité</span></div>

@@ -1,6 +1,6 @@
 # Déployer CloudDrop Sync
 
-Le site PHP gère les appareils sur `/synchronisation`. Apache relaie uniquement `/sync/v1/` au service Rust qui écoute sur la boucle locale du même conteneur. Les PC établissent uniquement des connexions HTTPS sortantes. Lire [l'architecture](../ARCHITECTURE.md) avant de sélectionner des données importantes.
+Le site PHP gère les appareils sur `/profil#appareils`. Apache relaie uniquement `/sync/v1/` au service Rust qui écoute sur la boucle locale du même conteneur. Les PC établissent uniquement des connexions HTTPS sortantes. Lire [l'architecture](../ARCHITECTURE.md) avant de sélectionner des données importantes.
 
 ## 1. Construire les binaires
 
@@ -117,7 +117,7 @@ for p in sync/v1/groups sync/Cargo.toml sync/serveur/src/main.rs sync/deploy/Ins
 done
 ```
 
-Adapter l'URL locale au port du VirtualHost. Résultats attendus pour chaque chemin sur les deux origines, dans l'ordre, 401 puis trois refus 403 ou 404. Vérifier aussi la page `/synchronisation` avec une session PHP. En cas de divergence, suspendre l'ouverture aux PC et corriger le routage ou les règles d'accès.
+Adapter l'URL locale au port du VirtualHost. Résultats attendus pour chaque chemin sur les deux origines, dans l'ordre, 401 puis trois refus 403 ou 404. Vérifier aussi la page `/profil#appareils` avec une session PHP. En cas de divergence, suspendre l'ouverture aux PC et corriger le routage ou les règles d'accès.
 
 Conserver le DNS et la route existante du tunnel vers Apache. Aucun port public supplémentaire ni accès direct du tunnel à 8787 ou MySQL. Pour `/sync/v1/*`, éviter toute mise en cache, redirection, transformation de corps ou demande interactive. Conserver les contrôles d'accès compatibles et prévoir le débit des requêtes GET, PUT et POST. Si une politique Cloudflare Access impose une page de connexion, l'agent actuel ne sait pas la franchir. Résoudre cette incompatibilité dans la politique de l'hébergeur avant d'activer la synchronisation.
 

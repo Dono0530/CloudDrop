@@ -90,7 +90,7 @@ if ($op === 'verify') {
 }
 $secret=$input['secret']??'';
 if (!is_string($secret)||!preg_match('/^(?:win_)?[a-f0-9]{64}$/D',$secret)) reply([],401);
-$d=$db->fetchOne('SELECT d.id,d.user_id,u.pseudo,u.ui_style,d.session_version FROM sync_devices d JOIN users u ON u.id=d.user_id
+$d=$db->fetchOne('SELECT d.id,d.user_id,u.pseudo,u.ui_style,u.avatar_filename,d.session_version FROM sync_devices d JOIN users u ON u.id=d.user_id
     WHERE d.token_hash=? AND d.session_version=u.session_version AND '.$verified,
     [hash('sha256','cds_'.hash('sha256',$secret))]);
 if (!$d) {
@@ -106,6 +106,17 @@ $device=(int)$d['id'];
 if ($op==='logout') {
     $db->execute('DELETE FROM sync_devices WHERE id=? AND user_id=?',[$device,$uid]);
     reply(['ok'=>true]);
+}
+if ($op==='profilePhoto' && str_starts_with($secret,'win_')) {
+    require_once __DIR__.'/../includes/Avatar.php';
+    $file=$d['avatar_filename'] ?? '';
+    if (!Avatar::validFilename($file)) reply([],404);
+    $path=Avatar::path($file);
+    if (!$path || is_link($path) || !is_file($path)) reply([],404);
+    header('Content-Type: application/octet-stream');
+    header('Cache-Control: no-store');
+    readfile($path);
+    exit;
 }
 $sharing=new SyncInvitations($db,$uid);
 if ($op==='invitation' || $op==='attach') {
@@ -149,7 +160,7 @@ $guests=$db->fetchAll("SELECT g.id,g.name,i.permission,1 AS guest,
     FROM sync_invitations i JOIN sync_groups g ON g.id=i.group_id WHERE i.user_id=? AND i.status='accepted'",[$device,$device,$uid]);
 $fm=new FileManager();
 $members=$db->fetchAll("SELECT m.group_id,d.name,m.last_sync,m.last_error FROM sync_members m JOIN sync_devices d ON d.id=m.device_id WHERE m.user_id=? ORDER BY d.name",[$uid]);
-reply(['members'=>$members,'used'=>$fm->getUserStats($uid)['total_size'],'quota'=>$fm->getUserStorageQuota($uid),'invitations'=>$sharing->visible(),'style'=>$d['ui_style'],'account'=>$d['pseudo'],'device'=>$device,'groups'=>array_merge($guests,$db->fetchAll(
+reply(['photo'=>empty($d['avatar_filename'])?'':hash('sha256',$d['avatar_filename']),'members'=>$members,'used'=>$fm->getUserStats($uid)['total_size'],'quota'=>$fm->getUserStorageQuota($uid),'invitations'=>$sharing->visible(),'style'=>$d['ui_style'],'account'=>$d['pseudo'],'device'=>$device,'groups'=>array_merge($guests,$db->fetchAll(
     'SELECT g.id,g.name,EXISTS(SELECT 1 FROM sync_members m WHERE m.device_id=? AND m.group_id=g.id) AS linked,(SELECT COUNT(*) FROM sync_members m WHERE m.group_id=g.id) AS pcs,
     (SELECT COUNT(*) FROM pending_sync p WHERE p.group_id=g.id AND p.device_id=?) AS pending
     FROM sync_groups g WHERE g.user_id=? AND g.file_name IS NULL ORDER BY g.name',[$device,$device,$uid]))]);

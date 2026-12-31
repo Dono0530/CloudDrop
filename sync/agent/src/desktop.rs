@@ -14,7 +14,9 @@ use std::{
 use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
 mod cloud;
 mod direct;
+mod experience;
 mod people;
+use experience::summary;
 mod windows;
 const SITE: &str = "https://clouddrop.dono0530.online";
 use super::next_delay;
@@ -91,6 +93,8 @@ fn only_explicit_revocation_ends_session() {
 }
 enum Event {
     Update(Result<Option<String>>),
+    Copied(i64, PathBuf, PathBuf, Result<()>),
+    Photo(String, Option<egui::ColorImage>),
     Picture(egui::ColorImage),
     Direct(u64, direct::Update),
     Pause,
@@ -109,6 +113,14 @@ struct Desktop {
     import_after_list: bool,
     home: PathBuf,
     profile: Profile,
+    photo: Option<egui::TextureHandle>,
+    photo_key: String,
+    sync_action: Option<(i64, bool, String)>,
+    tray_status: Option<tray_icon::menu::MenuItem>,
+    last_tip: String,
+    active_files: BTreeMap<u64, String>,
+    recent_file: Option<(std::time::Instant, String)>,
+    repaint: Option<egui::Context>,
     account: String,
     tray: Option<tray_icon::TrayIcon>,
     watcher: Option<notify::RecommendedWatcher>,
@@ -143,6 +155,8 @@ impl Drop for Desktop {
 }
 impl Desktop {
     fn stop(&mut self) {
+        self.active_files.clear();
+        self.recent_file = None;
         self.gen += 1;
         if let Some((stop, thread)) = self.child.take() {
             let _ = stop.send(());
@@ -186,6 +200,7 @@ impl Desktop {
         let exe = std::env::current_exe()?;
         let key = format!("cds_{:x}", Sha256::digest(self.profile.secret.as_bytes()));
         let tx = self.tx.clone();
+        let repaint = self.repaint.clone();
         let gen = self.gen;
         let (stop, rx) = mpsc::channel();
         let thread = std::thread::spawn(move || {
@@ -234,6 +249,9 @@ impl Desktop {
                                         delay = 2;
                                     }
                                     let _ = tx.send(Event::Log(gen, line));
+                                    if let Some(ctx) = &repaint {
+                                        ctx.request_repaint();
+                                    }
                                 }
                                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                                 Err(_) => {}
@@ -333,6 +351,7 @@ impl Desktop {
                     v["quota"].as_i64().unwrap_or_default(),
                 );
                 self.device = v["device"].as_i64().unwrap();
+                self.load_photo(&v);
                 self.account = v["account"].as_str().unwrap().into();
                 self.invitations = v["invitations"].as_array().cloned().unwrap_or_default();
                 self.groups = v["groups"].as_array().unwrap().clone();
@@ -356,6 +375,11 @@ impl Desktop {
                 self.start()?;
                 self.request("list", json!({}));
             }
+            "deleteGroup" | "leaveGroup" => {
+                self.cloud.tab = 0;
+                self.sync_action = None;
+                self.request("list", json!({}));
+            }
             "detach" => {
                 self.profile
                     .folders
@@ -366,6 +390,9 @@ impl Desktop {
             "logout" => {
                 self.reconnect = None;
                 self.stop();
+                self.photo = None;
+                self.photo_key.clear();
+                self.sync_action = None;
                 self.account.clear();
                 self.cloud = cloud::Cloud::default();
                 self.direct = Default::default();
@@ -395,6 +422,13 @@ impl Desktop {
                 return;
             }
             self.notice.clear();
+            self.sync_action = None;
+            if self.profile.folders.contains_key(&id)
+                && !std::fs::read_dir(&path).is_ok_and(|mut dir| dir.next().is_none())
+            {
+                self.notice = "Choisissez un dossier vide pour la nouvelle copie.".into();
+                return;
+            }
             self.choice = Some((id, path));
         }
     }
@@ -493,10 +527,28 @@ impl eframe::App for Desktop {
                     self.quitting = true;
                     ctx.send_viewport_cmd(V::Close);
                 }
-                Event::Pause if !self.account.is_empty() => {
+                Event::Pause if !self.busy && !self.account.is_empty() => {
                     self.profile.paused = !self.profile.paused;
                     if let Err(e) = self.start() {
                         self.notice = e.to_string();
+                    }
+                }
+                Event::Copied(id, old, new, result) => {
+                    self.busy = false;
+                    self.choice = None;
+                    self.notice=match result.and_then(|_|self.bind_copy(id,old,new)){
+                        Ok(())=>"Nouvel emplacement actif. L’ancienne copie est conservée hors synchronisation.".into(),
+                        Err(error)=>format!("Changement annulé : {error}. Le dossier initial reste associé."),
+                    };
+                    if let Err(e) = self.start() {
+                        self.notice = e.to_string();
+                    }
+                }
+                Event::Photo(key, image) if key == self.photo_key => {
+                    self.photo =
+                        image.map(|i| ctx.load_texture("Photo de profil", i, Default::default()));
+                    if self.photo.is_none() {
+                        self.photo_key.clear();
                     }
                 }
                 Event::Picture(image) => {
@@ -530,12 +582,55 @@ impl eframe::App for Desktop {
                     }
                 }
                 Event::Log(g, s) if g == self.gen => {
+                    if let Some(event) = s.strip_prefix("SYNC_FILE ") {
+                        if let Ok((id, label)) = serde_json::from_str::<(u64, String)>(event) {
+                            if label.is_empty() {
+                                if let Some(label) = self.active_files.remove(&id) {
+                                    self.recent_file = Some((
+                                        std::time::Instant::now(),
+                                        format!("Dernier transfert • {label}"),
+                                    ));
+                                }
+                            } else {
+                                self.active_files.insert(id, label);
+                            }
+                        }
+                        continue;
+                    }
+                    if s.starts_with("Moteur interrompu") {
+                        self.active_files.clear();
+                        self.recent_file = None;
+                    }
                     self.status = if s == "SYNC_OK" { "À jour".into() } else { s }
                 }
                 _ => {}
             }
         }
         ctx.request_repaint_after(Duration::from_millis(if self.busy { 160 } else { 900 }));
+        let state = if self.account.is_empty() {
+            "Déconnecté"
+        } else {
+            &self.status
+        };
+        let state = match &self.recent_file {
+            Some((when, label))
+                if when.elapsed() < Duration::from_secs(8)
+                    && matches!(state, "À jour" | "Synchronisation en cours…") =>
+            {
+                label.as_str()
+            }
+            _ => state,
+        };
+        let tip = summary(&self.active_files, state);
+        if tip != self.last_tip {
+            if let Some(tray) = &self.tray {
+                let _ = tray.set_tooltip(Some(&tip));
+            }
+            if let Some(row) = &self.tray_status {
+                row.set_text(tip.replace('&', "&&"));
+            }
+            self.last_tip = tip;
+        }
         let connected = !self.account.is_empty();
         theme::setup(
             ctx,
@@ -599,7 +694,7 @@ impl eframe::App for Desktop {
        ui.label(R::new("\u{f130}  ESPACE PERSONNEL").size(12.).color(accent));
        ui.label(theme::title("Synchronisation",34.));
        ui.label(R::new("Les PC hors ligne récupèrent leurs modifications à la prochaine connexion.").color(muted));
-       egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(7).corner_radius(14.).show(ui,|ui|{ui.label(R::new(&self.status).color(accent));});
+       egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(7).corner_radius(14.).show(ui,|ui|{ui.label(R::new(if self.active_files.is_empty(){self.status.clone()}else{self.active_files.values().cloned().collect::<Vec<_>>().join(" • ")}).color(accent));});
        ui.add_space(12.);
        ui.horizontal_wrapped(|ui|{
         if button(ui,"\u{f64d}  Ajouter un dossier",true){self.pick(0);}
@@ -609,9 +704,31 @@ impl eframe::App for Desktop {
         }
        });
        ui.add_space(12.);
+       if let Some((id,guest,name))=self.sync_action.clone(){
+         card(ui).inner_margin(16).show(ui,|ui|{
+           ui.set_width(ui.available_width());
+           ui.label(theme::title(format!("{} « {} » ?",if guest{"Quitter"}else{"Supprimer"},name),18.));
+           ui.label(if guest{"Tous vos PC quitteront ce partage. Vos fichiers locaux seront conservés."}else{"La synchronisation et son historique seront supprimés pour tous les participants. Les fichiers locaux seront conservés."});
+           ui.horizontal_wrapped(|ui|{
+             if button(ui,"Annuler",false){self.sync_action=None;}
+             if theme::action(ui,if guest{"Confirmer le départ"}else{"Confirmer la suppression"}).clicked(){
+                self.request(if guest{"leaveGroup"}else{"deleteGroup"},json!({"id":id}));
+             }
+           });
+         });
+       }
        if let Some((id,path))=self.choice.clone(){
         card(ui).show(ui,|ui|{
          ui.strong(path.display().to_string());
+         if let Some(old)=self.profile.folders.get(&id).cloned(){
+           ui.label(format!("Dossier actuel : {}",old.display()));
+           ui.label("Choisissez un dossier vide. CloudDrop y copiera les fichiers et y reprendra la synchronisation. Fermez les fichiers ouverts. L’ancienne copie restera sur ce PC.");
+           ui.horizontal_wrapped(|ui|{
+             if button(ui,"Copier et synchroniser ici",true){self.copy_folder(id,old,path);}
+             if button(ui,"Annuler",false){self.choice=None;}
+           });
+           return;
+         }
          let group=self.groups.iter().find(|g|g["id"]==id);
          let guest=group.is_some_and(|g|g["guest"]==1);
          let read_only=group.is_some_and(|g|g["permission"]=="read");
@@ -682,10 +799,16 @@ impl eframe::App for Desktop {
                 else if !pc["last_sync"].is_null(){ui.label(R::new("\u{f26b}  Synchronisé").color(if ui.visuals().dark_mode{C::from_rgb(123,226,194)}else{C::from_rgb(9,113,80)}));}
             });
           }
+          let guest=g["guest"]==1;
+          if theme::action(ui,if guest{"Quitter le partage"}else{"Supprimer la synchronisation"}).clicked(){
+              self.choice=None;
+              self.sync_action=Some((id,guest,g["name"].as_str().unwrap_or_default().into()));
+          }
           if let Some(path)=self.profile.folders.get(&id).cloned(){
            ui.label(path.display().to_string());
            ui.horizontal_wrapped(|ui|{
             if button(ui,"Ouvrir",false){let _=Command::new("explorer.exe").arg(path).spawn();}
+            if button(ui,"Changer d’emplacement",false){self.pick(id);}
             if button(ui,"Arrêter sur ce PC",false){
               self.request("detach",json!({"id":id}));
             }
@@ -745,6 +868,14 @@ pub fn open() -> Result<()> {
             .timeout(Duration::from_secs(30))
             .build()?,
         rt: tokio::runtime::Handle::current(),
+        photo: None,
+        photo_key: String::new(),
+        sync_action: None,
+        tray_status: None,
+        last_tip: String::new(),
+        active_files: Default::default(),
+        recent_file: None,
+        repaint: None,
         account: String::new(),
         tray: None,
         watcher: None,
@@ -785,10 +916,14 @@ pub fn open() -> Result<()> {
         "CloudDrop",
         opts,
         Box::new(move |cc| {
+            app.repaint = Some(cc.egui_ctx.clone());
             theme::fonts(&cc.egui_ctx);
             app.watcher = Some(windows::init(cc, &app.home)?);
             match windows::tray(cc.egui_ctx.clone(), app.tx.clone()) {
-                Ok(tray) => app.tray = Some(tray),
+                Ok((tray, status)) => {
+                    app.tray = Some(tray);
+                    app.tray_status = Some(status);
+                }
                 Err(e) => app.notice = format!("Icône indisponible • {e}"),
             }
             Ok(Box::new(app))
