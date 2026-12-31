@@ -196,6 +196,7 @@ pub fn monitor(app: &Desktop) {
     let home = app.home.clone();
     let client = app.client.clone();
     let tx = app.tx.clone();
+    let wake = app.check_update.clone();
     app.rt.spawn(async move {
         loop {
             let result = stage(&client, &home).await;
@@ -204,7 +205,7 @@ pub fn monitor(app: &Desktop) {
             if tx.send(Event::Update(result)).is_err() || ready {
                 break;
             }
-            tokio::time::sleep(Duration::from_secs(delay)).await;
+            tokio::select!{_=wake.notified()=>{},_=tokio::time::sleep(Duration::from_secs(delay))=>{}}
         }
     });
 }

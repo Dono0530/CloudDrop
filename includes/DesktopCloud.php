@@ -60,7 +60,34 @@ try {
         if (!is_array($input['signal']??null)) reply([],400);
         $result=(new PeerRooms(rtrim(TEMP_DIR,'/').'/p2p'))->request($input['signal'],$uid,time());
         reply($result,$result['error']??200);
+    case 'admin':
+        if (!in_array($d['role'],['admin','super_admin'],true)) reply([],403);
+        $stats=$fm->getGlobalStats();
+        reply(['users'=>(int)$db->fetchOne('SELECT COUNT(*) AS n FROM users')['n'],'files'=>(int)$stats['total_files'],
+            'bytes'=>(int)$stats['total_size'],'super'=>$d['role']==='super_admin' && $uid===SUPER_ADMIN_ID,
+            'activity'=>$fields($fm->getRecentActivity(20),'created_at pseudo action')]);
+    case 'changePassword':
+    case 'changeEmail':
+        require_once __DIR__.'/Auth.php';
+        if (!Auth::verifyAccountPassword($uid,$password)) reply(['error'=>'Mot de passe incorrect ou trop de tentatives.'],422);
+        $version=(int)$d['session_version'];
+        if ($op==='changeEmail') {
+            $email=AccountMail::normalize($name);
+            if (!$email || !Mailer::enabled()) reply(['error'=>'Adresse invalide ou envoi de courriel indisponible.'],422);
+            if (!AccountMail::requestVerification($uid,$email,$version)) reply(['error'=>'Envoi impossible. Réessayez plus tard.'],422);
+            reply(['ok'=>true]);
+        }
+        $next=$input['next']??null;
+        if (!is_string($next) || mb_strlen($next)<12 || strlen($next)>72 || str_contains($next,chr(0))) reply(['error'=>'12 caractères minimum et 72 octets maximum.'],422);
+        $hash=password_hash($next,PASSWORD_DEFAULT,['cost'=>BCRYPT_COST]);
+        if ($db->execute('UPDATE users SET mdp=?, session_version=session_version+1 WHERE id=? AND session_version=?',[$hash,$uid,$version])!==1) reply([],403);
+        try {
+            $db->execute("INSERT INTO activity_log(user_id,action,details,ip_address,created_at) VALUES(?,'password','Mot de passe modifié',?,NOW())",[$uid,clouddrop_client_ip()]);
+        } catch (Throwable $e) { error_log('CloudDrop desktop password audit unavailable'); }
+        AccountMail::notify($uid,'Mot de passe modifié','Votre mot de passe CloudDrop a été modifié. Si vous n’êtes pas à l’origine de cette action, contactez le support.');
+        reply(['ok'=>true]);
     case 'pseudo':
+        if ($d['role']==='super_admin') reply([],403);
         if (!preg_match('/^[a-zA-Z0-9_-]{3,30}$/D',$name) || !strcasecmp($name,'Dono0530') || $uid===SUPER_ADMIN_ID) reply([],422);
         $db->execute("UPDATE users SET pseudo=? WHERE id=? AND role<>'super_admin'",[$name,$uid]);
         reply(['pseudo'=>$name]);
@@ -109,7 +136,7 @@ try {
         reply(['links'=>$fields($links,'id original_name token expires_at end local_date status download_count download_limit password_protected'),
             'shared'=>$fields($fm->getFolderSharesForUser($uid),'id folder_name owner_name recipient_name permission')]);
     case 'account':
-        reply(['groups'=>(new SyncManager($db,$uid,(int)$d['session_version']))->groups(),'photo'=>empty($d['avatar_filename'])?'':hash('sha256',$d['avatar_filename']),'profile'=>$db->fetchOne('SELECT ui_style,created_at,email FROM users WHERE id=?',[$uid]),'devices'=>$db->fetchAll('SELECT id,name,last_seen FROM sync_devices WHERE user_id=?',[$uid]),
+        reply(['groups'=>(new SyncManager($db,$uid,(int)$d['session_version']))->groups(),'photo'=>empty($d['avatar_filename'])?'':hash('sha256',$d['avatar_filename']),'profile'=>$db->fetchOne('SELECT ui_style,created_at,email,password_auth_enabled FROM users WHERE id=?',[$uid]),'devices'=>$db->fetchAll('SELECT id,name,last_seen FROM sync_devices WHERE user_id=?',[$uid]),
             'keys'=>$db->fetchAll('SELECT id,label,scope,expires_at FROM api_keys WHERE user_id=? AND session_version=(SELECT session_version FROM users WHERE id=?) AND expires_at>NOW()',[$uid,$uid]),
             'activity'=>$fields($fm->getRecentActivityForUser($uid),'created_at pseudo action details')]);
     case 'upload':

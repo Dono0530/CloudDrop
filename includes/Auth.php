@@ -269,8 +269,13 @@ class Auth {
     /** Demande le mot de passe courant avant une action sensible. */
     public static function verifyCurrentPassword(string $password): bool {
         if (!self::isLoggedIn() || $password === '') return false;
+        return self::verifyAccountPassword((int)$_SESSION['user_id'], $password);
+    }
+
+    // The calling endpoint must obtain the user ID from a verified session or device.
+    public static function verifyAccountPassword(int $userId, string $password): bool {
+        if ($userId <= 0 || $password === '') return false;
         $db = Database::getInstance();
-        $userId = (int)$_SESSION['user_id'];
         // Le préfixe ne peut pas entrer en collision avec un pseudo valide et
         // permet de réutiliser la table de rate limiting existante sans exposer
         // un mot de passe ni modifier le schéma de production.

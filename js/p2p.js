@@ -57,7 +57,10 @@
         show('invite', false);
     }
 
+    let cancelWrite;
     function stop(message) {
+        cancelWrite?.();
+        cancelWrite = null;
         stopped = true;
         el('accept').onclick = null;
         el('peers').replaceChildren();
@@ -157,7 +160,7 @@
     }
 
     async function publish(file) {
-        if (!file || !file.size || file.size > limit) return status('Choisissez un fichier non vide de 256 Mio maximum.');
+        if (!file || !file.size) return status('Choisissez un fichier non vide.');
         show('send', false);
         show('relay', false);
         show('again', false);
@@ -211,26 +214,38 @@
         show('join', false);
         show('stop');
         status('Connexion à l’expéditeur…');
+        let writer, writes = Promise.resolve(), pending = 0;
         const { pc, touch, abort, finish } = connect(stop);
+        cancelWrite = () => { if (writer) writer.abort().catch(() => {}); };
         const dc = pc.createDataChannel('file');
         dc.binaryType = 'arraybuffer';
         let meta, accepted = false, bytes = 0;
         const blocks = [];
         dc.onclose = () => abort();
         dc.onerror = () => abort();
-        dc.onmessage = ({ data }) => {
+        dc.onmessage = async ({ data }) => {
             try {
                 touch();
                 if (!meta) {
                     if (typeof data !== 'string' || data.length > 2048) return abort();
                     meta = JSON.parse(data);
                     if (typeof meta.name !== 'string' || !Number.isSafeInteger(meta.size)
-                        || meta.size <= 0 || meta.size > limit) return abort('Fichier non valide.');
+                        || meta.size <= 0) return abort('Fichier non valide.');
                     meta.name = meta.name.replace(/[\\/\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_').slice(0, 255) || 'fichier';
                     displayFile(meta);
                     status('Acceptez uniquement un fichier attendu.');
                     show('accept');
-                    el('accept').onclick = () => {
+                    if (meta.size > limit && !window.showSaveFilePicker)
+                        return abort('Pour recevoir plus de 256 Mio, utilisez CloudDrop pour Windows ou un navigateur avec écriture directe sur disque.');
+                    el('accept').onclick = async () => {
+                        if (meta.size > limit) {
+                            try {
+                                el('accept').disabled = true;
+                                const handle = await window.showSaveFilePicker({ suggestedName: 'reception.bin' });
+                                writer = await handle.createWritable();
+                                if (stopped || dc.readyState !== 'open') return await writer.abort();
+                            } catch { return abort('Enregistrement annulé ou impossible.'); }
+                        }
                         show('accept', false);
                         show('progress');
                         el('progress').max = meta.size;
@@ -242,16 +257,30 @@
                     abort();
                 } else if (data instanceof ArrayBuffer) {
                     if (data.byteLength !== Math.min(16384, meta.size - bytes) || !data.byteLength) return abort();
-                    blocks.push(data);
+                    if (writer) {
+                        pending += data.byteLength;
+                        if (pending > 32 * 1024 * 1024) return abort('Écriture trop lente sur le disque.');
+                        writes = writes.then(() => writer.write(data))
+                            .then(() => { pending -= data.byteLength; })
+                            .catch(() => abort('Écriture impossible.'));
+                    } else blocks.push(data);
                     bytes += data.byteLength;
                     el('progress').value = bytes;
                     status('Réception · ' + size(bytes) + ' sur ' + size(meta.size));
                 } else if (data === 'end' && bytes === meta.size) {
-                    received = new File(blocks, meta.name, { type: 'application/octet-stream' });
-                    blocks.length = 0;
-                    el('save').href = URL.createObjectURL(received);
-                    el('save').download = received.name;
                     dc.onmessage = null;
+                    if (writer) {
+                        await writes;
+                        if (stopped) return;
+                        await writer.close();
+                        writer = null;
+                    } else {
+                        received = new File(blocks, meta.name, { type: 'application/octet-stream' });
+                        blocks.length = 0;
+                        el('save').href = URL.createObjectURL(received);
+                        el('save').download = received.name;
+                    }
+                    cancelWrite = null;
                     dc.onclose = finish;
                     dc.onerror = finish;
                     dc.send('ok');
@@ -259,11 +288,11 @@
                     setTimeout(finish, 2000);
                     el('accept').onclick = null;
                     el('heading').textContent = 'Fichier reçu';
-                    status('Le fichier est prêt à être enregistré.');
+                    status(received ? 'Le fichier est prêt à être enregistré.' : 'Fichier enregistré sur le disque.');
                     show('progress', false);
                     show('stop', false);
-                    show('save');
-                    show('relay', member === '1');
+                    show('save', !!received);
+                    show('relay', !!received && member === '1');
                     show('again');
                 } else abort('Transfert incomplet.');
             } catch { abort('Fichier non valide.'); }
@@ -283,12 +312,12 @@
     const picker = el('file');
     picker.onchange = () => {
         const file = picker.files[0];
-        const valid = file && file.size > 0 && file.size <= limit;
+        const valid = file && file.size > 0;
         el('create').disabled = !valid;
         el('pick').textContent = file ? file.name : 'Déposez un fichier ici';
         el('browse').firstChild.textContent = file ? size(file.size) + ' · ' : 'ou ';
         el('browse').querySelector('b').textContent = file ? 'Changer de fichier' : 'parcourez vos fichiers';
-        status(file && !valid ? 'Choisissez un fichier non vide de 256 Mio maximum.' : '');
+        status(file && !valid ? 'Choisissez un fichier non vide.' : '');
     };
     picker.ondragover = () => el('drop').classList.add('dragging');
     picker.ondragleave = picker.ondrop = () => el('drop').classList.remove('dragging');

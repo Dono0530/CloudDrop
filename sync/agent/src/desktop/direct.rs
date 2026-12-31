@@ -18,10 +18,15 @@ use webrtc::{
     },
 };
 type Dc = Arc<RTCDataChannel>;
-const LIMIT: u64 = 256 * 1024 * 1024;
+struct Source {
+    file: tokio::sync::Mutex<tokio::fs::File>,
+    len: u64,
+    modified: std::time::SystemTime,
+}
 const WAIT: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(super) struct Direct {
+    confirm: bool,
     selected: Option<PathBuf>,
     input: String,
     link: String,
@@ -78,7 +83,7 @@ impl Desktop {
                     ui.label(theme::title("\u{f1d6}   Envoi de fichier",18.));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(R::new("WebRTC chiffré").color(theme::primary(ui)));});
                 });ui.add_space(14.);
-                if let Some(path)=ui.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())){d.selected=Some(path);}
+                if !d.confirm {if let Some(path)=ui.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())){d.selected=Some(path);}}
                 let name=d.selected.as_ref().and_then(|p|p.file_name()?.to_str()).unwrap_or("Déposez un fichier ici");
                 if theme::drop_area(ui, name, "Parcourir vos fichiers") {
                     if let Some(path)=rfd::FileDialog::new().pick_file(){d.selected=Some(path);}
@@ -87,7 +92,7 @@ impl Desktop {
                 ui.horizontal_wrapped(|ui|{
                     ui.label(R::new("\u{f293}  15 min      \u{f4d0}  4 demandes max.").color(theme::muted(ui)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                      if ui.add_enabled_ui(d.selected.is_some(),|ui|button(ui,"\u{f470}  Créer le lien",true)).inner{send=d.selected.take();}
+                      if ui.add_enabled_ui(d.selected.is_some(),|ui|button(ui,"\u{f470}  Créer le lien",true)).inner{d.confirm=true;}
                     });
                 });
                 ui.label("Toute personne avec le lien peut recevoir le fichier. Les participants voient leurs adresses IP et le serveur STUN de Cloudflare reçoit votre IP.");
@@ -106,10 +111,15 @@ impl Desktop {
             });
         } else {
             if !d.link.is_empty() {
-                ui.label(&d.link);
-                if button(ui, "Copier le lien", true) {
-                    ui.ctx().copy_text(d.link.clone());
-                }
+                card(ui).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(theme::title("Votre lien direct", 20.));
+                    ui.label(&d.link);
+                    if button(ui, "Copier le lien", true) {
+                        ui.ctx().copy_text(d.link.clone());
+                        d.status = "Lien copié".into();
+                    }
+                });
             }
             if let Some((name, _)) = &d.offer {
                 ui.strong(name);
@@ -129,6 +139,24 @@ impl Desktop {
                 d.link.clear();
                 d.gen += 1;
                 d.status = "Transfert arrêté".into();
+            }
+        }
+        if d.confirm {
+            let modal=egui::Modal::new("direct-confirm".into()).frame(card(ui)).show(ui.ctx(),|ui|{
+                ui.set_width(410.);
+                ui.label(theme::title("\u{f470}   Créer un lien direct",23.));
+                ui.separator();
+                if let Some(path)=&d.selected {ui.strong(path.file_name().unwrap_or_default().to_string_lossy());}
+                ui.label("Lien valable 15 minutes pour quatre demandes. Gardez CloudDrop ouvert pendant l’envoi.");
+                ui.label(R::new("Le fichier passe directement entre appareils. Partagez ce lien uniquement avec les destinataires prévus.").color(theme::muted(ui)));
+                ui.add_space(10.);
+                ui.horizontal(|ui|{
+                    if button(ui,"Créer le lien",true){send=d.selected.take();d.confirm=false;}
+                    if button(ui,"Annuler",false){d.confirm=false;}
+                });
+            });
+            if modal.should_close() {
+                d.confirm = false;
             }
         }
         ui.label(R::new(&d.status).color(theme::primary(ui)));
@@ -190,17 +218,17 @@ impl Api {
     }
     async fn publish(&self, path: PathBuf, stop: &mut oneshot::Receiver<()>) -> Result<()> {
         let file = tokio::fs::File::open(&path).await?;
-        let len = file.metadata().await?.len();
+        let meta = file.metadata().await?;
         ensure!(
-            (1..=LIMIT).contains(&len),
-            "Choisissez un fichier de 1 octet à 256 Mio."
+            meta.is_file() && meta.len() > 0,
+            "Choisissez un fichier non vide."
         );
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        let mut content = Vec::with_capacity(len as usize);
-        use tokio::io::AsyncReadExt;
-        file.take(len + 1).read_to_end(&mut content).await?;
-        let data = Arc::new(content);
-        ensure!(data.len() as u64 == len, "Fichier modifié");
+        let data = Arc::new(Source {
+            len: meta.len(),
+            modified: meta.modified()?,
+            file: tokio::sync::Mutex::new(file),
+        });
         let room = self.signal(json!({"op":"create"})).await?;
         self.emit(Update::Link(format!(
             "{SITE}/p2p#{}",
@@ -244,6 +272,15 @@ impl Api {
             }
             tokio::select! {_= &mut *stop=>break Ok(()),_=sleep(Duration::from_secs(2))=>{}}
         };
+        // The invitation expires independently of accepted transfers.
+        if result.is_err() && !peers.is_empty() {
+            self.emit(Update::Message(
+                "Lien fermé • fin des transferts en cours".into(),
+            ));
+            while !peers.is_empty() {
+                tokio::select! {_= &mut *stop=>break,_=peers.join_next()=>{}}
+            }
+        }
         peers.abort_all();
         let mut close = room;
         close["op"] = json!("close");
@@ -255,7 +292,7 @@ impl Api {
         mut answer: Value,
         offer: String,
         name: String,
-        data: Arc<Vec<u8>>,
+        data: Arc<Source>,
     ) -> Result<()> {
         let pc = peer().await?;
         let (tx, mut rx) = channel::channel(1);
@@ -280,18 +317,39 @@ impl Api {
             }
         })
         .await?;
-        dc.send_text(json!({"name":name,"size":data.len()}).to_string())
+        dc.send_text(json!({"name":name,"size":data.len}).to_string())
             .await?;
         expect(&mut input, b"accept").await?;
         self.emit(Update::Message("Envoi en cours…".into()));
-        for chunk in data.chunks(16384) {
-            timeout(WAIT, async {
-                while dc.buffered_amount().await > 524288 {
-                    sleep(Duration::from_millis(15)).await;
-                }
-            })
-            .await?;
-            dc.send(&chunk.to_vec().into()).await?;
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        let mut offset = 0;
+        let mut buf = vec![0; 1024 * 1024];
+        while offset < data.len {
+            let count = (data.len - offset).min(buf.len() as u64) as usize;
+            {
+                let mut file = data.file.lock().await;
+                file.seek(std::io::SeekFrom::Start(offset)).await?;
+                file.read_exact(&mut buf[..count]).await?;
+                let meta = file.metadata().await?;
+                ensure!(
+                    meta.len() == data.len && meta.modified()? == data.modified,
+                    "Fichier modifié pendant le transfert"
+                );
+            }
+            for chunk in buf[..count].chunks(16384) {
+                timeout(WAIT, async {
+                    while dc.buffered_amount().await > 524288 {
+                        sleep(Duration::from_millis(15)).await;
+                    }
+                })
+                .await?;
+                dc.send(&chunk.to_vec().into()).await?;
+            }
+            offset += count as u64;
+            self.emit(Update::Message(format!(
+                "Envoi • {} %",
+                offset as u128 * 100 / data.len as u128
+            )));
         }
         dc.send_text("end").await?;
         expect(&mut input, b"ok").await?;
@@ -330,7 +388,7 @@ impl Api {
         );
         let meta: Value = serde_json::from_slice(&msg.data)?;
         let size = meta["size"].as_u64().unwrap_or_default();
-        ensure!((1..=LIMIT).contains(&size), "Fichier invalide");
+        ensure!(size > 0, "Fichier invalide");
         let name = meta["name"].as_str().unwrap_or("Fichier").replace(
             |c: char| {
                 c.is_control()
@@ -356,7 +414,7 @@ impl Api {
             if left % 1048576 < 16384 {
                 self.emit(Update::Message(format!(
                     "Réception • {} %",
-                    (size - left) * 100 / size
+                    (size - left) as u128 * 100 / size as u128
                 )));
             }
         }
@@ -444,8 +502,20 @@ async fn local_webrtc_transfer() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let src = dir.path().join("source.txt");
     let dest = dir.path().join("received.txt");
-    let data = vec![42u8; 2 * 1024 * 1024 + 57];
-    tokio::fs::write(&src, &data).await?;
+    let blocks = if std::env::var_os("CLOUDDROP_TEST_LARGE").is_some() {
+        257
+    } else {
+        2
+    };
+    let mut file = tokio::fs::File::create(&src).await?;
+    let mut data = vec![42u8; 1024 * 1024];
+    for i in 0..blocks {
+        data[..4].copy_from_slice(&u32::to_le_bytes(i));
+        file.write_all(&data).await?;
+    }
+    file.write_all(&data[..57]).await?;
+    file.flush().await?;
+    drop(file);
     let (tx, rx) = mpsc::channel();
     let api = Api {
         tx,
@@ -457,7 +527,7 @@ async fn local_webrtc_transfer() -> Result<()> {
     let sender = api.clone();
     let task = tokio::spawn(async move { sender.publish(src, &mut cancel).await });
     let mut receiver = None;
-    for _ in 0..300 {
+    for _ in 0..1800 {
         while let Ok(event) = rx.try_recv() {
             match event {
                 Event::Direct(_, Update::Link(link)) => {
@@ -476,6 +546,16 @@ async fn local_webrtc_transfer() -> Result<()> {
     let _ = stop.send(());
     task.await??;
     timeout(Duration::from_secs(2), receiver.unwrap()).await???;
-    assert!(tokio::fs::read(dest).await? == data);
+    use tokio::io::AsyncReadExt;
+    let mut result = tokio::fs::File::open(dest).await?;
+    let mut buf = vec![0; data.len()];
+    for i in 0..blocks {
+        data[..4].copy_from_slice(&u32::to_le_bytes(i));
+        result.read_exact(&mut buf).await?;
+        assert!(buf == data);
+    }
+    result.read_exact(&mut buf[..57]).await?;
+    assert_eq!(&buf[..57], &data[..57]);
+    assert_eq!(result.read(&mut buf).await?, 0);
     Ok(())
 }

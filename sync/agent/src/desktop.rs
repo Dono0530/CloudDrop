@@ -124,6 +124,8 @@ struct Desktop {
     refresh_sync: bool,
     recent_file: Option<transfers::Live>,
     repaint: Option<egui::Context>,
+    admin: bool,
+    check_update: std::sync::Arc<tokio::sync::Notify>,
     account: String,
     tray: Option<tray_icon::TrayIcon>,
     watcher: Option<notify::RecommendedWatcher>,
@@ -357,6 +359,7 @@ impl Desktop {
                 );
                 self.device = v["device"].as_i64().unwrap();
                 self.load_photo(&v);
+                self.admin = v["admin"] == true;
                 self.account = v["account"].as_str().unwrap().into();
                 self.invitations = v["invitations"].as_array().cloned().unwrap_or_default();
                 self.groups = v["groups"].as_array().unwrap().clone();
@@ -391,6 +394,12 @@ impl Desktop {
                     .remove(&v["id"].as_i64().unwrap_or_default());
                 self.start()?;
                 self.request("list", json!({}));
+            }
+            "changePassword" => {
+                self.receive("logout".into(), Value::Null)?;
+                self.notice =
+                    "Mot de passe modifié. Reconnectez-vous pour réactiver la synchronisation."
+                        .into();
             }
             "logout" => {
                 self.reconnect = None;
@@ -643,7 +652,7 @@ impl eframe::App for Desktop {
             self.sidebar(ctx);
         }
         egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(if ctx.screen_rect().width()<950.{16}else{32})).show(ctx,|ui|{
-        let w=ui.available_width().min(match self.cloud.tab {4=>740.,2=>1320.,_=>1414.});
+        let w=ui.available_width().min(match self.cloud.tab {4=>740.,5=>940.,2=>1320.,_=>1414.});
         let pad=(ui.available_width()-w)/2.;
         ui.scope_builder(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(ui.cursor().min+egui::vec2(pad,14.),egui::vec2(w,ui.available_height()-14.))),|ui|{
         let accent=theme::primary(ui);let muted=theme::muted(ui);
@@ -826,6 +835,9 @@ impl eframe::App for Desktop {
     if !self.notice.is_empty(){egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(8).corner_radius(10.).show(ui,|ui|{ui.label(R::new(&self.notice).color(accent));});}
    });
         });
+        if connected {
+            self.cloud_modal(ctx);
+        }
         self.restart_prompt(ctx);
     }
 }
@@ -855,55 +867,7 @@ pub fn open() -> Result<()> {
     let (tx, rx) = mpsc::channel();
     let restart = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let update_dir = home.clone();
-    let mut app = Desktop {
-        restart: restart.clone(),
-        prompt: Default::default(),
-        invite_group: 0,
-        release: format!("Version {}", update::VERSION),
-        appearance: "graphite".into(),
-        import_after_list: false,
-        profile,
-        home,
-        tx,
-        rx,
-        client: reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
-            .build()?,
-        rt: tokio::runtime::Handle::current(),
-        photo: None,
-        photo_key: String::new(),
-        sync_action: None,
-        tray_status: None,
-        last_tip: String::new(),
-        active_files: Default::default(),
-        inventory: Default::default(),
-        refresh_sync: false,
-        recent_file: None,
-        repaint: None,
-        account: String::new(),
-        tray: None,
-        watcher: None,
-        quitting: false,
-        login: None,
-        cloud: cloud::Cloud::default(),
-        direct: Default::default(),
-        reconnect: None,
-        hidden_start: if std::env::args_os().len() > 1 { 2 } else { 0 },
-        notice: String::new(),
-        status: String::new(),
-        groups: vec![],
-        invitations: vec![],
-        usage: (0, 0),
-        recipients: BTreeMap::new(),
-        members: vec![],
-        device: 0,
-        child: None,
-        gen: 0,
-        choice: None,
-        busy: false,
-        progress: None,
-    };
+    let mut app = desktop_state(home, profile, tx, rx, restart.clone())?;
     if installed {
         update::monitor(&app);
     }
@@ -975,4 +939,64 @@ impl Desktop {
             ui.separator();
         }
     }
+}
+
+fn desktop_state(
+    home: PathBuf,
+    profile: Profile,
+    tx: mpsc::Sender<Event>,
+    rx: mpsc::Receiver<Event>,
+    restart: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<Desktop> {
+    Ok(Desktop {
+        restart: restart.clone(),
+        prompt: Default::default(),
+        invite_group: 0,
+        release: format!("Version {}", update::VERSION),
+        appearance: "graphite".into(),
+        import_after_list: false,
+        profile,
+        home,
+        tx,
+        rx,
+        client: reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()?,
+        rt: tokio::runtime::Handle::current(),
+        photo: None,
+        photo_key: String::new(),
+        sync_action: None,
+        tray_status: None,
+        last_tip: String::new(),
+        active_files: Default::default(),
+        inventory: Default::default(),
+        refresh_sync: false,
+        recent_file: None,
+        repaint: None,
+        admin: false,
+        check_update: Default::default(),
+        account: String::new(),
+        tray: None,
+        watcher: None,
+        quitting: false,
+        login: None,
+        cloud: cloud::Cloud::default(),
+        direct: Default::default(),
+        reconnect: None,
+        hidden_start: if std::env::args_os().len() > 1 { 2 } else { 0 },
+        notice: String::new(),
+        status: String::new(),
+        groups: vec![],
+        invitations: vec![],
+        usage: (0, 0),
+        recipients: BTreeMap::new(),
+        members: vec![],
+        device: 0,
+        child: None,
+        gen: 0,
+        choice: None,
+        busy: false,
+        progress: None,
+    })
 }

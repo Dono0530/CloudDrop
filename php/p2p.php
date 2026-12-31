@@ -71,7 +71,7 @@ if ($stun === false) $stun = 'stun:stun.cloudflare.com:3478';
                     </span>
                     <strong id="pick">Déposez un fichier ici</strong>
                     <span id="browse">ou <b>parcourez vos fichiers</b></span>
-                    <small>256 Mio maximum</small>
+                    <small>Réception au-delà de 256 Mio avec l’application Windows ou un navigateur compatible</small>
                 </label>
                 <div class="direct-options">
                     <span><i class="bi bi-clock"></i> 15 min</span>

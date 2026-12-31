@@ -106,6 +106,7 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
         w.corner_radius = egui::CornerRadius::same(radius.min(10));
         w.fg_stroke = Stroke::new(1_f32, fg);
         w.bg_stroke = rim;
+        w.expansion = 0.;
         w.weak_bg_fill = fill;
     }
     v.extreme_bg_color = if dark { rgb(0x132239) } else { rgb(glass) };
@@ -320,6 +321,33 @@ pub fn action(ui: &mut egui::Ui, label: &str) -> egui::Response {
 mod tests {
     use super::*;
     #[test]
+    fn drop_area_accepts_clicks_in_padding() {
+        for cta in ["Parcourir vos fichiers", "Parcourir mes fichiers"] {
+            let ctx = egui::Context::default();
+            fonts(&ctx);
+            let pos = egui::pos2(32., 64.);
+            let mut clicked = false;
+            for pressed in [None, Some(true), Some(false)] {
+                let mut input = egui::RawInput::default();
+                input.events.push(egui::Event::PointerMoved(pos));
+                if let Some(pressed) = pressed {
+                    input.events.push(egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    });
+                }
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        clicked |= drop_area(ui, "Déposer", cta);
+                    });
+                });
+            }
+            assert!(clicked, "{cta}");
+        }
+    }
+    #[test]
     fn narrow_scaled_actions_fit() {
         for scale in [1.25, 1.5] {
             let ctx = egui::Context::default();
@@ -372,7 +400,7 @@ mod tests {
 
 pub fn drop_area(ui: &mut egui::Ui, title_text: &str, cta: &str) -> bool {
     let color = primary(ui);
-    egui::Frame::new()
+    let zone=egui::Frame::new()
         .inner_margin(20)
         .fill(color.gamma_multiply(0.07))
         .stroke(Stroke::new(1_f32, color.gamma_multiply(0.55)))
@@ -381,20 +409,12 @@ pub fn drop_area(ui: &mut egui::Ui, title_text: &str, cta: &str) -> bool {
             ui.set_width(ui.available_width());
             ui.vertical_centered(|ui| {
                 ui.add_space(12.);
-                if cta=="Parcourir vos fichiers"{
-                    let (r,_)=ui.allocate_exact_size(egui::vec2(110.,68.),egui::Sense::hover());
-                    for (x,icon) in [(-27.,"\u{f36c}"),(27.,"\u{f38a}"),(0.,"\u{f297}")]{
-                        let pos=r.center()+egui::vec2(x,if x==0.{-4.}else{4.});
-                        let tile=egui::Rect::from_center_size(pos,egui::vec2(52.,60.));
-                        ui.painter().rect_filled(tile,12.,if x==0.{color}else{nav_fill(ui.ctx())});
-                        ui.painter().text(pos,egui::Align2::CENTER_CENTER,icon,egui::FontId::proportional(26.),if x==0.{nav_fill(ui.ctx())}else{color});
-                    }
-                }else{ui.label(R::new("\u{f297}").size(50.).color(color));}
+                ui.label(R::new("\u{f297}").size(48.).color(color));
                 ui.add_space(10.);
                 ui.label(title(title_text, 18.));
                 let click=if cta=="Parcourir vos fichiers"{
                     let clicked=ui.link("ou parcourez vos fichiers").clicked();
-                    ui.label(R::new("256 Mio maximum").size(13.).color(muted(ui)));
+                    ui.label(R::new("Transfert direct • Sans plafond entre applications à jour").size(13.).color(muted(ui)));
                     clicked
                 }else{
                     ui.label(R::new("CloudDrop ne vérifie pas les fichiers avec un antivirus. Contrôlez-les avant de les ouvrir ou de les partager.").size(13.).color(muted(ui)));
@@ -404,6 +424,18 @@ pub fn drop_area(ui: &mut egui::Ui, title_text: &str, cta: &str) -> bool {
                 click
             })
             .inner
-        })
-        .inner
+        });
+    let r = zone
+        .response
+        .interact(egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if r.hovered() {
+        ui.painter().rect_stroke(
+            r.rect,
+            18.,
+            Stroke::new(2_f32, color),
+            egui::StrokeKind::Inside,
+        );
+    }
+    zone.inner || r.clicked()
 }
