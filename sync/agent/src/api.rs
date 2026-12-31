@@ -181,7 +181,13 @@ impl Api {
         Ok(missing)
     }
 
-    pub async fn upload(&self, g: i64, hash: &str, wire: Vec<u8>) -> Result<()> {
+    pub async fn upload(
+        &self,
+        g: i64,
+        hash: &str,
+        wire: Vec<u8>,
+        progress: crate::progress::Block,
+    ) -> Result<()> {
         ensure!(
             valid_hash(hash) && !wire.is_empty() && wire.len() <= WIRE_LIMIT,
             "invalid block"
@@ -199,26 +205,35 @@ impl Api {
                 },
             ))
             .header(header::CONTENT_LENGTH, length);
-        let request = if self.up.0 == 0 {
+        let request = if self.up.0 == 0 && !cfg!(feature = "native") {
             request.body(wire)
         } else {
             let pace = self.up.clone();
-            let stream = futures::stream::unfold((wire, 0, pace), |(data, pos, pace)| async move {
-                if pos >= data.len() {
-                    return None;
-                }
-                let end = (pos + 16384).min(data.len());
-                pace.wait(end - pos).await;
-                let part = data[pos..end].to_vec();
-                Some((Ok::<_, std::io::Error>(part), (data, end, pace)))
-            });
+            let stream = futures::stream::unfold(
+                (wire, 0, pace, progress),
+                |(data, pos, pace, mut progress)| async move {
+                    if pos >= data.len() {
+                        return None;
+                    }
+                    let end = (pos + if pace.0 == 0 { 65536 } else { 16384 }).min(data.len());
+                    pace.wait(end - pos).await;
+                    progress.advance(end - pos, end, data.len());
+                    let part = data[pos..end].to_vec();
+                    Some((Ok::<_, std::io::Error>(part), (data, end, pace, progress)))
+                },
+            );
             request.body(reqwest::Body::wrap_stream(stream))
         };
         send(request, StatusCode::NO_CONTENT).await?;
         Ok(())
     }
 
-    pub async fn download(&self, g: i64, hash: &str) -> Result<Vec<u8>> {
+    pub async fn download(
+        &self,
+        g: i64,
+        hash: &str,
+        mut progress: crate::progress::Block,
+    ) -> Result<Vec<u8>> {
         ensure!(valid_hash(hash), "invalid block hash");
         let request = self.client.get(self.endpoint(g, &format!("blocks/{hash}")));
         let mut r = send(
@@ -232,12 +247,15 @@ impl Api {
             StatusCode::OK,
         )
         .await?;
+        let length = r.content_length().unwrap_or_default() as usize;
         let mut buf = Vec::new();
         while let Some(c) = r.chunk().await? {
             ensure!(buf.len() + c.len() <= WIRE_LIMIT, "oversized block");
             self.down.wait(c.len()).await;
             buf.extend_from_slice(&c);
+            progress.advance(c.len(), buf.len(), length);
         }
+        progress.advance(0, 1, 1);
         Ok(buf)
     }
 

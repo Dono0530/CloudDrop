@@ -20,31 +20,7 @@ pub struct Folder {
     pub api: Api,
 }
 
-// One guard per file, shared by its parallel block requests.
-#[derive(Default)]
-struct Activity(Option<u64>);
-impl Activity {
-    fn begin(&mut self, direction: &str, path: &Path) {
-        if self.0.is_some() || !cfg!(feature = "native") {
-            return;
-        }
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.0 = Some(id);
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        eprintln!(
-            "SYNC_FILE {}",
-            serde_json::json!([id, format!("{direction} • {name}")])
-        );
-    }
-}
-impl Drop for Activity {
-    fn drop(&mut self) {
-        if let Some(id) = self.0 {
-            eprintln!("SYNC_FILE {}", serde_json::json!([id, ""]));
-        }
-    }
-}
+use crate::progress::Activity;
 impl Folder {
     async fn publish(&self, path: &Path, m: &Manifest) -> Result<()> {
         if m.blocks.is_empty() {
@@ -57,13 +33,15 @@ impl Folder {
             .map(|(i, h)| (h.as_str(), i))
             .collect();
         let missing = self.api.missing(self.id, &m.blocks).await?;
-        let mut activity = Activity::default();
-        if !missing.is_empty() {
-            activity.begin("↑ Vers le serveur", path);
-        }
+        let remaining: u64 = missing
+            .iter()
+            .map(|h| m.block_len(offsets[h.as_str()]) as u64)
+            .sum();
+        let activity = Activity::new(self.id, path, true, m.size, m.size - remaining);
         stream::iter(missing)
             .map(|expected| {
                 let index = offsets[expected.as_str()];
+                let progress = activity.block(m.block_len(index));
                 async move {
                     let raw = block(path, index, m.block_len(index)).await?;
                     let (digest, wire) = spawn_blocking(move || {
@@ -71,7 +49,7 @@ impl Folder {
                     })
                     .await??;
                     ensure!(digest == expected, "modification pendant le transfert");
-                    self.api.upload(self.id, &digest, wire).await
+                    self.api.upload(self.id, &digest, wire, progress).await
                 }
             })
             .buffer_unordered(3)
@@ -155,14 +133,16 @@ impl Folder {
         local: &Manifest,
         remote: &Manifest,
         i: usize,
-        activity: &std::sync::Mutex<Activity>,
+        activity: &Activity,
     ) -> Result<Vec<u8>> {
         let h = &remote.blocks[i];
         let len = remote.block_len(i);
+        let progress = activity.block(len);
         if local.blocks.get(i) == Some(h) {
             let bytes = block(target, i, len).await?;
             let (digest, bytes) = spawn_blocking(move || (hash(&bytes), bytes)).await?;
             if digest == *h {
+                progress.reused();
                 return Ok(bytes);
             }
         }
@@ -174,11 +154,11 @@ impl Folder {
             let data = fs::read(&cached).await?;
             let (digest, data) = spawn_blocking(move || (hash(&data), data)).await?;
             if digest == *h {
+                progress.reused();
                 return Ok(data);
             }
         }
-        activity.lock().unwrap().begin("↓ Vers ce PC", target);
-        let wire = self.api.download(self.id, h).await?;
+        let wire = self.api.download(self.id, h, progress).await?;
         let digest = h.clone();
         let raw = spawn_blocking(move || commun::decompress(&wire, &digest)).await??;
         ensure!(raw.len() == len, "taille de bloc incorrecte");
@@ -203,7 +183,7 @@ impl Folder {
         .await??;
         let (file, name) = temp.into_parts();
         let mut out = fs::File::from_std(file);
-        let activity = std::sync::Mutex::new(Activity::default());
+        let activity = Activity::new(self.id, target, false, remote.size, 0);
         let mut parts = stream::iter(0..remote.blocks.len())
             .map(|i| self.fetch(target, cache, local, remote, i, &activity))
             .buffered(3);

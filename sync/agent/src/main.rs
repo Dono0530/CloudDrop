@@ -3,6 +3,7 @@ mod api;
 #[cfg(all(windows, feature = "native"))]
 mod desktop;
 mod files;
+mod progress;
 mod state;
 mod transfer;
 

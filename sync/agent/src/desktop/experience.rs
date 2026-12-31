@@ -1,22 +1,4 @@
 use super::*;
-pub(super) fn summary(active: &BTreeMap<u64, String>, status: &str) -> String {
-    let count = active.len();
-    let value = active.values().next().map_or(status, String::as_str);
-    let more = if count > 1 {
-        format!("  (+{})", count - 1)
-    } else {
-        String::new()
-    };
-    let mut tip = String::from("CloudDrop • ");
-    for ch in value.chars().filter(|ch| !ch.is_control()) {
-        if tip.encode_utf16().count() + more.len() + ch.len_utf16() > 124 {
-            tip.push('…');
-            break;
-        }
-        tip.push(ch);
-    }
-    tip + &more
-}
 impl Desktop {
     pub(super) fn photo_ui(&self, ui: &mut egui::Ui, w: f32) {
         if let Some(tex) = &self.photo {
@@ -216,13 +198,5 @@ mod tests {
         assert!(copy_tree(source.path(), dest.path()).is_err());
         assert!(source.path().join("Photos/test.txt").exists());
         Ok(())
-    }
-    #[test]
-    fn tray_summary() {
-        let mut active = BTreeMap::new();
-        active.insert(1, format!("↑ Envoi • {}", "📂".repeat(90)));
-        active.insert(2, "↓ Vers ce PC".into());
-        let tip = summary(&active, "À jour");
-        assert!(tip.encode_utf16().count() < 128 && tip.ends_with("(+1)"));
     }
 }

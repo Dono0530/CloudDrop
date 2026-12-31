@@ -156,11 +156,15 @@ if ($op!=='list') {
 }
 $guests=$db->fetchAll("SELECT g.id,g.name,i.permission,1 AS guest,
     EXISTS(SELECT 1 FROM sync_guests m WHERE m.device_id=? AND m.group_id=g.id) AS linked,
+    (SELECT COUNT(*) FROM sync_entries e WHERE e.group_id=g.id AND e.deleted=0) AS files,
+    (SELECT COALESCE(SUM(e.size_bytes),0) FROM sync_entries e WHERE e.group_id=g.id AND e.deleted=0) AS bytes,
     (SELECT COUNT(*) FROM pending_guest p WHERE p.group_id=g.id AND p.device_id=?) AS pending
     FROM sync_invitations i JOIN sync_groups g ON g.id=i.group_id WHERE i.user_id=? AND i.status='accepted'",[$device,$device,$uid]);
 $fm=new FileManager();
 $members=$db->fetchAll("SELECT m.group_id,d.name,m.last_sync,m.last_error FROM sync_members m JOIN sync_devices d ON d.id=m.device_id WHERE m.user_id=? ORDER BY d.name",[$uid]);
 reply(['photo'=>empty($d['avatar_filename'])?'':hash('sha256',$d['avatar_filename']),'members'=>$members,'used'=>$fm->getUserStats($uid)['total_size'],'quota'=>$fm->getUserStorageQuota($uid),'invitations'=>$sharing->visible(),'style'=>$d['ui_style'],'account'=>$d['pseudo'],'device'=>$device,'groups'=>array_merge($guests,$db->fetchAll(
     'SELECT g.id,g.name,EXISTS(SELECT 1 FROM sync_members m WHERE m.device_id=? AND m.group_id=g.id) AS linked,(SELECT COUNT(*) FROM sync_members m WHERE m.group_id=g.id) AS pcs,
+    (SELECT COUNT(*) FROM sync_entries e WHERE e.group_id=g.id AND e.deleted=0) AS files,
+    (SELECT COALESCE(SUM(e.size_bytes),0) FROM sync_entries e WHERE e.group_id=g.id AND e.deleted=0) AS bytes,
     (SELECT COUNT(*) FROM pending_sync p WHERE p.group_id=g.id AND p.device_id=?) AS pending
     FROM sync_groups g WHERE g.user_id=? AND g.file_name IS NULL ORDER BY g.name',[$device,$device,$uid]))]);

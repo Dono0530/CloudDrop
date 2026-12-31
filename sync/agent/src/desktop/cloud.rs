@@ -44,7 +44,7 @@ fn num(v: &Value, k: &str) -> i64 {
         .or_else(|| v[k].as_str()?.parse().ok())
         .unwrap_or_default()
 }
-fn size(n: i64) -> String {
+pub(super) fn size(n: i64) -> String {
     if n < 1024 {
         format!("{n} o")
     } else if n < 1048576 {

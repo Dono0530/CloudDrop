@@ -68,18 +68,25 @@ pub fn show(ctx: &egui::Context) {
     }
     ctx.request_repaint();
 }
-pub fn tray(ctx: egui::Context, tx: mpsc::Sender<Event>) -> Result<(TrayIcon, MenuItem)> {
+pub fn tray(ctx: egui::Context, tx: mpsc::Sender<Event>) -> Result<(TrayIcon, [MenuItem; 3])> {
     let menu = Menu::new();
     let open = MenuItem::new("Ouvrir CloudDrop", true, None);
     let pause = MenuItem::new("Pause / Reprendre", true, None);
     let quit = MenuItem::new("Quitter CloudDrop", true, None);
     let status = MenuItem::new("CloudDrop • Synchronisation", false, None);
-    menu.append_items(&[&status, &open, &pause, &quit])?;
+    let file = MenuItem::new("Aucun transfert en cours", false, None);
+    let details = MenuItem::new("À jour", false, None);
+    let view = MenuItem::new("Voir les transferts", true, None);
+    let sep = tray_icon::menu::PredefinedMenuItem::separator();
+    menu.append_items(&[&status, &file, &details, &view, &sep, &open, &pause, &quit])?;
+    let view_id = view.id().clone();
     let (p, q) = (pause.id().clone(), quit.id().clone());
     let window = ctx.clone();
     MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
         show(&window);
-        if e.id == q {
+        if e.id == view_id {
+            let _ = tx.send(Event::Transfers);
+        } else if e.id == q {
             let _ = tx.send(Event::Quit);
         } else if e.id == p {
             let _ = tx.send(Event::Pause);
@@ -105,7 +112,7 @@ pub fn tray(ctx: egui::Context, tx: mpsc::Sender<Event>) -> Result<(TrayIcon, Me
             .with_menu(Box::new(menu))
             .with_icon(Icon::from_rgba(icon().rgba, 64, 64)?)
             .build()?,
-        status,
+        [status, file, details],
     ))
 }
 pub async fn login(client: reqwest::Client) -> Result<Value> {

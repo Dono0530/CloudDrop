@@ -16,7 +16,7 @@ mod cloud;
 mod direct;
 mod experience;
 mod people;
-use experience::summary;
+mod transfers;
 mod windows;
 const SITE: &str = "https://clouddrop.dono0530.online";
 use super::next_delay;
@@ -97,6 +97,7 @@ enum Event {
     Photo(String, Option<egui::ColorImage>),
     Picture(egui::ColorImage),
     Direct(u64, direct::Update),
+    Transfers,
     Pause,
     Quit,
     Progress(String),
@@ -116,10 +117,12 @@ struct Desktop {
     photo: Option<egui::TextureHandle>,
     photo_key: String,
     sync_action: Option<(i64, bool, String)>,
-    tray_status: Option<tray_icon::menu::MenuItem>,
+    tray_status: Option<[tray_icon::menu::MenuItem; 3]>,
     last_tip: String,
-    active_files: BTreeMap<u64, String>,
-    recent_file: Option<(std::time::Instant, String)>,
+    active_files: BTreeMap<u64, transfers::Live>,
+    inventory: transfers::Inventory,
+    refresh_sync: bool,
+    recent_file: Option<transfers::Live>,
     repaint: Option<egui::Context>,
     account: String,
     tray: Option<tray_icon::TrayIcon>,
@@ -337,7 +340,9 @@ impl Desktop {
                 self.save()?;
                 self.request("list", json!({}));
             }
+            "syncFiles" => self.inventory.accept(v),
             "list" => {
+                self.inventory = Default::default();
                 if self.account.is_empty() && !self.profile.manual_start && update::installed() {
                     if let Err(e) = windows::startup(true) {
                         self.notice = e.to_string();
@@ -394,6 +399,8 @@ impl Desktop {
                 self.photo_key.clear();
                 self.sync_action = None;
                 self.account.clear();
+                self.inventory = Default::default();
+                self.refresh_sync = false;
                 self.cloud = cloud::Cloud::default();
                 self.direct = Default::default();
                 let _ = windows::startup(false);
@@ -523,6 +530,9 @@ impl eframe::App for Desktop {
                         Err(_) => format!("Version {} • Vérification différée", update::VERSION),
                     }
                 }
+                Event::Transfers if !self.busy && !self.account.is_empty() => {
+                    self.switch(0);
+                }
                 Event::Quit => {
                     self.quitting = true;
                     ctx.send_viewport_cmd(V::Close);
@@ -583,18 +593,7 @@ impl eframe::App for Desktop {
                 }
                 Event::Log(g, s) if g == self.gen => {
                     if let Some(event) = s.strip_prefix("SYNC_FILE ") {
-                        if let Ok((id, label)) = serde_json::from_str::<(u64, String)>(event) {
-                            if label.is_empty() {
-                                if let Some(label) = self.active_files.remove(&id) {
-                                    self.recent_file = Some((
-                                        std::time::Instant::now(),
-                                        format!("Dernier transfert • {label}"),
-                                    ));
-                                }
-                            } else {
-                                self.active_files.insert(id, label);
-                            }
-                        }
+                        self.transfer_event(event);
                         continue;
                     }
                     if s.starts_with("Moteur interrompu") {
@@ -612,24 +611,23 @@ impl eframe::App for Desktop {
         } else {
             &self.status
         };
-        let state = match &self.recent_file {
-            Some((when, label))
-                if when.elapsed() < Duration::from_secs(8)
-                    && matches!(state, "À jour" | "Synchronisation en cours…") =>
-            {
-                label.as_str()
-            }
-            _ => state,
-        };
-        let tip = summary(&self.active_files, state);
-        if tip != self.last_tip {
-            if let Some(tray) = &self.tray {
-                let _ = tray.set_tooltip(Some(&tip));
-            }
-            if let Some(row) = &self.tray_status {
-                row.set_text(tip.replace('&', "&&"));
-            }
-            self.last_tip = tip;
+        let state = state.to_owned();
+        self.update_tray(&state);
+        if !self.active_files.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        if self.refresh_sync
+            && self.cloud.tab == 0
+            && !self.busy
+            && self.active_files.is_empty()
+            && self.status == "À jour"
+            && !self.account.is_empty()
+            && self.inventory.group == 0
+            && self.choice.is_none()
+            && self.sync_action.is_none()
+        {
+            self.refresh_sync = false;
+            self.request("list", json!({}));
         }
         let connected = !self.account.is_empty();
         theme::setup(
@@ -693,8 +691,7 @@ impl eframe::App for Desktop {
        if self.cloud.tab!=0 {self.cloud_ui(ui);return;}
        ui.label(R::new("\u{f130}  ESPACE PERSONNEL").size(12.).color(accent));
        ui.label(theme::title("Synchronisation",34.));
-       ui.label(R::new("Les PC hors ligne récupèrent leurs modifications à la prochaine connexion.").color(muted));
-       egui::Frame::new().fill(accent.gamma_multiply(0.12)).inner_margin(7).corner_radius(14.).show(ui,|ui|{ui.label(R::new(if self.active_files.is_empty(){self.status.clone()}else{self.active_files.values().cloned().collect::<Vec<_>>().join(" • ")}).color(accent));});
+       self.sync_overview(ui);
        ui.add_space(12.);
        ui.horizontal_wrapped(|ui|{
         if button(ui,"\u{f64d}  Ajouter un dossier",true){self.pick(0);}
@@ -748,7 +745,9 @@ impl eframe::App for Desktop {
  ui.add_space(28.);
  });});
 }
-       egui::ScrollArea::vertical().max_height((ui.available_height()-if self.notice.is_empty(){0.}else{60.}).max(80.)).show(ui,|ui|{
+       egui::ScrollArea::vertical().id_salt(("sync",self.inventory.group)).max_height((ui.available_height()-if self.notice.is_empty(){0.}else{60.}).max(80.)).show(ui,|ui|{
+        self.live_panel(ui);
+        if self.inventory.group!=0{self.inventory_ui(ui);return;}
         let owned:Vec<_>=self.groups.iter().filter(|g|g["guest"]!=1).cloned().collect();
         if !owned.is_empty() || !self.invitations.is_empty(){
           card(ui).inner_margin(18).show(ui,|ui|{
@@ -790,6 +789,10 @@ impl eframe::App for Desktop {
              Some("read")=>"Lecture seule".to_owned(),Some(_)=>"Lecture et écriture".to_owned(),None=>format!("{} PC",g["pcs"])
            };
            ui.label(R::new(format!("{access}  •  {} en attente",g["pending"])).color(muted));
+          });
+          ui.horizontal_wrapped(|ui|{
+            if button(ui,"\u{f3d8}  Voir les fichiers",false){self.inventory.group=id;self.query_files(0);}
+            ui.label(R::new(transfers::group_size(&g)).color(muted));
           });
           for pc in self.members.iter().filter(|pc|pc["group_id"]==id){
             ui.separator();ui.horizontal_wrapped(|ui|{
@@ -874,6 +877,8 @@ pub fn open() -> Result<()> {
         tray_status: None,
         last_tip: String::new(),
         active_files: Default::default(),
+        inventory: Default::default(),
+        refresh_sync: false,
         recent_file: None,
         repaint: None,
         account: String::new(),

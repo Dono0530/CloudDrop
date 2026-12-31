@@ -13,6 +13,19 @@ $hours=(int)($input['hours']??24);
 $fields=static fn(array $rows,string $names)=>array_map(static fn($r)=>array_intersect_key($r,array_flip(explode(' ',$names))),$rows);
 try {
     switch ($op) {
+    case 'syncFiles':
+        $offset=max(0,(int)($input['offset']??0));
+        if (strlen($name)>512) reply([],422);
+        // Check the grant in the same statement that reads file names.
+        $rows=$db->fetchAll("SELECT e.relative_path AS path,e.size_bytes AS bytes,e.updated_at
+            FROM sync_entries e JOIN sync_groups g ON g.id=e.group_id
+            WHERE e.group_id=? AND e.deleted=0 AND
+              (g.user_id=? OR EXISTS (SELECT 1 FROM sync_invitations i WHERE i.group_id=g.id
+                 AND i.user_id=? AND i.status='accepted'))
+              AND LOCATE(LOWER(?),LOWER(e.relative_path))>0
+            ORDER BY e.relative_path,e.id LIMIT 51 OFFSET $offset",[$id,$uid,$uid,$name]);
+        foreach ($rows as $index=>$row) $rows[$index]['date']=Ui::formatDate($row['updated_at']);
+        reply(['files'=>array_slice($rows,0,50),'more'=>count($rows)>50,'offset'=>$offset,'group'=>$id]);
     case 'avatar':
     case 'removeAvatar':
         $old=$db->fetchOne('SELECT avatar_filename FROM users WHERE id=?',[$uid])['avatar_filename']??null;
