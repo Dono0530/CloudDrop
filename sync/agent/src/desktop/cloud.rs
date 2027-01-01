@@ -1,8 +1,10 @@
 use super::*;
+mod media;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[derive(Default)]
 pub(super) struct Cloud {
+    media: media::Media,
     pub tab: usize,
     admin_page: usize,
     duration: i32,
@@ -111,6 +113,7 @@ impl Desktop {
                     self.appearance = text(&v["profile"], "ui_style").to_owned();
                 }
                 if op == "cloud" {
+                    self.cloud.media = Default::default();
                     self.usage = (num(&v["stats"], "total_size"), num(&v, "quota"));
                 }
                 if op == "admin" {
@@ -288,23 +291,27 @@ impl Desktop {
         self.notice.clear();
     }
     pub(super) fn cloud_modal(&mut self, ctx: &egui::Context) {
+        if !self.cloud.media.expanded.is_null() {
+            self.viewer(ctx);
+            return;
+        }
         let key = !self.cloud.key.is_empty();
         let link = !self.cloud.link.is_empty();
         if self.cloud.action.is_empty() && !key && !link {
             return;
         }
         let mut close = false;
-        let modal=egui::Modal::new("cloud-dialog".into()).frame(egui::Frame::window(&ctx.style()).fill(ctx.style().visuals.window_fill).inner_margin(24).corner_radius(14.)).show(ctx,|ui|{
+        let modal=egui::Modal::new(egui::Id::new(("cloud-dialog",&self.cloud.action,key,link))).frame(egui::Frame::window(&ctx.style()).fill(ctx.style().visuals.window_fill).inner_margin(24).corner_radius(14.)).show(ctx,|ui|{
             ui.set_width((ctx.screen_rect().width()-80.).min(480.));
             ui.spacing_mut().item_spacing.y=12.;
-            ui.spacing_mut().text_edit_width=ui.available_width()-12.;
+            ui.spacing_mut().text_edit_width=(ui.available_width()-32.).max(60.);
             ui.horizontal(|ui|{
                 ui.label(theme::title(if key{"Clés API"}else if link||self.cloud.tab==2{"Partage"}else if self.cloud.tab==9{"Administration"}else{"CloudDrop"},14.).color(theme::primary(ui)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                     close=theme::icon(ui,"\u{f62a}","Fermer",false);
                 });
             });
-            egui::ScrollArea::vertical().max_height((ctx.screen_rect().height()-190.).max(150.)).show(ui,|ui|{
+            egui::ScrollArea::vertical().id_salt((&self.cloud.action,key,link)).auto_shrink([false,true]).max_height((ctx.screen_rect().height()-190.).max(150.)).show(ui,|ui|{
                 ui.add_enabled_ui(!self.busy,|ui|{
                     if key||link{
                         ui.label(theme::title(if key{"Clé API créée"}else{"Partager le lien"},24.));
@@ -316,6 +323,8 @@ impl Desktop {
                             self.notice=if key{"Clé copiée"}else{"Lien copié"}.into();
                         }
                     }else{self.dialog(ui);}
+                    #[cfg(test)]
+                    assert!(ui.min_rect().width()<=481.,"{} {:?}",self.cloud.action,ui.min_rect());
                 });
                 if self.busy{ui.spinner();}
                 if !self.notice.is_empty(){ui.label(R::new(&self.notice).color(theme::primary(ui)));}
@@ -389,6 +398,7 @@ impl Desktop {
                             self.cloud.action = key.into();
                         }
                     }
+                    ui.add_space((110. - ui.min_rect().width()).max(0.));
                     ui.label(R::new(hint).color(theme::muted(ui)));
                 });
             }
@@ -598,6 +608,7 @@ impl Desktop {
             ui.add(
                 egui::TextEdit::singleline(&mut c.password)
                     .password(true)
+                    .margin(10.)
                     .hint_text("Mot de passe facultatif • 8 caractères minimum"),
             );
             if op == "settings" {
@@ -659,13 +670,20 @@ impl Desktop {
                     "deleteAccount" | "unlinkGoogle" | "changeEmail" | "changePassword"
                 ))
                 || !c.password.is_empty());
+        let submenu = matches!(op.as_str(), "settings" | "expiry" | "revoke");
         let (submit, cancel) = ui
-            .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let confirm = ui
-                    .add_enabled_ui(enabled, |ui| button(ui, label, true))
-                    .inner;
-                (confirm, button(ui, "Annuler", false))
-            })
+            .with_layout(
+                egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true),
+                |ui| {
+                    let confirm = ui
+                        .add_enabled_ui(enabled, |ui| button(ui, label, true))
+                        .inner;
+                    (
+                        confirm,
+                        button(ui, if submenu { "Retour" } else { "Annuler" }, false),
+                    )
+                },
+            )
             .inner;
         if submit {
             if administrative {
@@ -705,7 +723,15 @@ impl Desktop {
  "folder":if op=="move"{c.dest}else{self.folder()}});
             self.request(&op, body);
         } else if cancel {
-            c.action.clear();
+            if submenu {
+                c.action = "manage".into();
+                c.remove = false;
+                c.limit = 0;
+                c.hours = 24;
+            } else {
+                c.action.clear();
+            }
+            self.notice.clear();
             c.repeat.clear();
             c.next.clear();
             c.recipient = Default::default();
@@ -1230,42 +1256,58 @@ impl Desktop {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(width - 292.);
-                    self.library(ui, &folders, &files, true);
+                    egui::ScrollArea::vertical()
+                        .id_salt(("file-list", self.folder(), self.cloud.offset))
+                        .max_height(ui.available_height().max(300.))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| self.library(ui, &folders, &files, true));
                 });
                 ui.add_space(4.);
                 ui.vertical(|ui| {
                     ui.set_width(268.);
+                    ui.spacing_mut().item_spacing.y = 5.;
                     card(ui).inner_margin(16).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         let name = text(file, "original_name");
-                        let ext = name.rsplit('.').next().unwrap_or("").to_ascii_uppercase();
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(14.);
-                            badge(
-                                ui,
-                                if matches!(ext.as_str(), "PNG" | "JPG" | "JPEG" | "WEBP") {
-                                    "\u{f36c}"
-                                } else if matches!(ext.as_str(), "MP4" | "MOV" | "MKV") {
-                                    "\u{f37a}"
-                                } else {
-                                    "\u{f38a}"
-                                },
-                                theme::primary(ui),
-                                74.,
-                            );
-                            ui.add_space(8.);
-                            ui.add(egui::Label::new(theme::title(name, 17.)).wrap());
-                            ui.label(
-                                R::new(format!("{ext}    {}", size(num(file, "file_size"))))
-                                    .color(theme::muted(ui)),
-                            );
-                        });
-                        ui.add_space(10.);
+                        if self.cloud.media.expanded.is_null() {
+                            self.studio_preview(ui, file, false);
+                        } else {
+                            ui.add_space(ui.available_width() * 0.59);
+                        }
+                        ui.add_space(6.);
+                        ui.add(egui::Label::new(theme::title(name, 16.)).wrap());
                         ui.separator();
-                        for (label, k) in [("Ajouté par", "uploader_name"), ("Date", "local_date")]
-                        {
-                            ui.label(R::new(label).size(12.).color(theme::muted(ui)));
-                            ui.label(text(file, k));
+                        for (label, value) in [
+                            ("Taille", size(num(file, "file_size"))),
+                            ("Ajouté par", text(file, "uploader_name").to_string()),
+                            (
+                                "Ajouté le",
+                                file["local_date"]
+                                    .as_str()
+                                    .unwrap_or_else(|| text(file, "uploaded_at"))
+                                    .to_string(),
+                            ),
+                            (
+                                "Emplacement",
+                                self.cloud
+                                    .path
+                                    .last()
+                                    .map(|(_, v)| v.clone())
+                                    .unwrap_or_else(|| "Mes fichiers".into()),
+                            ),
+                        ] {
+                            ui.horizontal(|ui| {
+                                ui.label(R::new(label).size(12.).color(theme::muted(ui)));
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(R::new(&value).size(13.)).truncate(),
+                                        )
+                                        .on_hover_text(value);
+                                    },
+                                );
+                            });
                         }
                         if file["risk_level"] == "elevated" {
                             ui.colored_label(C::from_rgb(240, 110, 100), "Fichier à risque");
@@ -1391,7 +1433,35 @@ impl Desktop {
                 ui.add_space(8.);
             }
             ui.add_space(5.);
-            ui.label(theme::title("Fichiers", 15.));
+            let dated = ui.available_width() > 570.;
+            let date_space = if dated { 145. } else { 0. };
+            if inspector {
+                let (r, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 23.),
+                    egui::Sense::hover(),
+                );
+                for (offset, label, align) in [
+                    (43., "Nom", egui::Align2::LEFT_CENTER),
+                    (
+                        r.width() - 10. - date_space,
+                        "Taille",
+                        egui::Align2::RIGHT_CENTER,
+                    ),
+                    (r.width() - 10., "Ajouté le", egui::Align2::RIGHT_CENTER),
+                ] {
+                    if dated || label != "Ajouté le" {
+                        ui.painter().text(
+                            r.left_center() + egui::vec2(offset, 0.),
+                            align,
+                            label,
+                            egui::FontId::proportional(13.),
+                            theme::muted(ui),
+                        );
+                    }
+                }
+            } else {
+                ui.label(theme::title("Fichiers", 15.));
+            }
             ui.add_space(6.);
             if files.is_empty() {
                 ui.label(R::new("Aucun fichier à afficher.").color(theme::muted(ui)));
@@ -1457,8 +1527,16 @@ impl Desktop {
                             egui::FontId::proportional(21.),
                             tint,
                         );
+                        self.miniature(
+                            ui,
+                            f,
+                            egui::Rect::from_center_size(
+                                r.left_center() + egui::vec2(21., 0.),
+                                egui::vec2(36., 36.),
+                            ),
+                        );
                         let mut clip = r.shrink2(egui::vec2(0., 2.));
-                        clip.max.x -= 105.;
+                        clip.max.x -= 105. + date_space;
                         p.with_clip_rect(clip.intersect(ui.clip_rect())).text(
                             r.left_center() + egui::vec2(43., 0.),
                             egui::Align2::LEFT_CENTER,
@@ -1466,8 +1544,19 @@ impl Desktop {
                             egui::FontId::proportional(15.),
                             ui.visuals().text_color(),
                         );
+                        if dated {
+                            p.text(
+                                r.right_center() - egui::vec2(10., 0.),
+                                egui::Align2::RIGHT_CENTER,
+                                f["local_date"]
+                                    .as_str()
+                                    .unwrap_or_else(|| text(f, "uploaded_at")),
+                                egui::FontId::proportional(13.),
+                                theme::muted(ui),
+                            );
+                        }
                         p.text(
-                            r.right_center() - egui::vec2(10., 0.),
+                            r.right_center() - egui::vec2(10. + date_space, 0.),
                             egui::Align2::RIGHT_CENTER,
                             size(num(f, "file_size")),
                             egui::FontId::proportional(13.),
@@ -1841,6 +1930,7 @@ impl Desktop {
                     egui::FontId::proportional(19.),
                     tint,
                 );
+                self.miniature(ui, f, r);
                 let area = w - if compact {
                     48.
                 } else if dash {
@@ -1934,9 +2024,14 @@ impl Desktop {
         let id = num(f, "id");
         let name = text(f, "original_name");
         let safe = f["risk_level"] != "elevated";
-        ui.add_enabled_ui(safe && num(f, "file_size") <= 8388608, |ui| {
-            if theme::icon(ui, "\u{f341}", "Aperçu (8 Mio maximum)", false) {
-                self.download(f, true);
+        let media = media::kind(f).is_some();
+        ui.add_enabled_ui(safe && (media || num(f, "file_size") <= 8388608), |ui| {
+            if theme::icon(ui, "\u{f341}", "Aperçu", false) {
+                if media {
+                    self.cloud.media.expanded = f.clone()
+                } else {
+                    self.download(f, true);
+                }
             }
         });
         if theme::icon(ui, "\u{f30a}", "Télécharger", false) {
@@ -2567,10 +2662,29 @@ async fn native_screens_and_modals() -> Result<()> {
     app.account = "Test".into();
     let ctx = egui::Context::default();
     theme::fonts(&ctx);
-    for width in [720., 1250.] {
+    for (width, dark) in [(540., true), (720., false), (1250., true), (1250., false)] {
         for (tab, actions) in [
             (7, &[""][..]),
-            (1, &["", "share", "shareFolder"]),
+            (6, &[""]),
+            (
+                1,
+                &[
+                    "",
+                    "share",
+                    "shareFolder",
+                    "permission",
+                    "rename",
+                    "delete",
+                    "move",
+                    "deleteFolder",
+                    "download",
+                    "leave",
+                    "unshare",
+                    "deleteGroup",
+                    "refreshGroup",
+                    "leaveGroup",
+                ],
+            ),
             (
                 2,
                 &["", "manage", "settings", "expiry", "history", "revoke"],
@@ -2580,6 +2694,9 @@ async fn native_screens_and_modals() -> Result<()> {
                 &[
                     "",
                     "newKey",
+                    "removeAvatar",
+                    "revokeKey",
+                    "forget",
                     "pseudo",
                     "changeEmail",
                     "changePassword",
@@ -2614,7 +2731,7 @@ async fn native_screens_and_modals() -> Result<()> {
                 if tab == 9 {
                     app.cloud.admin_page = index;
                 }
-                app.action(action, 1, "Documents");
+                app.action(action, 1, &"Documents".repeat(12));
                 for _ in 0..2 {
                     let output = ctx.run(
                         egui::RawInput {
@@ -2625,7 +2742,7 @@ async fn native_screens_and_modals() -> Result<()> {
                             ..Default::default()
                         },
                         |ctx| {
-                            theme::setup(ctx, "liquid", width > 900.);
+                            theme::setup(ctx, "liquid", dark);
                             egui::CentralPanel::default().show(ctx, |ui| match tab {
                                 4 => app.direct_ui(ui),
                                 5 => app.settings(ui),

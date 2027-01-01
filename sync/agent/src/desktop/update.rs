@@ -170,14 +170,14 @@ impl Desktop {
         };
         let blocked = self.busy || self.direct.active();
         let dialog=egui::Modal::new(egui::Id::new("update-ready")).show(ctx,|ui|{
-            ui.set_width(410.);
+            ui.set_width((ui.ctx().screen_rect().width()-80.).clamp(200.,410.));
             theme::brand(ui);
             ui.add_space(12.);
             ui.label(theme::title("Mise à jour prête",25.));
             ui.label(format!("La version {version} a été téléchargée et vérifiée. Redémarrez CloudDrop pour l’installer. La synchronisation reprendra automatiquement."));
             if blocked {ui.label("Terminez le transfert en cours avant de redémarrer.");}
             ui.add_space(12.);
-            ui.horizontal(|ui|{
+            ui.horizontal_wrapped(|ui|{
                 if ui.add_enabled_ui(!blocked,|ui|button(ui,"Redémarrer maintenant",true)).inner {
                     self.restart.store(true,std::sync::atomic::Ordering::Release);
                     self.quitting=true;

@@ -251,7 +251,14 @@ impl Desktop {
 pub fn action(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let destructive = matches!(
         label,
-        "Supprimer" | "Révoquer" | "Retirer l’accès" | "Retirer la photo" | "Quitter le dossier"
+        "Supprimer"
+            | "Supprimer mon compte"
+            | "Supprimer la synchronisation"
+            | "Confirmer la suppression"
+            | "Révoquer"
+            | "Retirer l’accès"
+            | "Retirer la photo"
+            | "Quitter le dossier"
     );
     let tint = if destructive {
         if ui.visuals().dark_mode {

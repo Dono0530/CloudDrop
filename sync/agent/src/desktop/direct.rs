@@ -143,14 +143,14 @@ impl Desktop {
         }
         if d.confirm {
             let modal=egui::Modal::new("direct-confirm".into()).frame(card(ui)).show(ui.ctx(),|ui|{
-                ui.set_width(410.);
+                ui.set_width((ui.ctx().screen_rect().width()-80.).clamp(200.,410.));
                 ui.label(theme::title("\u{f470}   Créer un lien direct",23.));
                 ui.separator();
                 if let Some(path)=&d.selected {ui.strong(path.file_name().unwrap_or_default().to_string_lossy());}
                 ui.label("Lien valable 15 minutes pour quatre demandes. Gardez CloudDrop ouvert pendant l’envoi.");
                 ui.label(R::new("Le fichier passe directement entre appareils. Partagez ce lien uniquement avec les destinataires prévus.").color(theme::muted(ui)));
                 ui.add_space(10.);
-                ui.horizontal(|ui|{
+                ui.horizontal_wrapped(|ui|{
                     if button(ui,"Annuler",false){d.confirm=false;}
                     if button(ui,"Créer le lien",true){send=d.selected.take();d.confirm=false;}
                 });
