@@ -151,8 +151,8 @@ impl Desktop {
                 ui.label(R::new("Le fichier passe directement entre appareils. Partagez ce lien uniquement avec les destinataires prévus.").color(theme::muted(ui)));
                 ui.add_space(10.);
                 ui.horizontal(|ui|{
-                    if button(ui,"Créer le lien",true){send=d.selected.take();d.confirm=false;}
                     if button(ui,"Annuler",false){d.confirm=false;}
+                    if button(ui,"Créer le lien",true){send=d.selected.take();d.confirm=false;}
                 });
             });
             if modal.should_close() {

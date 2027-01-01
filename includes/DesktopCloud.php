@@ -61,11 +61,27 @@ try {
         $result=(new PeerRooms(rtrim(TEMP_DIR,'/').'/p2p'))->request($input['signal'],$uid,time());
         reply($result,$result['error']??200);
     case 'admin':
-        if (!in_array($d['role'],['admin','super_admin'],true)) reply([],403);
-        $stats=$fm->getGlobalStats();
-        reply(['users'=>(int)$db->fetchOne('SELECT COUNT(*) AS n FROM users')['n'],'files'=>(int)$stats['total_files'],
-            'bytes'=>(int)$stats['total_size'],'super'=>$d['role']==='super_admin' && $uid===SUPER_ADMIN_ID,
-            'activity'=>$fields($fm->getRecentActivity(20),'created_at pseudo action')]);
+    case 'adminChange':
+        if (!$admin) reply([],403);
+        require __DIR__.'/DesktopAdmin.php';
+        break;
+    case 'confirmEmail':
+        $token=trim((string)($input['token']??''));
+        if (!$db->fetchOne("SELECT user_id FROM email_tokens WHERE user_id=? AND purpose='verify' AND token_hash=?",[$uid,hash('sha256',$token)])
+            || !AccountMail::consume($token,'verify')) reply(['error'=>'Lien expiré ou incorrect.'],422);
+        reply(['ok'=>true]);
+    case 'unlinkGoogle':
+    case 'deleteAccount':
+        require_once __DIR__.'/Auth.php';
+        if (!Auth::verifyAccountPassword($uid,$password)) reply(['error'=>'Mot de passe incorrect ou trop de tentatives.'],422);
+        if ($op==='unlinkGoogle') {
+            GoogleOAuth::unlinkAccount($uid);
+            AccountMail::notify($uid,'Compte Google dissocié','Votre compte Google a été dissocié de CloudDrop.');
+        } else {
+            if ($uid===SUPER_ADMIN_ID || $d['role']==='super_admin' || !hash_equals(AccountDeletion::CONFIRMATION_PHRASE,$name)) reply([],403);
+            AccountDeletion::delete($uid);
+        }
+        reply(['ok'=>true]);
     case 'changePassword':
     case 'changeEmail':
         require_once __DIR__.'/Auth.php';
@@ -73,6 +89,8 @@ try {
         $version=(int)$d['session_version'];
         if ($op==='changeEmail') {
             $email=AccountMail::normalize($name);
+            if ($email && $db->fetchOne('SELECT id FROM users WHERE id=? AND email=? AND email_verified_at IS NOT NULL',[$uid,$email]))
+                reply(['error'=>'Cette adresse est déjà vérifiée.'],422);
             if (!$email || !Mailer::enabled()) reply(['error'=>'Adresse invalide ou envoi de courriel indisponible.'],422);
             if (!AccountMail::requestVerification($uid,$email,$version)) reply(['error'=>'Envoi impossible. Réessayez plus tard.'],422);
             reply(['ok'=>true]);
@@ -136,7 +154,8 @@ try {
         reply(['links'=>$fields($links,'id original_name token expires_at end local_date status download_count download_limit password_protected'),
             'shared'=>$fields($fm->getFolderSharesForUser($uid),'id folder_name owner_name recipient_name permission')]);
     case 'account':
-        reply(['groups'=>(new SyncManager($db,$uid,(int)$d['session_version']))->groups(),'photo'=>empty($d['avatar_filename'])?'':hash('sha256',$d['avatar_filename']),'profile'=>$db->fetchOne('SELECT ui_style,created_at,email,password_auth_enabled FROM users WHERE id=?',[$uid]),'devices'=>$db->fetchAll('SELECT id,name,last_seen FROM sync_devices WHERE user_id=?',[$uid]),
+        reply(['google'=>(bool)$db->fetchOne("SELECT user_id FROM oauth_accounts WHERE user_id=? AND provider='google'",[$uid]),
+            'protected'=>$uid===SUPER_ADMIN_ID || $d['role']==='super_admin','groups'=>(new SyncManager($db,$uid,(int)$d['session_version']))->groups(),'photo'=>empty($d['avatar_filename'])?'':hash('sha256',$d['avatar_filename']),'profile'=>$db->fetchOne('SELECT ui_style,created_at,email,password_auth_enabled FROM users WHERE id=?',[$uid]),'devices'=>$db->fetchAll('SELECT id,name,last_seen FROM sync_devices WHERE user_id=?',[$uid]),
             'keys'=>$db->fetchAll('SELECT id,label,scope,expires_at FROM api_keys WHERE user_id=? AND session_version=(SELECT session_version FROM users WHERE id=?) AND expires_at>NOW()',[$uid,$uid]),
             'activity'=>$fields($fm->getRecentActivityForUser($uid),'created_at pseudo action details')]);
     case 'upload':

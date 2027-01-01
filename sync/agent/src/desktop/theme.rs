@@ -61,14 +61,11 @@ pub fn muted(ui: &egui::Ui) -> C {
 fn rgb(h: u32) -> C {
     C::from_rgb((h >> 16) as u8, (h >> 8) as u8, h as u8)
 }
-pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
-    let (sky, glow, haze, glass, action, radius) = match (style, dark) {
-        ("liquid", true) => (0x0b1427, 0x0c5069, 0x412b6c, 0x18243a, 0x91dfff, 20),
-        ("liquid", false) => (0xf2f8ff, 0x9de7ff, 0xd5c6ff, 0xffffff, 0x1155ba, 20),
-        ("minimal", true) => (0x101413, 0x101413, 0x101413, 0x1b211f, 0x80e2c6, 8),
-        ("minimal", false) => (0xffffff, 0xffffff, 0xffffff, 0xf5f8f7, 0x116351, 8),
-        (_, true) => (0x15161b, 0x1b1d28, 0x222130, 0x202129, 0xb5abff, 12),
-        (_, false) => (0xf7f8fc, 0xeef4ff, 0xf1effe, 0xffffff, 0x414ac4, 12),
+pub fn setup(ctx: &egui::Context, _style: &str, dark: bool) {
+    let (sky, glass, action, radius) = if dark {
+        (0x091421, 0x102234, 0x58e6f5, 12)
+    } else {
+        (0xedf4fa, 0xffffff, 0x006a83, 12)
     };
     let mut v = if dark {
         egui::Visuals::dark()
@@ -78,12 +75,12 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
     let fg = rgb(if dark { 0xf2f6ff } else { 0x172842 });
     v.override_text_color = Some(fg);
     v.hyperlink_color = rgb(action);
-    v.panel_fill = rgb(glass).gamma_multiply(0.86);
+    v.panel_fill = rgb(glass);
     v.window_fill = rgb(glass);
     v.window_stroke = Stroke::new(
         1_f32,
         if dark {
-            rgb(0x35435b)
+            rgb(0x283e51)
         } else {
             C::from_black_alpha(23)
         },
@@ -92,7 +89,7 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
     v.selection.bg_fill = rgb(action).gamma_multiply(0.24);
     v.selection.stroke = Stroke::new(1_f32, fg);
     let normal = if dark {
-        rgb(0x1d2c43)
+        rgb(0x173047)
     } else {
         C::from_black_alpha(9)
     };
@@ -109,40 +106,15 @@ pub fn setup(ctx: &egui::Context, style: &str, dark: bool) {
         w.expansion = 0.;
         w.weak_bg_fill = fill;
     }
-    v.extreme_bg_color = if dark { rgb(0x132239) } else { rgb(glass) };
+    v.extreme_bg_color = if dark { rgb(0x0a1927) } else { rgb(0xf4f8fc) };
 
     v.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, rgb(action));
     v.widgets.active.bg_stroke = Stroke::new(2_f32, rgb(action));
     v.widgets.inactive.bg_fill = normal;
     v.window_shadow.color = C::from_black_alpha(32);
     ctx.set_visuals(v);
-    let rect = ctx.screen_rect();
-    let mut mesh = egui::Mesh::default();
-    let n = 32u32;
-    for j in 0..=n {
-        for i in 0..=n {
-            let x = i as f32 / n as f32;
-            let y = j as f32 / n as f32;
-            let mix = |a: C, b: C, f: f32| {
-                let f = f.clamp(0., 1.);
-                let c = |x: u8, y: u8| (x as f32 * (1. - f) + y as f32 * f) as u8;
-                C::from_rgb(c(a.r(), b.r()), c(a.g(), b.g()), c(a.b(), b.b()))
-            };
-            let base = mix(rgb(sky), rgb(haze), 1. - (x - 0.97).hypot(y - 0.22) / 0.67);
-            let color = mix(base, rgb(glow), 1. - (x - 0.07).hypot(y - 0.03) / 0.62);
-            mesh.colored_vertex(
-                rect.min + egui::vec2(rect.width() * x, rect.height() * y),
-                color,
-            );
-            if i < n && j < n {
-                let a = j * (n + 1) + i;
-                let b = a + n + 1;
-                mesh.add_triangle(a, b, a + 1);
-                mesh.add_triangle(a + 1, b, b + 1);
-            }
-        }
-    }
-    ctx.layer_painter(egui::LayerId::background()).add(mesh);
+    ctx.layer_painter(egui::LayerId::background())
+        .rect_filled(ctx.screen_rect(), 0., rgb(sky));
 }
 pub fn art(ui: &mut egui::Ui, folder: bool, w: f32) {
     let id = egui::Id::new(("site-art", folder));
@@ -212,7 +184,7 @@ pub fn avatar(ui: &mut egui::Ui, name: &str, w: f32) {
 }
 pub fn nav_fill(ctx: &egui::Context) -> C {
     if ctx.style().visuals.dark_mode {
-        rgb(0x122139)
+        rgb(0x0b1c2b)
     } else {
         rgb(0xf6faff)
     }
@@ -220,12 +192,12 @@ pub fn nav_fill(ctx: &egui::Context) -> C {
 impl Desktop {
     pub fn sidebar(&mut self, ctx: &egui::Context) {
         let narrow = ctx.screen_rect().width() < 950.;
-        let width = if narrow { 68. } else { 252. };
+        let width = if narrow { 68. } else { 222. };
         egui::SidePanel::left("workspace")
             .exact_width(width)
             .resizable(false)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(nav_fill(ctx)).inner_margin(13))
+            .frame(egui::Frame::new().fill(nav_fill(ctx)).inner_margin(10))
             .show(ctx, |ui| {
                 let h = ui.available_height();
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -236,7 +208,7 @@ impl Desktop {
                     } else {
                         brand(ui)
                     }
-                    ui.add_space(23.);
+                    ui.add_space(14.);
                     ui.add_enabled_ui(!self.busy, |ui| self.navigation(ui));
                     ui.add_space(
                         (h - ui.min_rect().height() - if narrow { 130. } else { 185. }).max(15.),

@@ -165,7 +165,8 @@ class SiteControl {
 
         $isAdmin = in_array($_SESSION['user_role'] ?? '', ['admin', 'super_admin'], true);
         $settings = self::settings();
-        if (!$isAdmin && $settings['maintenance_mode'] === '1'
+        // The desktop endpoint checks maintenance after verifying the device role.
+        if (!$isAdmin && $path !== '/php/desktop.php' && $settings['maintenance_mode'] === '1'
             && !in_array($path, ['/auth/login.php', '/auth/logout.php', '/auth/mail.php', '/legal.php', '/error.php'], true)) {
             self::deny(503, $settings['maintenance_message']);
         }

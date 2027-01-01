@@ -134,7 +134,11 @@ struct Desktop {
     quitting: bool,
     cloud: cloud::Cloud,
     direct: direct::Direct,
-    login: Option<tokio::task::JoinHandle<()>>,
+    email: String,
+    nonce: String,
+    code: String,
+    pass: String,
+    history: transfers::History,
     groups: Vec<Value>,
     invitations: Vec<Value>,
     usage: (i64, i64),
@@ -301,7 +305,7 @@ impl Desktop {
                     .send()
                     .await
                     .map_err(|_| anyhow::anyhow!("Serveur inaccessible. Vérifiez la connexion."))?;
-                if r.status().as_u16() == 401 {
+                if r.status().as_u16() == 401 && op != "nativeLogin" {
                     if let Some(retry) = retry {
                         tokio::time::sleep(Duration::from_millis(750)).await;
                         r = retry.send().await?;
@@ -309,7 +313,13 @@ impl Desktop {
                 }
                 let status = r.status().as_u16();
                 let msg = match r.status().as_u16() {
+                    401 if op == "nativeLogin" => {
+                        "Code incorrect ou expiré. Demandez un nouveau code."
+                    }
                     401 => "Session à vérifier. Nouvelle tentative automatique.",
+                    400 if op == "nativeCode" => {
+                        "Adresse incorrecte ou envoi de code indisponible."
+                    }
                     409 => "Ce dossier existe déjà. Choisissez-le dans la liste.",
                     429 => "Trop de demandes. Réessayez plus tard.",
                     403 => "Accès refusé.",
@@ -330,7 +340,15 @@ impl Desktop {
     }
     fn receive(&mut self, op: String, v: Value) -> Result<()> {
         match op.as_str() {
-            "exchange" => {
+            "nativeCode" => {
+                self.nonce = v["nonce"].as_str().unwrap_or_default().into();
+                self.code.clear();
+            }
+            "nativeLogin" => {
+                self.nonce.clear();
+                self.code.clear();
+                self.email.clear();
+                self.pass.clear();
                 self.profile = Profile {
                     light: self.profile.light,
                     ..Profile::default()
@@ -395,6 +413,15 @@ impl Desktop {
                 self.start()?;
                 self.request("list", json!({}));
             }
+            "deleteAccount" | "unlinkGoogle" | "confirmEmail" => {
+                self.receive("logout".into(), Value::Null)?;
+                self.notice = if op == "deleteAccount" {
+                    "Compte supprimé."
+                } else {
+                    "Compte mis à jour. Reconnectez-vous."
+                }
+                .into();
+            }
             "changePassword" => {
                 self.receive("logout".into(), Value::Null)?;
                 self.notice =
@@ -408,6 +435,8 @@ impl Desktop {
                 self.photo_key.clear();
                 self.sync_action = None;
                 self.account.clear();
+                self.admin = false;
+                self.history = Default::default();
                 self.inventory = Default::default();
                 self.refresh_sync = false;
                 self.cloud = cloud::Cloud::default();
@@ -466,15 +495,20 @@ fn button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
         accent
     } else {
         if dark {
-            C::from_rgba_unmultiplied(22, 32, 55, 195)
+            C::from_rgb(19, 40, 58)
         } else {
             C::WHITE
         }
     };
-    let radius = if v.window_corner_radius.nw >= 20 {
-        22.
+    let radius = 9.;
+    let danger = matches!(
+        label,
+        "Supprimer définitivement" | "Bannir" | "Révoquer" | "Dissocier"
+    );
+    let (ink, fill) = if danger {
+        (C::WHITE, C::from_rgb(180, 41, 61))
     } else {
-        10.
+        (ink, fill)
     };
     let stroke = if main {
         egui::Stroke::NONE
@@ -483,7 +517,7 @@ fn button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
     };
     ui.add(
         egui::Button::new(theme::title(label, 13.5).color(ink))
-            .min_size(egui::vec2(0., 42.))
+            .min_size(egui::vec2(0., 38.))
             .fill(fill)
             .stroke(stroke)
             .corner_radius(radius),
@@ -520,7 +554,7 @@ impl eframe::App for Desktop {
         if self
             .reconnect
             .is_some_and(|t| std::time::Instant::now() >= t)
-            && self.login.is_none()
+            && self.nonce.is_empty()
             && !self.busy
             && self.account.is_empty()
         {
@@ -590,9 +624,9 @@ impl eframe::App for Desktop {
                     } else if op == "list" && res.is_err() && self.account.is_empty() {
                         self.reconnect = Some(std::time::Instant::now() + Duration::from_secs(30));
                     }
-                    if op == "exchange" {
-                        self.login = None;
-                        windows::show(ctx);
+                    if op == "nativeLogin" && res.is_err() {
+                        self.pass.clear();
+                        self.code.clear();
                     }
                     self.busy = false;
                     if let Err(e) = res.and_then(|v| self.receive(op, v)) {
@@ -639,6 +673,9 @@ impl eframe::App for Desktop {
             self.request("list", json!({}));
         }
         let connected = !self.account.is_empty();
+        if connected && matches!(self.cloud.tab, 0 | 1) && self.history.recent() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
         theme::setup(
             ctx,
             if connected {
@@ -650,8 +687,17 @@ impl eframe::App for Desktop {
         );
         if connected {
             self.sidebar(ctx);
+            if self.cloud.tab != 0 && !self.active_files.is_empty() {
+                egui::TopBottomPanel::bottom("transfers-bar")
+                    .frame(
+                        egui::Frame::new()
+                            .fill(theme::nav_fill(ctx))
+                            .inner_margin(10),
+                    )
+                    .show(ctx, |ui| self.transfer_strip(ui));
+            }
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(if ctx.screen_rect().width()<950.{16}else{32})).show(ctx,|ui|{
+        egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(if ctx.screen_rect().width()<950.{12}else{22})).show(ctx,|ui|{
         let w=ui.available_width().min(match self.cloud.tab {4=>740.,5=>940.,2=>1320.,_=>1414.});
         let pad=(ui.available_width()-w)/2.;
         ui.scope_builder(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(ui.cursor().min+egui::vec2(pad,14.),egui::vec2(w,ui.available_height()-14.))),|ui|{
@@ -673,23 +719,25 @@ impl eframe::App for Desktop {
                 ui.set_width(410.);
                 ui.label(R::new("\u{f299}").size(49.).color(accent));
                 ui.label(theme::title("Connexion à CloudDrop",23.));
-                ui.label(R::new("Utilisez votre compte ou créez-en un dans votre navigateur habituel.").size(16.).color(muted));
-                ui.add_space(8.);
-         if self.reconnect.is_some(){ui.label("Reconnexion en cours…");}
-         if self.login.is_none() && self.reconnect.is_none() && button(ui,"Continuer avec CloudDrop    \u{f1c5}",true){
-            let client=self.client.clone();let tx=self.tx.clone();let context=ctx.clone();
-            self.notice.clear();self.reconnect=None;
-            self.login=Some(self.rt.spawn(async move{
-                let result=windows::login(client).await;
-                let _=tx.send(Event::Response("exchange".into(),result));windows::show(&context);
-            }));
-         }
-         if self.login.is_some(){
-            ui.spinner();ui.label("En attente de votre autorisation…");
-            if theme::action(ui,"Annuler").clicked(){if let Some(task)=self.login.take(){task.abort();}}
-         }
+                ui.add_space(10.);
+                if self.reconnect.is_some(){ui.label("Reconnexion en cours…");}
+                else if self.nonce.is_empty(){
+                    ui.label("Utilisez l’adresse vérifiée de votre compte CloudDrop.");
+                    ui.add(egui::TextEdit::singleline(&mut self.email).desired_width(355.).margin(11.).hint_text("Adresse e-mail"));
+                    if ui.add_enabled_ui(self.email.contains('@'),|ui|button(ui,"Recevoir mon code",true)).inner{self.request("nativeCode",json!({"email":self.email.trim()}));}
+                    ui.label(R::new("Nouveau compte ? Inscription sur clouddrop.dono0530.online/inscription").size(12.).color(muted));
+                }else{
+                    ui.label("Saisissez le code à huit chiffres reçu par e-mail. Il expire dans 10 minutes.");
+                    ui.add(egui::TextEdit::singleline(&mut self.code).margin(10.).hint_text("Code de connexion"));
+                    ui.add(egui::TextEdit::singleline(&mut self.pass).margin(10.).password(true).hint_text("Mot de passe CloudDrop"));
+                    ui.label("Compte Google sans mot de passe CloudDrop ? Laissez le second champ vide.");
+                    if ui.add_enabled_ui(self.code.trim().len()==8,|ui|button(ui,"Se connecter",true)).inner{
+                        self.request("nativeLogin",json!({"nonce":self.nonce,"password":self.pass,"code":self.code.trim(),"pc":std::env::var("COMPUTERNAME").unwrap_or("PC".into())}));
+                    }
+                    if button(ui,"Changer d’adresse ou renvoyer le code",false){self.pass.clear();self.code.clear();self.nonce.clear();}
+                }
          if self.reconnect.is_some() && ui.button("Changer de compte").clicked(){self.reconnect=None;}
-         if self.profile.secret.starts_with("win_")&&self.login.is_none()&&button(ui,"Réessayer ma session",false){self.request("list",json!({}));}
+         if self.profile.secret.starts_with("win_")&&self.nonce.is_empty()&&button(ui,"Réessayer ma session",false){self.request("list",json!({}));}
         });
         ui.add_space(12.);
         ui.label(R::new(format!("\u{f65e}    CloudDrop pour Windows    •    {}",self.release)).size(13.).color(muted));
@@ -756,6 +804,7 @@ impl eframe::App for Desktop {
 }
        egui::ScrollArea::vertical().id_salt(("sync",self.inventory.group)).max_height((ui.available_height()-if self.notice.is_empty(){0.}else{60.}).max(80.)).show(ui,|ui|{
         self.live_panel(ui);
+        self.history.chart(ui);
         if self.inventory.group!=0{self.inventory_ui(ui);return;}
         let owned:Vec<_>=self.groups.iter().filter(|g|g["guest"]!=1).cloned().collect();
         if !owned.is_empty() || !self.invitations.is_empty(){
@@ -980,7 +1029,11 @@ fn desktop_state(
         tray: None,
         watcher: None,
         quitting: false,
-        login: None,
+        history: Default::default(),
+        email: String::new(),
+        nonce: String::new(),
+        code: String::new(),
+        pass: String::new(),
         cloud: cloud::Cloud::default(),
         direct: Default::default(),
         reconnect: None,

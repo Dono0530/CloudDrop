@@ -115,35 +115,3 @@ pub fn tray(ctx: egui::Context, tx: mpsc::Sender<Event>) -> Result<(TrayIcon, [M
         [status, file, details],
     ))
 }
-pub async fn login(client: reqwest::Client) -> Result<Value> {
-    use tokio::{
-        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-        net::TcpListener,
-    };
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-    let port = listener.local_addr()?.port();
-    let proof = format!("{:x}", Sha256::digest(rand::random::<[u8; 32]>()));
-    let challenge = format!("{:x}", Sha256::digest(proof.as_bytes()));
-    webbrowser::open(&format!(
-        "{SITE}/php/desktop_login.php?port={port}&challenge={challenge}"
-    ))?;
-    let code=tokio::time::timeout(Duration::from_secs(600),async{
- loop{
- let (mut socket,_)=listener.accept().await?;
- let mut header=String::new();
-
- use tokio::io::AsyncReadExt;
- if !matches!(tokio::time::timeout(Duration::from_secs(2),BufReader::new((&mut socket).take(8192)).read_line(&mut header)).await,Ok(Ok(_))){continue}
- let Some(code)=header.strip_prefix(&format!("GET /{challenge}/")).and_then(|s|s.split_once(" HTTP/")).map(|x|x.0) else{continue};
- if code.len()!=64||!code.bytes().all(|b|b.is_ascii_hexdigit()){continue}
- let _=socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\nCloudDrop - Autorisation recue. Revenez dans l'application Windows.").await;
- break Ok::<String,anyhow::Error>(code.to_string())
- }
- }).await.map_err(|_|anyhow::anyhow!("Connexion expirée. Réessayez."))??;
-    let r=client.post(format!("{SITE}/php/desktop.php")).json(&json!({"op":"exchange","proof":proof,"code":code,"pc":std::env::var("COMPUTERNAME").unwrap_or("PC".into())})).send().await?;
-    ensure!(
-        r.status().is_success(),
-        "Connexion refusée. Vérifiez votre compte CloudDrop."
-    );
-    Ok(r.json().await?)
-}

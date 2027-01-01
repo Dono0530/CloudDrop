@@ -178,7 +178,12 @@ impl Desktop {
             return;
         };
         let id = sample.id;
-        let item = Live::new(sample, self.active_files.get(&id));
+        let old = self.active_files.get(&id);
+        self.history.record(
+            sample.upload,
+            sample.wire.saturating_sub(old.map_or(0, |x| x.sample.wire)),
+        );
+        let item = Live::new(sample, old);
         if item.sample.finished {
             self.active_files.remove(&id);
             self.recent_file = Some(item);
@@ -242,6 +247,24 @@ impl Desktop {
             });
             ui.label(R::new(self.storage_summary()).color(theme::muted(ui))).on_hover_text("Taille des fichiers sur le serveur avant compression, dossiers partagés inclus. Chaque groupe est compté une seule fois.");
         });
+    }
+    pub(super) fn transfer_strip(&mut self, ui: &mut egui::Ui) {
+        if let Some(v) = self.active_files.values().next() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(R::new(v.direction()).color(theme::primary(ui)));
+                ui.add_sized([185., 24.], egui::Label::new(&v.sample.name).truncate());
+                ui.add(
+                    egui::ProgressBar::new(v.fraction())
+                        .desired_width(135.)
+                        .show_percentage(),
+                );
+                ui.label(v.rate());
+                ui.label(v.remaining());
+            });
+        }
+        if theme::action(ui, "Voir les transferts").clicked() && !self.busy {
+            self.switch(0);
+        }
     }
     pub(super) fn live_panel(&self, ui: &mut egui::Ui) {
         let recent = self
@@ -431,4 +454,138 @@ mod tests {
         assert!(short(&"📂".repeat(90), 37).encode_utf16().count() <= 37);
         assert_eq!(duration(65.), "1 min 05 s");
     }
+}
+
+// One monotonic, cumulative-wire delta bucket per second. No filenames or disk writes.
+#[derive(Default)]
+pub(super) struct History {
+    start: Option<Instant>,
+    buckets: std::collections::VecDeque<(u64, [u64; 2])>,
+}
+impl History {
+    fn now(&self) -> u64 {
+        self.start.map_or(0, |s| s.elapsed().as_secs())
+    }
+    pub(super) fn recent(&self) -> bool {
+        self.buckets
+            .back()
+            .is_some_and(|(t, _)| self.now().saturating_sub(*t) < 61)
+    }
+    fn record(&mut self, upload: bool, delta: u64) {
+        if delta == 0 {
+            return;
+        }
+        self.start.get_or_insert_with(Instant::now);
+        self.push(self.now(), upload, delta);
+    }
+    fn push(&mut self, t: u64, upload: bool, delta: u64) {
+        while self
+            .buckets
+            .front()
+            .is_some_and(|(at, _)| t.saturating_sub(*at) >= 60)
+        {
+            self.buckets.pop_front();
+        }
+        if self.buckets.back().map(|b| b.0) != Some(t) {
+            self.buckets.push_back((t, [0, 0]));
+        }
+        let bin = &mut self.buckets.back_mut().unwrap().1[usize::from(!upload)];
+        *bin = bin.saturating_add(delta);
+    }
+    pub(super) fn chart(&self, ui: &mut egui::Ui) {
+        let now = self.now();
+        let mut points = [[0u64; 2]; 60];
+        for &(t, values) in &self.buckets {
+            let age = now.saturating_sub(t);
+            if age < 60 {
+                points[59 - age as usize] = values;
+            }
+        }
+        let peak = *points.iter().flatten().max().unwrap();
+        let colors = [
+            theme::primary(ui),
+            if ui.visuals().dark_mode {
+                C::from_rgb(181, 152, 255)
+            } else {
+                C::from_rgb(102, 61, 181)
+            },
+        ];
+        card(ui).inner_margin(14).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(theme::title("Débits de synchronisation", 16.));
+                ui.label(
+                    R::new("60 dernières secondes")
+                        .size(12.)
+                        .color(theme::muted(ui)),
+                );
+            });
+            let (r, response) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 78.), egui::Sense::hover());
+            let plot = r.shrink2(egui::vec2(2., 6.));
+            for i in 0..=2 {
+                ui.painter().hline(
+                    plot.x_range(),
+                    plot.top() + plot.height() * i as f32 / 2.,
+                    ui.visuals().window_stroke,
+                );
+            }
+            let x = |i: usize| plot.left() + plot.width() * i as f32 / 59.;
+            if peak > 0 {
+                for (j, tint) in colors.iter().enumerate() {
+                    let line = points
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| {
+                            egui::pos2(
+                                x(i),
+                                plot.bottom() - plot.height() * p[j] as f32 / peak as f32,
+                            )
+                        })
+                        .collect();
+                    ui.painter()
+                        .add(egui::Shape::line(line, egui::Stroke::new(2_f32, *tint)));
+                }
+            } else {
+                ui.painter().text(
+                    plot.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "Aucun transfert récent",
+                    egui::FontId::proportional(13.),
+                    theme::muted(ui),
+                );
+            }
+            let i = response.hover_pos().map_or(58, |p| {
+                (((p.x - plot.left()) / plot.width() * 59.).round() as usize).min(59)
+            });
+            if response.hovered() {
+                ui.painter()
+                    .vline(x(i), plot.y_range(), ui.visuals().window_stroke);
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (j, label) in ["Envoi", "Réception"].iter().enumerate() {
+                    ui.label(
+                        R::new(format!("{label}  {}/s", size(points[i][j] as i64)))
+                            .color(colors[j]),
+                    );
+                }
+                ui.label(
+                    R::new(format!("−{} s    Pic {}/s", 59 - i, size(peak as i64)))
+                        .color(theme::muted(ui))
+                        .size(12.),
+                );
+            });
+        });
+        ui.add_space(10.);
+    }
+}
+#[test]
+fn history_aggregates_and_expires() {
+    let mut h = History::default();
+    h.push(0, true, 12);
+    h.push(0, true, 7);
+    h.push(0, false, 3);
+    assert_eq!(h.buckets[0].1, [19, 3]);
+    h.push(60, false, 6);
+    assert_eq!(h.buckets.len(), 1);
 }
